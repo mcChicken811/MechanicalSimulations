@@ -1,0 +1,461 @@
+# Linkage Lab: project journal
+
+A record of how Linkage Lab was built, from the first research question to the current version: what was found, what broke and why, and what changed with each request. It was compiled from the full chat history of the project and its git log.
+
+**Newest first.** Every section starts with the latest entry, and the oldest come last.
+
+- **Times** are local time (UTC−5), as in the git log. Change-log entries give the time of the request.
+- **Commits** are listed where a commit matches the work. Everything built on the morning of 24 Nov is in the first commit (15:07), so those entries have no separate hash.
+- **Tests** gives the size of the automated test suite after a change, where it was reported. It grew from 28 to 197.
+- The [project description](project-description.md) describes how each feature works today. This journal records when and why it arrived.
+
+Contents: [At a glance](#at-a-glance) · [Key findings](#key-findings) · [Bugs resolved](#bugs-resolved) · [Change log](#change-log) · [Decisions that recur](#decisions-that-recur)
+
+## At a glance
+
+| Day | Theme | Commits |
+|---|---|---|
+| Fri 28 Nov | Command palette, panels, files and gallery, integrators, animated backgrounds, weather, drawing styles, WebGL | `a58a221` … `3f9ecf5` |
+| Thu 27 Nov | Editing tools, measurement and graphs, joint forces, beam analysis, breaking, deflection | `7e4d59e` … `ac08211` |
+| Wed 26 Nov | Ground contact, motors, sliders with stops, terrain, wheels, levers, propellers, sound, PID | `ff50e75` … `fed67de` |
+| Tue 25 Nov | Joined bodies, box selection and copy/paste, human leg and hand models | `b8b39a0` … `091238d` |
+| Mon 24 Nov | Research, the simulator itself, springs, gears, friction, racks, first examples | `a7fef88` … `acd045c` |
+
+---
+
+## Key findings
+
+Research conclusions, measurements, and things learned about the physics or the platform that shaped the design.
+
+**28 Nov · Rain was slow because of canvas copies, not raindrops**
+- A CPU profile on a 2× screen (Apple M2) showed drawing the drops cost about 0.3 ms a frame. Nearly all the time was `drawImage`: each lit layer was copied through a scratch canvas, then the composite to the screen.
+- Scene tiles were made at twice the intended size on high-density screens (4800 × 3200, about 61 MB each). Capping them at their on-screen size was most of the gain.
+- WebGL on its own is only a little faster than the corrected 2D path: 151 vs 140 fps in rain, and 189 vs 174 in a night thunderstorm in the city. Its value is in keeping the background off the drawing's canvas.
+- Measured frame rates on a 2× screen, before → after: clear 47 → 160, rain 22 → 151, storm 21 → 152, snow 15 (with half-second stalls) → 143.
+
+**28 Nov · Safari can discard a file input while its picker is open**
+- An `<input type="file">` that isn't on the page, with nothing holding it, may be garbage-collected in Safari, so `change` never fires. Chrome keeps it alive.
+- Playwright's WebKit can't show this, because it supplies files without the real picker. Everything after the picker (reading, scaling, drawing any image type) was confirmed to work in WebKit.
+
+**28 Nov · A lit layer has to be lit on its own**
+- Applying night and dawn light once over the whole background let lit windows show through nearer buildings. Each layer must be tinted separately, then drawn in distance order.
+
+**27 Nov · One shared colour scale is dominated by peaks**
+- With red set to the largest bending moment of the whole run, a brief spike after Play (1.79 N·m against a normal 0.3–0.6 N·m) left every bar nearly solid green. This is why the scale can follow *Now*, *Run peak* or a *Set* value.
+
+**27 Nov · A motor can be too stiff for the time step**
+- A DC motor's speed–torque line acts like a damper b on the inertia it drives. When b is large against that inertia, the motor's response time drops below the 1 ms step and RK4 diverges.
+- The stable limit is s = 2m/(b·h), with the effective inertia m = 1/(gᵀA g) from the mass matrix and constraints. The simulator now softens the line just enough to stay within it.
+
+**27 Nov · Potential energy needs a correction after a break**
+- When a bar breaks, the mechanism's equations are rebuilt and their constant terms in V change, so the energy readout jumped although the motion was right. An offset is now carried across each break; the energy budget then holds through six breaks in a row.
+
+**27 Nov · Beam results checked against exact answers**
+- Inertia is part of the distributed load: a bar spinning about a pivot with no gravity has tension mω²(L² − s²)/(2L), and the code matches it.
+- Deflection integrates EI·w″ = M exactly, using the shear as the slope of M. The textbook PL³/48EI (centre load) and 5wL⁴/384EI (own weight) come out to 1e-9.
+
+**27 Nov · Constraint forces have to be reconstructed**
+- The solver's Lagrange multipliers λ only exist for joints that are constraints: loops, rails, gear meshes, pins on bars.
+- Most joints are built into the coordinates (a spanning tree of the mechanism), so they have no multiplier. Joint forces are therefore recovered by inverse dynamics, as a least-squares solve over each body's balance.
+
+**27 Nov · PID: whether the motor can move the quantity**
+- At the start of a run the controller checks which way a small torque would move the measured quantity. It can't move it if the quantity is fixed, belongs to a part the motor doesn't reach, or is a free joint. Then it switches off, which is why *Forward* and *Reverse* overrides were added.
+
+**26 Nov · Ground contact: compliant contact with mass-scaled stiffness**
+- Compared three approaches: penalty springs and dampers, complementarity solvers (LCP), and impulses. Penalty contact fits the existing RK4 integrator.
+- Following MuJoCo, softness is set as a response time, so stiffness scales with the effective mass a contact pushes against. Every contact then responds at about 200 rad/s whatever the mass, and resting penetration is g/ω² ≈ 0.25 mm.
+- On flat or sloped ground only joints and gear rims need testing, since a straight bar can't enter the ground before one of its ends.
+- Checks: a drop with restitution e = 0.5 rebounds to 0.244 of its height (ideal e² = 0.25; the shortfall is gravity during the 17 ms contact). A bar on a 20° slope holds still with μ = 0.5.
+
+**26 Nov · A two-bladed rotor is hard on a fixed step**
+- A free two-blade propeller that yaws has bursts that the 1 ms step follows only to about 1e-3 in yaw momentum. Joined to a frame, as in the drone example, the bursts are damped out.
+
+**26 Nov · Joined bodies can share coordinates**
+- Bodies welded together need at most 3 coordinates as a group, not 3 each plus weld constraints. Placing the whole group from one origin and angle removes those constraints entirely.
+
+**25 Nov · The pull arrow's direction**
+- The grab force is a spring towards the cursor plus a damper that steadies the point. The damper tilts the total off the cursor line: up to 32° on a simple pendulum and 116° on a double pendulum. (See the bugs: the arrow first showed the spring alone, and from 28 Nov the true total.)
+
+**24 Nov · Stiff springs and the fixed step**
+- A fixed 1 ms step diverges when √(k/m) exceeds roughly 2000 s⁻¹; the simulation then stops with the solver's message. This is one reason the integrator became selectable, including adaptive RK45, on 28 Nov.
+
+**24 Nov · Large mechanisms behave**
+- The 30-link ring has 28 degrees of freedom: 29 bar angles and one loop closure. In a 10 s run the constraint error stayed near 1e-12, link lengths held to 1e-15, and energy drifted by 0.04%.
+- The trapezoid steering linkage keeps the outer wheel within 0.4° of the ideal Ackermann angle.
+
+**24 Nov · How to automate equations of motion** ([full report](eom-automation-report.md))
+- Treat q and q̇ as independent symbols, so d/dt(∂L/∂q̇) becomes partial derivatives only.
+- Build the mass matrix from position Jacobians, write M(q)·q̈ = f(q, q̇), eliminate common subexpressions, and solve the linear system numerically each step. Constraints add Lagrange multipliers.
+- This is the pattern every serious tool follows, symbolic or numeric. It matched SymPy's `LagrangesMethod` exactly on a double pendulum.
+
+---
+
+## Bugs resolved
+
+Each bug with its symptom, its cause and the fix.
+
+**28 Nov · Adding an image did nothing in Safari** (`3f9ecf5`)
+- *Cause:* the file input was created in memory and never put on the page, so Safari could discard it while the picker was open.
+- *Fix:* a shared `pickFile` puts the input on the page, out of sight, until it is answered. This also fixed Load and Import of designs, which had the same flaw.
+
+**28 Nov · WebGL background silently fell back to 2D** (found during development, before it shipped)
+- *Cause:* a uniform was declared with different precisions in the vertex and fragment shaders, so the program failed to link and the error was swallowed.
+- *Fix:* matching precision, and setup failures are now logged to the console.
+
+**28 Nov · Rain and storms halved the frame rate; snow stalled** (`cb352e2`)
+- *Cause:* oversized scene tiles (4800 × 3200 on 2× screens) and a full-screen canvas copy per lit layer. Weather lights every layer.
+- *Fix:* tiles sized to the screen, and the background moved to WebGL. See *Key findings*.
+
+**28 Nov · Hovering a gear hatched an unjoined gear** (found by a test, before it shipped)
+- *Cause:* a gear and its motor housing were treated as one hover target, so the gear was hatched along with the housing's group.
+- *Fix:* each is hatched only if it is itself joined to something.
+
+**28 Nov · Drawing styles: gears looked see-through, pencil bars looked bent** (`4409d8d`, `89720e7`)
+- *Cause:* a gear's faint body tint was mistaken for a highlight and kept its colour. The pencil wobble on long bars had too long a wavelength.
+- *Fix:* faint fills are treated as bodies; the wobble is smaller and finer.
+
+**28 Nov · "Weather sounds" checkbox showed on blueprint, graph paper and plain** (`8484d2c`)
+- *Cause:* the code hid the row, but no CSS rule honoured `hidden` for it, so it stayed visible.
+- *Fix:* the missing rule. The checkbox became *Background sounds*.
+
+**28 Nov · Weather clouds showed seams; the moon showed through a storm** (`28105fb`)
+- *Cause:* overlapping cloud shapes drawn separately left visible edges, and the overcast sky was never fully opaque.
+- *Fix:* each cloud tile is one shape in one shading, and a fully overcast sky covers the sun, moon and stars.
+
+**28 Nov · Snow caps overhung steep mountains; a sliver peak at the tile seam** (`a7e0cff`)
+- *Cause:* caps had a fixed width whatever the slope, and the last peak of a tile could land almost on the first peak of the next.
+- *Fix:* caps follow each peak's own slopes; peaks stop short of the seam.
+
+**28 Nov · Background layers drawn out of order** (`b39ce52`)
+- *Cause:* the sky, birds, lit windows and lighting were drawn in fixed passes outside the distance order, and images at the same distance stacked opposite to the editor's list.
+- *Fix:* one list sorted by distance with a fixed order for ties, each layer lit on its own.
+
+**28 Nov · Background layers bled through each other; clouds clipped** (`15ddc6b` … `e0ebeae`)
+- *Cause:* each layer was drawn at the background's strength, so nearer layers didn't hide farther ones, and clouds near a tile's top edge were cut off.
+- *Fix:* the layers are put together at full strength, then shown at the background's strength; clouds stay inside their tile.
+
+**28 Nov · Time-of-day slider froze after dragging**
+- *Cause:* it stopped following the clock while it had focus, and kept focus after a drag.
+- *Fix:* it pauses only while the pointer is actually held on it.
+
+**28 Nov · Pull arrow disagreed with the free-body diagram** (`ad3f4eb`)
+- *Cause:* the diagram showed the force actually applied (spring plus damper); the arrow showed only the spring part, a choice made on 25 Nov.
+- *Fix:* the arrow shows the applied force read from the same recorded moment as the diagram, so they agree by construction.
+
+**28 Nov · Couldn't pull parts while paused** (`b860102`)
+- *Cause:* the paused-measurement click handling, added on 27 Nov, only selected parts, which removed grabbing.
+- *Fix:* a press can again grab, while a click still selects.
+
+**28 Nov · Gallery: double-click missed; Esc stopped working** (`e7e8ec7`)
+- *Cause:* the first click opened the detail panel, which moved the cards, so the second click landed elsewhere. Esc listened on the gallery, so it failed once focus left it.
+- *Fix:* the detail panel always keeps its place; Esc is heard from the whole window.
+
+**28 Nov · Safari: right-drag in the gallery preview opened the browser menu** (`87066ed`)
+- *Fix:* the preview blocks the context menu, so the drag pans as intended.
+
+**28 Nov · Command palette quirks** (`630f276` … `8168d9b`)
+- A right-press on the palette itself didn't pan, because the palette took the event; it now passes the drag on.
+- Search terms matched too much, for example "verlet" matched everything, because keywords were too broad; they were narrowed.
+
+**28 Nov · A stale notice hid a new instruction** (`45886a2`)
+- *Fix:* a new instruction ends any notice older than half a second.
+
+**28 Nov · Kept landing on Draw bar after Reset** (`5410287`)
+- *Cause:* the app started on the bar tool, and Reset restored the tool from before Play.
+- *Fix:* Select is the default and the tool the app returns to.
+
+**28 Nov · Force graphs took long to open after a long run** (`a58a221`)
+- *Cause:* opening a graph computed the value at every recorded frame, and each force value needs its own inverse-dynamics solve.
+- *Fix:* only the visible window is computed, coarse to fine, with margins filled in spare moments.
+
+**27 Nov · Tower Bridge froze on start**
+- *Cause:* with breaking on (left on in saved settings), the first frame snapped both leaves. Each motor was then left driving a 5 cm stub; its 0.1 ms response was faster than the 1 ms step, RK4 blew up, and NaN reached the sound engine. The resulting error stopped the animation loop.
+- *Fix:* motor stiffness is limited to what the step can follow (see *Key findings*). The first attempt limited only the damping, which raised the no-load speed to 1500 rad/s. Torque and damping are now scaled together without a PID, and only damping under a PID. The frame loop always schedules its next frame, and an unstable run stops cleanly.
+
+**27 Nov · Energy readout jumped at each beam break** (`05a528b`)
+- *Cause:* rebuilding the equations after a break changes the constant terms in V.
+- *Fix:* an energy offset carried across breaks.
+
+**27 Nov · Constraint-error graph flattened to zero** (`7372233`)
+- *Cause:* the automatic range padded any nearly flat curve to ±0.001, swamping values around 1e-13.
+- *Fix:* padding relative to the values' own size, and scientific notation for the readout.
+
+**26 Nov · A clockwise motor ran away** (`26aa8d3`)
+- *Cause:* the speed falloff used b = τ/Ω, which is negative for negative torque, so torque grew with speed. No example drove clockwise until the motor car.
+- *Fix:* b = |τ|/Ω, with a test that a clockwise motor settles at −Ω.
+
+**25 Nov · Pull arrow pointed away from the cursor** (`44e9349`)
+- *Cause:* the arrow showed the grab's total force, whose damping part tilts it off the cursor line (up to 116°).
+- *Fix (then):* show the spring's pull, along the line to the cursor. Revised on 28 Nov to show the true applied force, to match the free-body diagram.
+
+**24 Nov · The page froze while large mechanisms derived** (`befc5b9`)
+- *Cause:* deriving and typesetting ran in one go on the main thread.
+- *Fix:* both run in 12 ms slices behind a green progress fill, and the new equations appear only when done.
+
+**24 Nov · The chain example "wasn't there"**
+- *Cause:* not a code bug. The open page had been loaded before the rebuild; a reload showed it.
+
+**24 Nov · Opening `index.html` showed a broken page**
+- *Cause:* `src/index.html` loads TypeScript and modules that only Vite can serve, and the normal build used absolute paths.
+- *Fix:* a single-file build: `dist/index.html` holds the script, styles and fonts and opens from disk.
+
+---
+
+## Change log
+
+### Friday 28 November: interface, files, backgrounds and rendering
+
+**17:11 · This journal** — then reorganised newest first, with *Key findings* and *Bugs resolved*.
+
+**16:59 · Adding images in Safari: fixed** (`3f9ecf5`)
+- File inputs are put on the page while the file picker is open. This covers Add image… and loading or importing designs.
+
+**16:26 · WebGL background** (`cb352e2`)
+- The background moved to its own WebGL 2 canvas: textures uploaded once, lighting in the shader, instanced rain, hail and snow, batched shapes, and one framebuffer.
+- Tiles are now sized to the screen. A 2D fallback uses the same description of each frame (`?no-webgl` to try it).
+
+**16:03 · Themed interface, one ink, hatching for joined bodies** (`4409d8d`)
+- Every panel, button, input and menu follows the blueprint or pencil style, and no colour hints remain anywhere.
+- Hovering a part hatches all bodies joined to it with "\" lines.
+- Graphs and gallery previews are drawn in the style too.
+
+**13:05 · Blueprint and pencil drawing styles** (`89720e7`)
+- The machine, its dimensions and labels are drawn as a blueprint (on the Blueprint background) or in pencil (on Graph paper or plain).
+- Beam colours change to blue→white or grey→black.
+
+**12:52 · Background sounds** (`8484d2c`)
+- Birdsong, crickets, owls, a stream and city traffic, following the time of day and hushed by the weather.
+
+**12:47 · Snow** (`aa3ffe4`)
+- Swaying flakes, and snow that settles on the scenery and later melts.
+
+**12:43 · Manual weather trigger** (`2f2a6bd`)
+- Start any weather now for a set time or until stopped, or strike lightning.
+
+**12:30 · Weather** (`28105fb`)
+- Clear, cloudy, rain, storm, thunderstorm (lightning and thunder) and hail, in spells of random length that ease in and out, with sound.
+
+**12:23 · Mountain snow caps aligned with their peaks** (`a7e0cff`)
+
+**12:15 · Layers drawn strictly by distance** (`b39ce52`)
+
+**12:06 · Animated backgrounds** (`b934419`)
+- A day/night sky cycle with sun, moon, stars and shooting stars, lit city windows, and birds flocking by the boids rules.
+
+**11:59 · Backgrounds in their own space** (`e0ebeae`)
+- They zoom with the view, each layer according to its distance.
+
+**11:49 · Custom background editor with depth** (`ab75fd1`)
+- Image layers at a distance z move by 1/z as you pan: parallax.
+
+**11:39 · Backgrounds** (`15ddc6b`)
+- Scenes (sky, city, night, sunset, mountains, blueprint, graph paper) and your own images, saved with the project.
+
+**11:32 · Pull arrow matches the free-body diagram** (`ad3f4eb`)
+
+**11:29 · Pulling parts while paused, restored** (`b860102`)
+
+**11:23 · Choice of integrator and step** (`deb5f7b`)
+- Euler through RK4, symplectic Euler, velocity Verlet, and adaptive Dormand–Prince RK45.
+
+**11:03 · "My projects" in the gallery** (`e7e8ec7`)
+- Projects saved in the browser, with editable names and descriptions. Any item's design can be imported on its own.
+
+**10:57 · Gallery fixes for Safari, and a labels checkbox** (`87066ed`)
+
+**10:50 · Gallery** (`f3429e7`)
+- Example cards with a movable preview and descriptions, and a warning before replacing unsaved work.
+
+**10:43 · Save and load** (`a531357`)
+- Designs: save, load, and import (placed like a duplicate). Projects: everything, settings included.
+
+**10:38 · Select is the default tool** (`5410287`)
+
+**10:26 · Auto-hiding panels** (`cb47fc7`), **10:31 · for every panel, with a message system** (`45886a2`)
+- Panels slide away after 3 s and come back near their edge. Every message goes through one message system, which brings the message bar back for each new message.
+
+**10:20 · Side bar as collapsible floating blocks** (`9d4ad24`)
+
+**10:10 · Context lists in the palette** (`8168d9b`)
+- Right-clicking a part lists its own options first. These differ while editing and while running.
+
+**10:02 · Edit options in place** (`7ddad72`)
+- Checkboxes, sliders and number boxes work inside the palette, and checkboxes keep it open.
+
+**09:55 · Right-click command palette** (`630f276`)
+- A search list of every option, with the search box focused. Right-drag still pans.
+
+**09:46 · Graphs load only what is in view** (`a58a221`)
+
+### Thursday 27 November: editing, measurement and beam analysis
+
+**23:16 · Bridge freeze on start: fixed** — see *Bugs resolved*.
+
+**23:09 · Tower Bridge example** (`ac08211`)
+- A 1:25 bascule bridge raised by motors under PID control, set up to show the beam analysis.
+
+**22:54 · Deflection drawing** (`77291f9`)
+- Euler–Bernoulli EI·w″ = M, integrated exactly, with E and I set by the user.
+
+**22:19 · Bars break past a bending threshold** (`05a528b`)
+- A bar splits at each local maximum of |M| over the threshold, and the motion carries on.
+
+**22:12 · Colour scale set by Now, Run peak or Set** (`8f35877`), **22:09 · on a shared scale** (`c40c017`), **22:05 · colour all beams by N, V or M** (`3f284bd`)
+
+**22:01 · Inertia check** (`3516457`)
+- Confirmed the distributed inertial load μ·a(x) is included, with two exact-answer tests.
+
+**21:50 · Beam internal forces: axial force N, shear V, bending moment M** (`2d0563d`)
+- Computed along a bar by d'Alembert cuts, with the bar coloured green → yellow → red by size.
+
+**21:41 · Full free-body diagram** (`b74aeda`)
+- Weight, drag, friction, contact, spring, motor and pull forces, each drawn where it acts.
+
+**21:27 · Joint forces** (`7f7da03`), after **21:22 · research into constraint forces**
+- Reconstructed by inverse dynamics. Tests: 149.
+
+**21:11 · Phase plots in 2D and 3D** (`9389a96`)
+
+**21:05 · Constraint error graph, and dragging the time axis** (`7372233`)
+
+**21:00 · Energy graphs from the status bar** (`321b964`)
+
+**20:55 · Scrolling graphs with zoomable axes** (`e60ae88`)
+
+**20:46 · Measurement inspector and live graphs** (`9f6bdf7`)
+- A selected part shows its position, angle, rates, momentum, angular momentum and energies, and each quantity opens a graph.
+
+**20:35 · Draggable dimensions** (`a71832a`), after **20:28 · Dimension tool** (`157f48c`)
+- CAD-style dimension lines for bar lengths, radii and joint positions.
+
+**20:16 · Blender-style number boxes** (`075c771`)
+- Press and drag sideways to change a value; Alt/Option gives finer steps and Shift coarser.
+
+**19:58 · Continuous dragging with a 0.3 cm dead zone, and Alt/Option grid mode** (`6f133ac`)
+
+**19:49 · Repeated clicks cycle through stacked parts** (`da7baab`)
+
+**19:42 · Initial state set through the equations of motion** (`a2bcf3c`), after **19:24 · Initial state tool** (`d61fcd5`)
+- A spring pulls the chosen part, integrated with RK4. Only the coordinates tied to it move; everything else is held still.
+
+**19:14 · Fixed angle removed** (`b5b967c`)
+- Join bodies replaces it, and old designs convert their fixed angles to joins.
+
+**19:07 · Duplicate with Ctrl/⌘+D** (`df250e7`)
+
+**00:46 · PID pushing direction: Auto, Forward, Reverse** (`7e4d59e`), after **00:43 · why "its motor cannot move this quantity"**
+
+**00:05 · PID controllers** (`fed67de`)
+- A PID on a motor measures a chosen quantity through a sensor with a flashing light, and a lever can set its target. Tests: 134.
+
+### Wednesday 26 November: contact, motors and controllers
+
+**23:47 · Sound effects** (`dcd1d65`)
+- All synthesised with Web Audio: editing cues, motor whine, propeller chop, gear teeth, impacts, rolling and wind.
+
+**22:56 · Propellers** (`61475f4`)
+- A rigid body with x, y, yaw θ and spin φ. Kinetic energy comes from 3D rigid-body rotation; thrust ∝ ω² and air resistance are generalized forces.
+
+**22:41 · Levers** (`6b162f7`)
+- A coloured lever on a motor sets its torque from a dock that scrolls sideways when full.
+
+**22:08 · Wheels** (`26aa8d3`)
+- A toothless disk that rolls on the ground. Added the motor car example, which exposed the clockwise motor bug.
+
+**21:25 · Motor as a real body** (`2128750`)
+- A housing takes the opposite torque, and it can be joined to other bodies.
+
+**20:56 · Joined bodies as one body in the equations** (`e41ae31`)
+
+**20:53 · Strandbeest legs a quarter turn apart** (`d21b1f9`), after **20:30 · four-legged Strandbeest** (`c4b8f0e`)
+- Gears on each crank, linked by coupling rods, with a motor on the last leg.
+
+**20:38 · Editable terrain ground** (`7d94aaa`)
+
+**20:07 · Slider end stops** (`cb59df6`)
+- Range limits that the joint collides with, using the contact model.
+
+**19:52 · Pin and slider reworked** (`d4446fa`)
+- Pin onto any body or the ground; rails at any angle, on moving bodies too.
+
+**17:09 · Motors on gears** (`f979646`)
+
+**16:49 · Ground contact** (`ff50e75`), after **16:42 · research into collision**
+- Tests: 81.
+
+### Tuesday 25 November: joined bodies, selection, the human body
+
+**12:32 · Human hand example (Cerruti et al. 2015)** (`091238d`)
+- A whole hand flattened into one plane, 16 degrees of freedom.
+
+**12:20 · Human leg example (O'Connor et al. 1989)** (`c4f6e78`)
+- A crossed four-bar knee made of the cruciate ligaments. Added tension-only springs for the joint capsule.
+
+**10:10 · Box selection, copy, cut and paste** (`b1ecfe1`)
+
+**10:04 · Pull arrow direction** (`44e9349`)
+
+**09:23 · Joined bodies share a colour** (`b612b8b`)
+
+**08:47 · Join bodies** (`b8b39a0`)
+- Weld any two bars, racks or gears into one rigid body. Tests: 65.
+
+### Monday 24 November: foundations
+
+**23:54 · "How to run" in the README** (`acd045c`)
+- Clone, then open `dist/index.html`. The built page is committed.
+
+**23:39 · Fixed-angle constraint** (`ebfeb33`) — later replaced by Join bodies.
+
+**23:28 · Trapezoid (Ackermann) steering example** (`def6d45`)
+
+**22:37 · Path trail for the selected joint** (`ba96d47`)
+
+**17:52 · Progress bar for the equations** (`befc5b9`)
+
+**17:40 · Show labels option** (`b476f80`)
+
+**17:13 · Ring chain of 30 links** (`9ed6cdf`)
+
+**16:55 · Racks** (`5a559c8`)
+- A toothed bar whose gear rolls without slipping, turning rotation into sliding. Tests: 55.
+
+**15:07–15:10 · First commits, licence and README** (`a7fef88`, `2ad4dd5`, `4bbdf93`, `1147fa9`)
+- Installation guide, how to use the app, and the clone URL.
+
+**14:52 · Mass and Lock gear tools**
+
+**14:44 · Friction and heating**
+- Rayleigh dissipation on joints, rails and gear teeth; the heat makes joints glow and cool by Newton's law of cooling. Tests: 48.
+
+**14:35 · Famous examples with gears, springs and bars**
+- Watt's sun-and-planet gear, an oil-well pump jack, a four-stroke engine, and more.
+
+**14:24 · Gears as rigid bodies**, after **14:15 · gears**
+- Disks with mass and inertia that bars attach to; meshing imposes the rotation ratio. Tests: 38.
+
+**14:06 · Strandbeest leg as the default design**
+- Theo Jansen's linkage from his 13 "holy numbers".
+
+**13:57 · Springs**
+- ½k(ℓ − ℓ₀)² in the potential energy, with no constraint. Tests: 28.
+
+**12:42 · Opens without a server**: the single-file build.
+
+**12:22 · The web app: Linkage Lab**
+- Draw bars and constrain joints; Lagrange's equations are derived and shown live; RK4 at 1 ms; drag parts to pull them.
+
+**11:26 · Formal report** → [docs/eom-automation-report.md](eom-automation-report.md)
+
+**11:24 · Research: automating the equations of motion**
+
+---
+
+## Decisions that recur
+
+- **Equations are derived, not hand-written.** Every component adds terms to the Lagrangian, a constraint, or a generalized force, so springs, gears, motors, propellers and contact combine freely.
+- **Coordinates over constraints, where possible.** Joined bodies share one set of coordinates, and joint forces are recovered afterwards by inverse dynamics.
+- **Stability over stiffness.** Contact stiffness scales with mass, and motors soften when too stiff for the step, so the fixed-step integrators stay stable.
+- **One file to open.** `dist/index.html` is self-contained and committed, so the project runs straight from a clone.
+- **Checked in a real browser.** Each change was tried in headless Chrome, and from 28 Nov also in WebKit, with screenshots and timings, alongside the unit tests.
+- **Saved files stay compatible.** Old designs and projects are brought up to date when they load. For example, fixed angles become joins, and old background images become custom layers.
