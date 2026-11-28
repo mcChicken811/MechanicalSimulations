@@ -14,6 +14,8 @@
  *
  * Rates: q̇_k is set so the material point's velocity matches the mouse's offset over a time T,
  * then the other rates are corrected minimally to satisfy Φ_q q̇ = 0.
+ *
+ * @module
  */
 import { solveInPlace } from './linalg';
 import type { NumericSystem } from './simulate';

@@ -1,0 +1,12 @@
+{
+  "name": "linkage-lab-docs",
+  "private": true,
+  "description": "Generates the API reference with TypeDoc. Kept apart from the app because TypeDoc needs TypeScript 6, while the app builds with TypeScript 7.",
+  "scripts": {
+    "build": "typedoc --options ../../typedoc.json"
+  },
+  "devDependencies": {
+    "typedoc": "^0.28.20",
+    "typescript": "~6.0.0"
+  }
+}

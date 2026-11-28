@@ -6,6 +6,8 @@
  *   { "format": "linkage-lab-project", "version": 1, "design": { … }, "controls": { … }, … }
  * A bare design (as kept in the browser) opens as a design too. Saving asks where (the browser's
  * save dialog, where it has one) or downloads the file; opening asks for a file.
+ *
+ * @module
  */
 export const DESIGN_FORMAT = 'linkage-lab-design';
 export const PROJECT_FORMAT = 'linkage-lab-project';

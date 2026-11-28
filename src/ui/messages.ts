@@ -9,6 +9,8 @@
  * Like the side panels, the bar slides away (up) when the mouse has not been over it for 3 s and
  * comes back when the mouse goes to the top edge above it; here it also comes back by itself
  * for anything new: a notice, or an instruction that changed. Hovering it keeps it.
+ *
+ * @module
  */
 import { autoHide, type AutoHide } from './autohide';
 

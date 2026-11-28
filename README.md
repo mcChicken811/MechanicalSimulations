@@ -54,6 +54,7 @@ Open the address it prints (usually http://localhost:5173). The page reloads whe
 | `npm test` | Runs the test suite (Vitest). |
 | `npm run typecheck` | Type-checks the project without building. |
 | `npm run preview` | Serves the built `dist/` folder locally. |
+| `npm run docs` | Generates the API reference from the code's doc comments (TypeDoc) into `docs/api/`; open `docs/api/index.html`. |
 
 ## Documentation
 

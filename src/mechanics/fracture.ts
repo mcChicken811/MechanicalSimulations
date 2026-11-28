@@ -10,6 +10,8 @@
  *  - transferState: the state of the cut mechanism that matches the old one, every joint where
  *    it was, moving as it was (each piece moves on as part of the bar did), every gear, motor
  *    housing and propeller turned as it was. Nothing jumps: the energy carries on unchanged.
+ *
+ * @module
  */
 import { solveInPlace } from './linalg';
 import { cloneDesign, nextId, type DBodyRef, type Design } from './model';

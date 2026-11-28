@@ -10,6 +10,8 @@
  * Each change is reported as the box's own 'change' event, so whatever the page does on a typed
  * change happens as you drag. The page may rebuild the box meanwhile (an inspector re-rendering):
  * the drag carries on with the new box of the same id.
+ *
+ * @module
  */
 const START_PX = 3; // a press becomes a drag after this much sideways movement
 

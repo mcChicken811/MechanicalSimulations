@@ -17,6 +17,8 @@
  * the usual beam convention with A on the left: dM/ds = V, a simply supported beam under a load
  * sags with M > 0. Past the far end everything balances (Newton–Euler for the whole bar), which
  * `closure` checks.
+ *
+ * @module
  */
 import type { BarState, ForceResult } from './forces';
 

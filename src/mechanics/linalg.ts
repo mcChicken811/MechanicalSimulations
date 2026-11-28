@@ -2,6 +2,8 @@
  * Solve A x = b in place by Gaussian elimination with partial pivoting.
  * A is n×n row-major and is destroyed; the solution overwrites b.
  * Returns false if the matrix is numerically singular.
+ *
+ * @module
  */
 export function solveInPlace(A: Float64Array, b: Float64Array, n: number): boolean {
   for (let k = 0; k < n; k++) {

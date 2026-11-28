@@ -1,4 +1,8 @@
-/** The editable description of a planar linkage (world units: metres, kilograms; y points up). */
+/**
+ * The editable description of a planar linkage (world units: metres, kilograms; y points up).
+ *
+ * @module
+ */
 
 /**
  * free  – the joint moves in both x and y (unless `pin` or `slide` says otherwise)

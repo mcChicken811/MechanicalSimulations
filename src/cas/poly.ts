@@ -8,6 +8,8 @@
  * with real (in practice rational) coefficients. Representing expressions in
  * this canonical "trig-polynomial" form makes like-term collection automatic,
  * differentiation closed-form, and code generation trivial.
+ *
+ * @module
  */
 
 export type SymKind = 'param' | 'coord' | 'vel';

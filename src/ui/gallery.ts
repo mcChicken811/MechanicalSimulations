@@ -9,6 +9,8 @@
  * click outside closes the gallery.
  *
  * The first card of one's own projects saves the current project there.
+ *
+ * @module
  */
 import type { InkStyle } from './inkstyle';
 import type { Design } from '../mechanics/model';

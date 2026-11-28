@@ -14,6 +14,8 @@
  * wind, the nearer faster and longer), and lightning: a forked bolt at a distance, the sky lit
  * up behind the scenery and a flash over all, the thunder following it after the time its sound
  * takes to arrive.
+ *
+ * @module
  */
 
 import type { FallParams, RGBA } from './painter';

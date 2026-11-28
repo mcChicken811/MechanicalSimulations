@@ -12,6 +12,8 @@
  * Pictures can be lit (`Light`): warmed at dawn and dusk, greyed by the weather, whitened by
  * lying snow, darkened at night, and lit windows over that, as if each were painted apart.
  * Colours are [r, g, b, a], 0–255 and alpha 0–1.
+ *
+ * @module
  */
 export type RGBA = [number, number, number, number];
 /** A picture: a canvas or an image, drawn once and kept (as a texture, in WebGL). */

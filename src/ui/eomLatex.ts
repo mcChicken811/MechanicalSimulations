@@ -1,4 +1,8 @@
-/** Turn a Derivation into LaTeX strings for display (no DOM here, so it is unit-testable). */
+/**
+ * Turn a Derivation into LaTeX strings for display (no DOM here, so it is unit-testable).
+ *
+ * @module
+ */
 import { polyLatex, termLatexList } from '../cas/latex';
 import type { Poly } from '../cas/poly';
 import type { Derivation } from '../mechanics/derive';

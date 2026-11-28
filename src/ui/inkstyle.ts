@@ -19,6 +19,8 @@
  *
  * The page's controls take the style too (style.css: html.theme-blueprint, html.theme-sketch),
  * and so do the graphs and the gallery's drawings, drawn through the same stand-in.
+ *
+ * @module
  */
 import type { Vec } from './render';
 

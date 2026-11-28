@@ -6,6 +6,8 @@
  * Rigid bodies (uniform bars and disks): centre of mass G, angle, their rates, momentum
  * p = m v_G, angular momentum about G (I ω) and about the origin (r_G × p + I ω), kinetic energy
  * ½ m v_G² + ½ I ω² (a propeller's in its 3D form) and gravitational potential energy m g y_G.
+ *
+ * @module
  */
 import { propellerInertia, type Design } from '../mechanics/model';
 import type { NumericSystem } from '../mechanics/simulate';

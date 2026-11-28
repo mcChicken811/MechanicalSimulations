@@ -1,3 +1,8 @@
+/**
+ * The app controller: holds the app state and connects the drawing, tools, input, side panel, inspector, graphs and frame loop to the modules below it. See docs/code-structure.md.
+ *
+ * @module
+ */
 import 'katex/dist/katex.min.css';
 import './style.css';
 import { deriveEquations, deriveSteps, type Derivation } from './mechanics/derive';

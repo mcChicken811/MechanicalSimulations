@@ -1,3 +1,8 @@
+/**
+ * Compiles symbolic polynomials (cas/poly) into plain JavaScript functions, split into chunks small enough for V8 to optimise.
+ *
+ * @module
+ */
 import { atomOf, type Poly } from './poly';
 
 export type CompiledFn = (q: ArrayLike<number>, qd: ArrayLike<number>, p: ArrayLike<number>, out: Float64Array) => void;

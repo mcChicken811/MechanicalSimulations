@@ -1,3 +1,8 @@
+/**
+ * The equations panel: typesets a Derivation with KaTeX in small slices behind a progress bar, so large mechanisms don't freeze the page.
+ *
+ * @module
+ */
 import katex from 'katex';
 import { gearLabel, linkLabel, pointLabel } from '../mechanics/model';
 import type { Derivation } from '../mechanics/derive';

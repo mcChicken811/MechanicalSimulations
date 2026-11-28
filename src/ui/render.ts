@@ -1,3 +1,8 @@
+/**
+ * Draws the machine on the 2D canvas: parts, joints, dimensions, forces, previews and selections, through ui/inkstyle when a drawing style is on.
+ *
+ * @module
+ */
 import { inkColor, inkedContext, inkStressColor, parseColor, type InkStyle, type InkStyleName } from './inkstyle';
 import { gearLabel, GEAR_MODULE, leverOf, type DDimension, type DPid, linkLabel, motorHousingRadius, pointLabel, rackPitch, railOf, springLabel, type DBodyRef, type Design, type DLink, type DPoint, type DSpring } from '../mechanics/model';
 import type { PartSet } from '../mechanics/fragment';

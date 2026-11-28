@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "docs": "npm --prefix tools/docs install --no-audit --no-fund --silent && npm --prefix tools/docs run build"
   },
   "dependencies": {
     "katex": "^0.19.1"

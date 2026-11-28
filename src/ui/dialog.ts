@@ -2,6 +2,8 @@
  * A question in the middle of the screen, answered with one of its buttons: a title, what it is
  * about, the buttons, and optionally "Don't show this again" (for this session, or ever). Esc or a
  * click outside it answers 'cancel'. Resolves with the button chosen and how long not to ask.
+ *
+ * @module
  */
 export interface DialogAnswer {
   choice: string;

@@ -1,3 +1,8 @@
+/**
+ * Simulates a derived mechanism. `NumericSystem` holds the compiled equations; `Simulator` steps them with the chosen integrator, adding contact, friction and heating, motors, PID control, propellers and the user's pull.
+ *
+ * @module
+ */
 import { compile, type CompiledFn } from '../cas/codegen';
 import type { Poly } from '../cas/poly';
 import type { Derivation } from './derive';

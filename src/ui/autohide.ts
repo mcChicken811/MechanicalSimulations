@@ -12,6 +12,8 @@
  * of the screen if that is more; 'end' the same from the bottom (or right); 'span' just alongside
  * the panel. Two panels on one edge (the equations at the top right, the inspector at the bottom
  * right) so each have their own.
+ *
+ * @module
  */
 export interface AutoHide {
   /** Bring it back now, and away again 3 s after (unless the mouse comes over it). */

@@ -18,6 +18,8 @@
  * and running on below, so the view never runs out of them.
  *
  * The state is plain data (the images as data URLs), saved with projects.
+ *
+ * @module
  */
 import { toWorld, type View } from './render';
 import { Weather, type WeatherMode } from './weather';

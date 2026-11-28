@@ -4,7 +4,7 @@ How the source in `src/` fits together: which modules exist, what each one is fo
 
 The diagrams are written in Mermaid, which GitHub renders. In VS Code they need a Mermaid preview extension.
 
-Contents: [The big picture](#the-big-picture) · [Layers](#layers) · [The physics pipeline](#the-physics-pipeline) · [One frame](#one-frame) · [The background](#the-background) · [Module reference](#module-reference) · [Inside main.ts](#inside-maints) · [Where it is tangled](#where-it-is-tangled)
+Contents: [The big picture](#the-big-picture) · [Layers](#layers) · [The physics pipeline](#the-physics-pipeline) · [One frame](#one-frame) · [The background](#the-background) · [Module reference](#module-reference) · [Inside main.ts](#inside-maints) · [API reference](#api-reference) · [Where it is tangled](#where-it-is-tangled)
 
 ## The big picture
 
@@ -254,6 +254,14 @@ Sizes are lines of code. *Imports* lists project modules only; "(type)" marks im
 | 4210–5123 | Measurement and analysis | measuring; joint forces over the history; internal forces; deflection; beam colouring; breaking bars |
 | 5123–6241 | Graphs | the graph panel: time graphs, beam diagrams, phase plots, their mouse handling |
 | 6241–6468 | Frame | status bar, view (pan and zoom), the frame loop |
+
+## API reference
+
+`npm run docs` generates an HTML reference of every module, class, function and type from the code's `/** … */` doc comments, with [TypeDoc](https://typedoc.org). It writes to `docs/api/` (not committed); open `docs/api/index.html`.
+
+- **Configuration:** `typedoc.json` at the root.
+- **Its own TypeScript:** TypeDoc needs TypeScript 6, while the app builds with TypeScript 7, so TypeDoc lives in its own small package, `tools/docs/`, which `npm run docs` installs on first use.
+- **Module descriptions:** a file's opening doc comment describes the module only if it ends with an `@module` tag. Every file has one; give new files one too, or the comment attaches to the first export instead.
 
 ## Where it is tangled
 

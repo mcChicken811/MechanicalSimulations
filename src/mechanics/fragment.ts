@@ -3,6 +3,8 @@
  * A copied fragment keeps every constraint among its own parts (ground pins and rails, joints
  * pinned on its gears, gear and rack meshes, joined bodies); constraints to
  * parts that were not copied are left behind.
+ *
+ * @module
  */
 import { cloneGear, nextId, nextLeverColor, type DBodyRef, type Design } from './model';
 

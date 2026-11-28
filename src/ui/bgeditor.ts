@@ -8,6 +8,8 @@
  * shape kept); right-drag pans the view as ever, so the depths can be seen working. Changing a
  * layer's distance keeps it where it looks now. Esc or Done leaves the mode; Delete removes the
  * chosen image.
+ *
+ * @module
  */
 import { pickFile } from './files';
 import { imageFileToDataUrl, layerRect, placeLayer, SCENES, type BackgroundState, type ImageLayer } from './background';

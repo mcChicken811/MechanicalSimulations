@@ -1,3 +1,8 @@
+/**
+ * Writes symbolic polynomials (cas/poly) as LaTeX, showing coefficients as exact fractions where one is close.
+ *
+ * @module
+ */
 import { atomOf, Poly, symbolInfo, type LinComb, type Mono, type Term } from './poly';
 
 /** Best rational approximation p/q (q ≤ 10⁴) of x, or null if none is close. */

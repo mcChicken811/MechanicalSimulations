@@ -1,3 +1,8 @@
+/**
+ * The example mechanisms in the gallery, each built as a Design with its description and the settings it needs.
+ *
+ * @module
+ */
 import { straightGround, teethForRadius, type Design, type DGear, type DJoin, type DLink, type DPoint, type DSpring, type PointKind } from '../mechanics/model';
 
 const pt = (id: number, x: number, y: number, kind: PointKind = 'free', mass = 0): DPoint => ({ id, x, y, kind, mass });

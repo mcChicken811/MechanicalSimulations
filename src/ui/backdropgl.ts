@@ -16,6 +16,8 @@
  *  - the layers go on a framebuffer at full strength, then on the page at the background's
  *    strength in one last draw: the page's colour, then them over it.
  * Colours are premultiplied by their alpha throughout (as canvases are), blended "over".
+ *
+ * @module
  */
 import { TINTS, type FallParams, type Light, type Painter, type RGBA, type ShapeBatch, type Source, type TileOpts } from './painter';
 

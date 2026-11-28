@@ -13,6 +13,8 @@
  *
  * Opened on a part, it has a context: the part's name and its own entries, listed while the search
  * box is empty; typing searches those and everything else alike.
+ *
+ * @module
  */
 export interface Command {
   label: string;

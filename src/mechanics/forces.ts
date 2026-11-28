@@ -23,6 +23,8 @@
  * model accounts for the motion (it is not zero with mesh friction on, which is left out); a
  * rank-deficient A means redundant supports, whose split of the load a rigid model cannot fix
  * (the minimum-norm split is returned, flagged `indeterminate`).
+ *
+ * @module
  */
 import { solveInPlace } from './linalg';
 import { motorHousingRadius, propellerInertia, railOf, type DBodyRef, type Design } from './model';

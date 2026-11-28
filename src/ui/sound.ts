@@ -9,6 +9,8 @@
  *    rate, gear teeth tick and whir at their tooth rate, wheels rumble and skid, joints scrape
  *    along the ground, fast parts swish through the air and hot friction sizzles.
  * Browsers only allow audio after a user gesture, so the engine starts on the first click or key.
+ *
+ * @module
  */
 import type { SimEvent } from '../mechanics/simulate';
 

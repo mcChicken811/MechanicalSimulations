@@ -51,6 +51,8 @@
  *    T = ½ m (ẋ² + ẏ²) + ½ (I₁ φ̇² + I₂ θ̇² sin² φ + I₃ θ̇² cos² φ).
  *    A motor on it turns φ (its housing is the hub); the air's thrust, drag and torque are
  *    generalized forces worked out in the simulator each step.
+ *
+ * @module
  */
 import { defineSymbol, Poly, timeDerivative, trigSimplify } from '../cas/poly';
 import { bodyName, gearLabel, motorTorque, propellerAero, propellerInertia, linkLabel, motorHousingRadius, railOf, sameBody, type DBodyRef, pointLabel, springLabel, type Design, type DLink, type DPoint } from './model';
