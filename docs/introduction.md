@@ -27,6 +27,7 @@
 | [code-structure.md](code-structure.md) | How the code is organised: block diagrams of the modules and how they connect, the physics pipeline, the frame loop, and a reference of every module. |
 | [code-style.md](code-style.md) | The coding style rules to follow in new and changed code. |
 | [project-journal.md](project-journal.md) | The project's history, newest first: key findings, bugs resolved with their causes, and every change by date. |
+| [refactoring-proposal.md](refactoring-proposal.md) | A proposal, not yet built, to split `main.ts` and the other large modules into classes with one job each, in phases. |
 | [eom-automation-report.md](eom-automation-report.md) | The research behind the automatic equations of motion: the method, the tools that use it, and how it was validated. |
 | `api/index.html` | The API reference: every module, class, function and type, generated from the code's doc comments. Run `npm run docs` first. |
 

@@ -217,7 +217,10 @@ Each bug with its symptom, its cause and the fix.
 
 ### Friday 28 November: interface, files, backgrounds and rendering
 
-**17:52 · Inspector values in engineering units, at a steady width** — see *Bugs resolved*.
+**18:05 · Refactoring proposal** → [docs/refactoring-proposal.md](refactoring-proposal.md)
+- A phased plan to split `main.ts` (6,478 lines, 228 module-level variables) and the other large modules into classes with one job each: app state, tools, panels, part kinds, rendering, the simulator's force elements and the derivation's contributions. Not started.
+
+**17:52 · Inspector values in engineering units, at a steady width** (`dd7068f`) — see *Bugs resolved*.
 - Each value takes the SI prefix (µ to T) that leaves one to three figures before the point, with three decimals, and its unit follows the value. Momentum and angular momentum are now in N·s and N·m·s, so they can take a prefix. Units that can't (°, °/s, rpm) give up decimals instead.
 - The numbers and units sit in fixed columns, aligned in every row. The inspector is 300 px wide; the lever dock, status bar and graph panel follow its width (`--inspector-w`). Tests: 205.
 

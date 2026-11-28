@@ -64,6 +64,7 @@ Open the address it prints (usually http://localhost:5173). The page reloads whe
 - **[Code structure](docs/code-structure.md):** how the modules connect, with block diagrams.
 - **[Code style](docs/code-style.md):** the coding style rules.
 - **[Equation generation report](docs/eom-automation-report.md):** the method behind the automatic equations of motion.
+- **[Refactoring proposal](docs/refactoring-proposal.md):** a phased plan, not yet built, to give each part of the code one job.
 
 ## Project layout
 
