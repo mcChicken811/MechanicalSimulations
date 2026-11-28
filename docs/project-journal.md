@@ -63,7 +63,7 @@ Research conclusions, measurements, and things learned about the physics or the 
 
 **26 Nov · Ground contact: compliant contact with mass-scaled stiffness**
 - Compared three approaches: penalty springs and dampers, complementarity solvers (LCP), and impulses. Penalty contact fits the existing RK4 integrator.
-- Following MuJoCo, softness is set as a response time, so stiffness scales with the effective mass a contact pushes against. Every contact then responds at about 200 rad/s whatever the mass, and resting penetration is g/ω² ≈ 0.25 mm.
+- Following MuJoCo, softness is set as a response time, so stiffness scales with the effective mass a contact pushes against. Every contact then responds at 250 rad/s whatever the mass, and resting penetration is g/ω² ≈ 0.16 mm.
 - On flat or sloped ground only joints and gear rims need testing, since a straight bar can't enter the ground before one of its ends.
 - Checks: a drop with restitution e = 0.5 rebounds to 0.244 of its height (ideal e² = 0.25; the shortfall is gravity during the 17 ms contact). A bar on a 20° slope holds still with μ = 0.5.
 

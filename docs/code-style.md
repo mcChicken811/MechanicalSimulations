@@ -21,5 +21,5 @@ const k = 2000;
 const k = 2000;
 
 // Prefer: short, with the facts the code can't show
-const k = 2000; // N/m: resting parts sink about 0.25 mm at 1 kg
+const k = 2000; // N/m: resting parts sink about 5 mm at 1 kg
 ```
