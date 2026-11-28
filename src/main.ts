@@ -11,9 +11,10 @@ import { enableScrubbing } from './ui/scrub';
 import { Palette, type Command } from './ui/palette';
 import { autoHide, type AutoHide } from './ui/autohide';
 import { Messages } from './ui/messages';
-import { Gallery, MY_PROJECTS, type GalleryItem } from './ui/gallery';
+import { Gallery, MY_PROJECTS, setPreviewInk, type GalleryItem } from './ui/gallery';
 import { Backdrop, clockText, DEFAULT_ANIM, inkFor, inkOn, inkStyleOf, NO_BACKGROUND, paperOf, SCENES, type BackgroundState, type ImageLayer } from './ui/background';
 import { isWeatherMode, WEATHER_MODES, WEATHERS, type WeatherKind } from './ui/weather';
+import { inkedContext, type InkStyleName } from './ui/inkstyle';
 import { BackgroundEditor } from './ui/bgeditor';
 import { askDialog } from './ui/dialog';
 import { DESIGN_FORMAT, PROJECT_FORMAT, fileName, pickJson, readFile, saveJson, type ProjectFile } from './ui/files';
@@ -2559,6 +2560,11 @@ function validBackground(raw: unknown): BackgroundState | null {
   return { kind, base: scene(b.base), layers, opacity, anim, ...(style && Object.keys(style).length ? { style } : {}) };
 }
 
+/** The style the page's controls and graphs are drawn in (the machine's), or null. */
+let uiInk: InkStyleName | null = null;
+/** A graph's canvas, drawn in the page's style (its lines true: no pencil wobble on data). */
+const graphInk = (c: CanvasRenderingContext2D) => (uiInk ? inkedContext(c, { style: uiInk, paper: uiInk === 'blueprint' ? '#1e4882' : '#fbf8ef' }, { wobble: false }) : c);
+
 /** Show the background and its controls, and keep it in the browser unless `passing` (an image too big for that stays for now, and in saved projects). */
 function setBackground(b: BackgroundState, passing = false) {
   backdrop.set(b);
@@ -2582,6 +2588,11 @@ function setBackground(b: BackgroundState, passing = false) {
   $<HTMLInputElement>('#bg-style').checked = inkOn(b);
   // the beam colours' key, in the same colours as the bars
   const on = ink && inkOn(b) ? ink : null;
+  // the page's controls, the graphs and the gallery's drawings in the same style
+  uiInk = on;
+  document.documentElement.classList.toggle('theme-blueprint', on === 'blueprint');
+  document.documentElement.classList.toggle('theme-sketch', on === 'sketch');
+  setPreviewInk(on ? { style: on, paper: on === 'blueprint' ? '#2a5d9c' : '#fbf8ef' } : null);
   $<HTMLElement>('#beam-legend .bl-bar').style.background = on === 'blueprint' ? 'linear-gradient(90deg, rgb(38,88,168), #fff)' : on === 'sketch' ? 'linear-gradient(90deg, rgb(205,205,205), rgb(18,18,18))' : '';
   $<HTMLSelectElement>('#bg-weather').value = b.anim.weather;
   $<HTMLInputElement>('#bg-sound').checked = b.anim.sound;
@@ -4813,7 +4824,7 @@ function inspectorMeasure(kind: 'point' | 'link' | 'gear' | 'spring', id: number
       beams.length && link
         ? `<h5 class="m-head">Internal forces along it</h5>
     <div class="m-list">${beams.map((m) => row(m, true)).join('')}</div>
-    <p class="muted m-note">Click one for its diagram along the bar, from ${esc(pointLabel(link.a))} to ${esc(pointLabel(link.b))}, with the bar coloured by its size (green, yellow, red at the largest so far). N &gt; 0 pulls the bar apart; V and M by the beam convention with ${esc(pointLabel(link.a))} on the left (M &gt; 0 sags). Its weight, drag and inertia are spread along it. Its deflection w is from EI w″ = M, zero at its joints, with E = ${+((link.E ?? deflect.E) / 1e9).toPrecision(4)} GPa and I = ${+((link.I ?? deflect.I) * 1e8).toPrecision(4)} cm⁴ (set in its settings or the side panel).</p>`
+    <p class="muted m-note">Click one for its diagram along the bar, from ${esc(pointLabel(link.a))} to ${esc(pointLabel(link.b))}, with the bar coloured by its size (${uiInk === 'blueprint' ? 'blue to white' : uiInk === 'sketch' ? 'light grey to black' : 'green, yellow, red'} at the largest so far). N &gt; 0 pulls the bar apart; V and M by the beam convention with ${esc(pointLabel(link.a))} on the left (M &gt; 0 sags). Its weight, drag and inertia are spread along it. Its deflection w is from EI w″ = M, zero at its joints, with E = ${+((link.E ?? deflect.E) / 1e9).toPrecision(4)} GPa and I = ${+((link.I ?? deflect.I) * 1e8).toPrecision(4)} cm⁴ (set in its settings or the side panel).</p>`
         : ''
     }
     ${
@@ -5311,7 +5322,7 @@ function drawBeam(cv: HTMLCanvasElement, d: BeamDiagram, vals: number[], unit: s
   const dpr = window.devicePixelRatio || 1;
   const [W, H] = [cv.clientWidth, cv.clientHeight];
   if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) [cv.width, cv.height] = [Math.round(W * dpr), Math.round(H * dpr)];
-  const c = cv.getContext('2d')!;
+  const c = graphInk(cv.getContext('2d')!);
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   c.clearRect(0, 0, W, H);
   const [L, R, T, B] = [58, 12, 8, 22];
@@ -5376,7 +5387,7 @@ function drawBeam(cv: HTMLCanvasElement, d: BeamDiagram, vals: number[], unit: s
   // the area to the zero line, coloured by size along it
   const y0 = Math.min(H - B, Math.max(T, Y(0)));
   const grad = c.createLinearGradient(L, 0, W - R, 0);
-  d.s.forEach((s, k) => grad.addColorStop(Math.min(1, Math.max(0, s / len)), stressColor(Number.isFinite(vals[k]) ? Math.min(1, Math.abs(vals[k]) / scale) : 0)));
+  d.s.forEach((s, k) => grad.addColorStop(Math.min(1, Math.max(0, s / len)), stressColor(Number.isFinite(vals[k]) ? Math.min(1, Math.abs(vals[k]) / scale) : 0, uiInk)));
   c.beginPath();
   c.moveTo(X(0), y0);
   d.s.forEach((s, k) => c.lineTo(X(s), Y(Number.isFinite(vals[k]) ? vals[k] : 0)));
@@ -5446,7 +5457,7 @@ function drawPhase(cv: HTMLCanvasElement, t: number[], series: { m: Measure; val
   const dpr = window.devicePixelRatio || 1;
   const [W, H] = [cv.clientWidth, cv.clientHeight];
   if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) [cv.width, cv.height] = [Math.round(W * dpr), Math.round(H * dpr)];
-  const c = cv.getContext('2d')!;
+  const c = graphInk(cv.getContext('2d')!);
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   c.clearRect(0, 0, W, H);
   const n = Math.min(t.length, ...series.map((x) => x.vals.length));
@@ -5653,7 +5664,7 @@ function drawGraph(cv: HTMLCanvasElement, t: number[], vals: number[], m: Measur
   const dpr = window.devicePixelRatio || 1;
   const [W, H] = [cv.clientWidth, cv.clientHeight];
   if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) [cv.width, cv.height] = [Math.round(W * dpr), Math.round(H * dpr)];
-  const c = cv.getContext('2d')!;
+  const c = graphInk(cv.getContext('2d')!);
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   c.clearRect(0, 0, W, H);
   const [L, R, T, B] = [58, 10, 8, 22];

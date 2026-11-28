@@ -10,6 +10,7 @@
  *
  * The first card of one's own projects saves the current project there.
  */
+import type { InkStyle } from './inkstyle';
 import type { Design } from '../mechanics/model';
 import { drawScene, toWorld, type Scene, type Vec, type View } from './render';
 
@@ -67,6 +68,12 @@ function fitDesign(d: Design, w: number, h: number, margin = 14): View {
   return { scale, ox: w / 2 - ((x0 + x1) / 2) * scale, oy: h / 2 + ((y0 + y1) / 2) * scale };
 }
 
+/** The drawing style the previews are drawn in (the machine's, over the background chosen): null for none. */
+let previewInk: InkStyle | null = null;
+export function setPreviewInk(ink: InkStyle | null) {
+  previewInk = ink;
+}
+
 /** Draw a design on a canvas at its CSS size (sharp on high-density screens). */
 function paint(cv: HTMLCanvasElement, d: Design, view: View, labels: boolean, scaleBar: Scene['scaleBar']) {
   const dpr = window.devicePixelRatio || 1;
@@ -74,7 +81,7 @@ function paint(cv: HTMLCanvasElement, d: Design, view: View, labels: boolean, sc
   if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) [cv.width, cv.height] = [Math.round(w * dpr), Math.round(h * dpr)];
   const ctx = cv.getContext('2d')!;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  drawScene(ctx, w, h, view, sceneOf(d, labels, scaleBar));
+  drawScene(ctx, w, h, view, { ...sceneOf(d, labels, scaleBar), ink: previewInk });
 }
 
 /** What a design is made of, in words: "11 bars · 8 joints · 1 gear · 1 motor". */

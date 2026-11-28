@@ -2,11 +2,31 @@
   --ink: #2b2d31;
   --muted: #6f727a;
   --line: #e2e2dc;
+  --line-strong: #c8c8c0;
   --panel: rgba(255, 255, 255, 0.96);
+  --field: #fff;
+  --field-hover: #fafaf8;
   --accent: #e07b39;
   --accent-soft: #fbeadf;
+  --accent-line: #f1c8ad;
+  --accent-ink: #a4531f;
   --primary: #3b6ea8;
-  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --primary-hover: #335f92;
+  --on-primary: #fff;
+  --chosen: #e3edf8;
+  --danger: #b23a3a;
+  --warn-ink: #8a5a00;
+  --warn-line: #e8c97a;
+  --warn-bg: #fff9e8;
+  --err-ink: #a3261b;
+  --err-line: #eba69f;
+  --err-bg: #fff3f1;
+  --track: #d9d9d2;
+  --scrim: rgba(30, 32, 36, 0.28);
+  --shadow: 0 4px 18px rgba(30, 32, 36, 0.08);
+  --page: #f6f6f3;
+  --ui-font: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-family: var(--ui-font);
   color: var(--ink);
 }
 
@@ -19,7 +39,7 @@ body {
   margin: 0;
   height: 100%;
   overflow: hidden;
-  background: #f6f6f3;
+  background: var(--page);
 }
 
 #canvas {
@@ -36,7 +56,7 @@ body {
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 12px;
-  box-shadow: 0 4px 18px rgba(30, 32, 36, 0.08);
+  box-shadow: var(--shadow);
   font-size: 13px;
 }
 
@@ -173,7 +193,7 @@ select {
   font: inherit;
   color: inherit;
   border: 1px solid var(--line);
-  background: #fff;
+  background: var(--field);
   border-radius: 8px;
   padding: 6px 8px;
   cursor: pointer;
@@ -181,8 +201,8 @@ select {
 
 button:hover:not(:disabled),
 select:hover {
-  border-color: #c8c8c0;
-  background: #fafaf8;
+  border-color: var(--line-strong);
+  background: var(--field-hover);
 }
 
 button:disabled {
@@ -193,12 +213,12 @@ button:disabled {
 button.primary {
   background: var(--primary);
   border-color: var(--primary);
-  color: #fff;
+  color: var(--on-primary);
   font-weight: 600;
 }
 
 button.primary:hover:not(:disabled) {
-  background: #335f92;
+  background: var(--primary-hover);
 }
 
 #tools button {
@@ -213,7 +233,7 @@ button.primary:hover:not(:disabled) {
 
 #tools button.active {
   background: var(--accent-soft);
-  border-color: #f1c8ad;
+  border-color: var(--accent-line);
 }
 
 #tools svg {
@@ -382,7 +402,7 @@ kbd {
   text-transform: none;
   letter-spacing: 0;
   background: var(--accent-soft);
-  color: #a4531f;
+  color: var(--accent-ink);
   border-radius: 99px;
   padding: 1px 8px;
   font-weight: 600;
@@ -448,7 +468,7 @@ table.params td {
 }
 
 .warnings {
-  color: #a4531f;
+  color: var(--accent-ink);
   font-size: 12px;
   padding-left: 18px;
 }
@@ -460,7 +480,7 @@ table.params td {
 }
 
 .eom-error {
-  color: #b23a3a;
+  color: var(--danger);
 }
 
 /* ---- inspector, status, hint -------------------------------------------- */
@@ -593,7 +613,7 @@ table.params td {
   width: 6px;
   transform: translateX(-50%);
   border-radius: 3px;
-  background: #d9d9d2;
+  background: var(--track);
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.25);
 }
 
@@ -615,7 +635,7 @@ table.params td {
   transform: translate(-50%, -50%);
   border-radius: 7px;
   background: var(--c);
-  border: 2px solid #fff;
+  border: 2px solid var(--field);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
 }
 
@@ -636,7 +656,7 @@ table.params td {
 }
 
 #status .err {
-  color: #b23a3a;
+  color: var(--danger);
 }
 
 /* the message bar (ui/messages.ts): a strip across the top that lets clicks through, the message centred in it */
@@ -667,15 +687,15 @@ table.params td {
 }
 
 #hint .msg[data-kind='warn'] {
-  color: #8a5a00;
-  border-color: #e8c97a;
-  background: #fff9e8;
+  color: var(--warn-ink);
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
 }
 
 #hint .msg[data-kind='error'] {
-  color: #a3261b;
-  border-color: #eba69f;
-  background: #fff3f1;
+  color: var(--err-ink);
+  border-color: var(--err-line);
+  background: var(--err-bg);
 }
 
 #inspector p {
@@ -806,7 +826,7 @@ table.params td {
 }
 
 #ic-menu .sm-clear {
-  color: #b23a3a;
+  color: var(--danger);
 }
 
 #levers .lever-name small {
@@ -862,7 +882,7 @@ body.scrubbing * {
 }
 
 #inspector .m-row.on {
-  background: #e3edf8;
+  background: var(--chosen);
   box-shadow: inset 2px 0 0 var(--primary);
 }
 
@@ -936,7 +956,7 @@ body.scrubbing * {
 
 #graph header button {
   border: 1px solid var(--line);
-  background: #fff;
+  background: var(--field);
   border-radius: 6px;
   width: 24px;
   height: 22px;
@@ -970,7 +990,7 @@ body.scrubbing * {
 }
 
 #status .st-q.on {
-  background: #e3edf8;
+  background: var(--chosen);
   box-shadow: inset 0 -2px 0 var(--primary);
 }
 
@@ -1003,7 +1023,7 @@ body.scrubbing * {
   border-radius: 0;
   padding: 4px 2px;
   font-size: 11.5px;
-  background: #fff;
+  background: var(--field);
 }
 
 .seg button + button {
@@ -1013,7 +1033,7 @@ body.scrubbing * {
 .seg button.on,
 .seg button.on:hover {
   background: var(--primary);
-  color: #fff;
+  color: var(--on-primary);
 }
 
 #beam-legend {
@@ -1279,7 +1299,7 @@ body.scrubbing * {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(30, 32, 36, 0.28);
+  background: var(--scrim);
 }
 
 #gallery-backdrop[hidden] {
@@ -1378,7 +1398,7 @@ body.scrubbing * {
   padding: 6px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: #fff;
+  background: var(--field);
   text-align: left;
 }
 
@@ -1396,7 +1416,7 @@ body.scrubbing * {
 }
 
 #gallery .g-card:hover {
-  border-color: #c8c8c0;
+  border-color: var(--line-strong);
 }
 
 #gallery .g-card.on {
@@ -1431,7 +1451,7 @@ body.scrubbing * {
   padding: 2px 7px;
   border: 1px solid var(--line);
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.9);
+  background: var(--panel);
   font-size: 11.5px;
   color: var(--muted);
   cursor: pointer;
@@ -1704,8 +1724,8 @@ body.scrubbing * {
 }
 
 #bg-editor .be-layer.on {
-  border-color: #e07b39;
-  background: #fff7f1;
+  border-color: var(--accent);
+  background: var(--accent-soft);
 }
 
 #bg-editor .be-layer img {
@@ -1751,4 +1771,148 @@ body.scrubbing * {
 #bg-style-row[hidden],
 #bg-animate-row[hidden] {
   display: none;
+}
+
+/* ---- drawing styles: the page's controls in the style the machine is drawn in (ui/inkstyle.ts) ----
+   html.theme-blueprint (white lines and condensed lettering on blueprint blue) and html.theme-sketch
+   (graphite and handwriting on paper, hand-drawn edges). One ink, no colour: what is chosen or
+   active shows by weight, fill and outline. */
+html.theme-blueprint {
+  --ink: #f2f7ff;
+  --muted: #b5cbe7;
+  --line: rgba(236, 244, 255, 0.45);
+  --line-strong: rgba(255, 255, 255, 0.85);
+  --panel: rgba(30, 72, 130, 0.95);
+  --field: rgba(255, 255, 255, 0.05);
+  --field-hover: rgba(255, 255, 255, 0.14);
+  --accent: #f2f7ff;
+  --accent-soft: rgba(255, 255, 255, 0.16);
+  --accent-line: rgba(255, 255, 255, 0.7);
+  --accent-ink: #f2f7ff;
+  --primary: #f2f7ff;
+  --primary-hover: #ffffff;
+  --on-primary: #1e4882;
+  --chosen: rgba(255, 255, 255, 0.18);
+  --danger: #ffffff;
+  --warn-ink: #ffffff;
+  --warn-line: rgba(255, 255, 255, 0.85);
+  --warn-bg: rgba(30, 72, 130, 0.97);
+  --err-ink: #ffffff;
+  --err-line: #ffffff;
+  --err-bg: rgba(30, 72, 130, 0.97);
+  --track: rgba(255, 255, 255, 0.3);
+  --scrim: rgba(8, 28, 60, 0.4);
+  --shadow: 0 4px 18px rgba(4, 20, 48, 0.35);
+  --page: #2a5d9c;
+  --ui-font: 'Avenir Next Condensed', 'Roboto Condensed', 'Arial Narrow', 'Helvetica Neue', sans-serif;
+  color-scheme: dark;
+}
+
+html.theme-sketch {
+  --ink: #2a2a2e;
+  --muted: #5d5d62;
+  --line: #4a4a4f;
+  --line-strong: #1d1d20;
+  --panel: rgba(251, 248, 239, 0.97);
+  --field: #fdfbf4;
+  --field-hover: #f1ede1;
+  --accent: #2a2a2e;
+  --accent-soft: rgba(42, 42, 46, 0.1);
+  --accent-line: #2a2a2e;
+  --accent-ink: #2a2a2e;
+  --primary: #2a2a2e;
+  --primary-hover: #111113;
+  --on-primary: #fbf8ef;
+  --chosen: rgba(42, 42, 46, 0.12);
+  --danger: #2a2a2e;
+  --warn-ink: #2a2a2e;
+  --warn-line: #2a2a2e;
+  --warn-bg: #fbf8ef;
+  --err-ink: #2a2a2e;
+  --err-line: #2a2a2e;
+  --err-bg: #fbf8ef;
+  --track: rgba(42, 42, 46, 0.22);
+  --scrim: rgba(42, 42, 46, 0.22);
+  --shadow: 2px 3px 0 rgba(42, 42, 46, 0.16);
+  --page: #fbf8ef;
+  --ui-font: 'Bradley Hand', 'Segoe Print', 'Comic Sans MS', 'Chalkboard SE', cursive;
+  color-scheme: light;
+}
+
+/* hand-drawn edges: no corner quite like another, outlines in pencil */
+html.theme-sketch .panel {
+  border: 1.5px solid var(--line);
+  border-radius: 14px 5px 12px 6px / 6px 12px 5px 14px;
+}
+html.theme-sketch button,
+html.theme-sketch select,
+html.theme-sketch input[type='number'],
+html.theme-sketch input[type='text'],
+html.theme-sketch input[type='search'] {
+  border-width: 1.3px;
+  border-color: var(--line);
+  border-radius: 255px 12px 225px 12px / 12px 225px 12px 255px;
+}
+html.theme-sketch #tools button {
+  border-color: transparent;
+}
+html.theme-sketch #tools button.active {
+  border-color: var(--line);
+}
+/* a draughting sheet: square corners, fine white rules */
+html.theme-blueprint .panel {
+  border-radius: 3px;
+  border-color: var(--line);
+}
+html.theme-blueprint button,
+html.theme-blueprint select,
+html.theme-blueprint input[type='number'],
+html.theme-blueprint input[type='text'],
+html.theme-blueprint input[type='search'] {
+  border-radius: 2px;
+}
+html.theme-blueprint,
+html.theme-blueprint button,
+html.theme-blueprint select {
+  letter-spacing: 0.02em;
+}
+html[class*='theme-'] input[type='number'],
+html[class*='theme-'] input[type='text'],
+html[class*='theme-'] input[type='search'] {
+  background: var(--field);
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+html[class*='theme-'] select option {
+  background: var(--page);
+  color: var(--ink);
+}
+/* one ink: the controllers' and levers' colours, the progress bar, the image layers */
+html[class*='theme-'] #levers .lever {
+  --c: var(--ink) !important;
+}
+html[class*='theme-'] #inspector [style*='color'] {
+  color: var(--ink) !important;
+}
+html[class*='theme-'] #eom-progress {
+  border-color: var(--line);
+  background: var(--field);
+}
+html[class*='theme-'] #eom-progress .fill {
+  background: var(--chosen);
+}
+html[class*='theme-'] #eom-progress .label {
+  text-shadow: none;
+}
+html[class*='theme-'] #bg-editor .be-layer img {
+  background: var(--field);
+}
+html.theme-sketch #beam-legend .bl-bar,
+html.theme-blueprint #beam-legend .bl-bar {
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+html[class*='theme-'] input[type='checkbox'],
+html[class*='theme-'] input[type='radio'],
+html[class*='theme-'] input[type='range'] {
+  accent-color: var(--primary);
 }

@@ -37,10 +37,21 @@ describe('drawing styles', () => {
     expect(light(bar.color)).toBeGreaterThan(0.6);
   });
 
-  it('highlights keep their colour; strong colours keep a hint of their hue', () => {
-    expect(reink('#e07b39', 'body', 'sketch', PAPER, true).color).toBe('#e07b39');
-    const [r, , b] = parseColor(reink('#e07b39', 'line', 'sketch', PAPER).color);
-    expect(r).toBeGreaterThan(b); // still orange-ish
+  it('one ink, no colour: strong colours and highlights alike', () => {
+    for (const style of ['blueprint', 'sketch'] as const) {
+      const G = style === 'blueprint' ? BLUE : PAPER;
+      for (const c of ['#e07b39', '#3b6ea8', '#d64545', 'hsl(120, 78%, 44%)']) {
+        for (const use of ['line', 'body'] as const) {
+          const [r, g, b] = parseColor(reink(c, use, style, G).color);
+          // on the line from the paper to the ink: as grey as they are (the paper's own tint aside)
+          const t = style === 'sketch' ? (r - 40) / (250 - 40) : (r - 244) / (124 - 244);
+          const expect3 = style === 'sketch' ? [40 + t * 210, 40 + t * 207, 46 + t * 193] : [244 - t * 120, 250 - t * 96, 255 - t * 60];
+          [r, g, b].forEach((v, i) => expect(Math.abs(v - expect3[i])).toBeLessThan(3));
+        }
+      }
+      // a highlight (drawn faintly) is the ink itself
+      expect(rgb(reink('#e07b39', 'body', style, G, true).color)).toEqual(style === 'blueprint' ? [244, 250, 255] : [40, 40, 46]);
+    }
   });
 
   it('internal forces: blue to white on a blueprint, grey to black in pencil', () => {
@@ -73,5 +84,30 @@ describe('drawing styles', () => {
     expect(ink.style).toBe('blueprint');
     expect(rgb(ink.paper)).toEqual([42, 93, 156]);
     expect(inkFor(bg('custom', { base: 'paper' }), '#f6f6f3')!.style).toBe('sketch');
+  });
+});
+
+describe('joined bodies, shown on hover', () => {
+  it('the hovered body and all joined with it, directly or through others; none if joined to nothing', async () => {
+    const { joinedWith } = await import('./render');
+    const link = (id: number) => ({ id, a: 0, b: 1, mass: 1 });
+    const d = {
+      links: [0, 1, 2, 3].map(link),
+      gears: [{ id: 0, center: 0, radius: 0.1, teeth: 12, motor: { torque: 1 } }, { id: 1, center: 1, radius: 0.1, teeth: 12 }],
+      joins: [
+        { id: 0, a: { kind: 'link', id: 0 }, b: { kind: 'link', id: 1 } },
+        { id: 1, a: { kind: 'link', id: 1 }, b: { kind: 'gear', id: 1 } },
+        { id: 2, a: { kind: 'motor', id: 0 }, b: { kind: 'link', id: 3 } },
+      ],
+    } as unknown as Parameters<typeof joinedWith>[0];
+    const names = (h: Parameters<typeof joinedWith>[1]) => joinedWith(d, h).map((r) => `${r.kind}${r.id}`).sort();
+    expect(names({ kind: 'link', id: 0 })).toEqual(['gear1', 'link0', 'link1']);
+    expect(names({ kind: 'gear', id: 1 })).toEqual(['gear1', 'link0', 'link1']);
+    expect(names({ kind: 'link', id: 2 })).toEqual([]); // joined to nothing
+    // a gear's hover takes in its motor's housing, and what that is joined to
+    expect(names({ kind: 'gear', id: 0 })).toEqual(['link3', 'motor0']);
+    expect(names({ kind: 'lever', id: 0 })).toEqual(['link3', 'motor0']);
+    expect(names({ kind: 'point', id: 0 })).toEqual([]);
+    expect(names(null)).toEqual([]);
   });
 });

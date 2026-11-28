@@ -8,14 +8,17 @@
  *    blueprint, graphite in pencil) and light fills and halos become the paper, so outlines stay
  *    outlines and what was filled to hide what is behind still hides it. Thin lines and text are
  *    inked fully; bodies (fills, thick strokes) only lightly (a blueprint's faint wash, pencil's
- *    hatching). A strongly coloured part keeps a hint of its hue (a coloured pencil), so bodies
- *    joined in one colour, the selection and force arrows still tell apart. See-through strokes
- *    (highlights) keep their colour, like a highlighter. Gradients and patterns pass as they are
- *    (a heat glow, a bar coloured by its internal force).
+ *    hatching). Nothing keeps its hue: all is the one ink on the paper, the selection and
+ *    highlights too (drawn faintly in the ink). Which bodies are joined into one shows when one
+ *    is hovered: all of them hatched (render.ts). Gradients and patterns pass as they are (a bar
+ *    coloured by its internal force, in the style's own blue to white or grey to black).
  *  - Text takes the style's lettering: condensed draughting letters, or handwriting.
  *  - In pencil, lines wobble a little and are gone over twice, circles don't quite close, and
  *    fills are hatched. The wobble follows each shape's own size and shape (not where it is), so
- *    a part keeps its wobble as it moves: lines don't shimmer.
+ *    a part keeps its wobble as it moves: lines don't shimmer. (Graphs keep their lines true.)
+ *
+ * The page's controls take the style too (style.css: html.theme-blueprint, html.theme-sketch),
+ * and so do the graphs and the gallery's drawings, drawn through the same stand-in.
  */
 import type { Vec } from './render';
 
@@ -29,6 +32,8 @@ export interface InkStyle {
 type RGBA = [number, number, number, number];
 const BLUEPRINT_INK: RGBA = [244, 250, 255, 1];
 const GRAPHITE: RGBA = [40, 40, 46, 1];
+/** The style's ink, as CSS. */
+export const inkColor = (ink: InkStyleName) => css(ink === 'blueprint' ? BLUEPRINT_INK : GRAPHITE, 1);
 const LETTERING: Record<InkStyleName, string> = {
   blueprint: '"Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", "Helvetica Neue", sans-serif',
   sketch: '"Bradley Hand", "Segoe Print", "Comic Sans MS", "Chalkboard SE", cursive',
@@ -66,36 +71,31 @@ export function parseColor(c: string): RGBA {
 }
 const mix = (a: RGBA, b: RGBA, t: number): RGBA => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3]];
 const css = (c: RGBA, a: number) => `rgba(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])},${+a.toFixed(3)})`;
-/** How light (0–1) and how strongly coloured (0–1) a colour is. */
-function lightness([r, g, b]: RGBA): { L: number; sat: number } {
-  const L = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-  const [hi, lo] = [Math.max(r, g, b), Math.min(r, g, b)];
-  return { L, sat: hi ? (hi - lo) / hi : 0 };
+/** How light a colour is (0–1). */
+function lightness([r, g, b]: RGBA): { L: number } {
+  return { L: (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 };
 }
 
 /** How a colour is used: a thin line or text ('line'), or a body (a fill, a thick stroke). */
 type Use = 'line' | 'body';
 
 /**
- * A colour re-inked in a style on paper `G`: the colour, and (pencil bodies) how strongly to
- * hatch over it. `seeThrough`: drawn faintly (a highlight), so kept in its colour.
+ * A colour re-inked in a style on paper `G`, in the style's ink alone (no trace of its hue): the
+ * colour, and (pencil bodies) how strongly to hatch over it. `seeThrough`: drawn faintly (a
+ * highlight, a selection's outline), so drawn in the ink itself, as faint as it is drawn.
  */
 export function reink(c: string, use: Use, ink: InkStyleName, G: RGBA, seeThrough = false): { color: string; hatch: number } {
   const o = parseColor(c);
   const a = o[3];
-  if (seeThrough || a < 0.6) return { color: c, hatch: 0 };
-  const { L, sat } = lightness(o);
+  const { L } = lightness(o);
   const d = 1 - L;
   const K = ink === 'blueprint' ? BLUEPRINT_INK : GRAPHITE;
-  // a hint of the colour: pastel on a blueprint, a coloured pencil on paper
-  const hue = ink === 'blueprint' ? mix(o, BLUEPRINT_INK, 0.6) : mix(o, GRAPHITE, 0.2);
-  if (use === 'line' || d > 0.72) {
-    const base = mix(K, G, Math.min(0.95, L * L * L)); // dark → ink, white (a halo) → paper
-    return { color: css(mix(base, hue, (ink === 'blueprint' ? 0.3 : 0.3) * sat), a), hatch: 0 };
-  }
+  // a highlight, or a faint tint: in the ink (a light one, lightening, stays the paper's)
+  if ((seeThrough || a < 0.6) && L < 0.75) return { color: css(K, a), hatch: 0 };
+  if (use === 'line' || d > 0.72 || a < 0.6) return { color: css(mix(K, G, Math.min(0.95, L * L * L)), a), hatch: 0 }; // dark → ink, white (a halo) → paper
   // a body: the paper, washed a little with ink (and in pencil, hatched), the darker the more
   const base = ink === 'blueprint' ? mix(G, K, 0.1 + 0.32 * d) : mix(G, K, 0.05 + 0.2 * d);
-  return { color: css(mix(base, hue, (ink === 'blueprint' ? 0.25 : 0.18) * sat), a), hatch: ink === 'sketch' && d > 0.15 ? 0.1 + 0.35 * d : 0 };
+  return { color: css(base, a), hatch: ink === 'sketch' && d > 0.15 ? 0.1 + 0.35 * d : 0 };
 }
 
 /** The colour of a size from 0 to 1 in a style: blue to white on a blueprint, grey to black in pencil. */
@@ -200,9 +200,10 @@ function hatchOf(ctx: CanvasRenderingContext2D): CanvasPattern | null {
  * A stand-in for `ctx` that draws in the style: hand it to drawing code in place of the canvas.
  * Anything it does not restyle goes straight to the canvas.
  */
-export function inkedContext(ctx: CanvasRenderingContext2D, ink: InkStyle): CanvasRenderingContext2D {
+export function inkedContext(ctx: CanvasRenderingContext2D, ink: InkStyle, opts: { wobble?: boolean } = {}): CanvasRenderingContext2D {
   const G = parseColor(ink.paper);
-  const sketch = ink.style === 'sketch';
+  /** Pencil lines, wobbling (not for graphs: their lines stay true). */
+  const sketch = ink.style === 'sketch' && opts.wobble !== false;
   type Paint = string | CanvasGradient | CanvasPattern;
   let fill: Paint = '#000';
   let stroke: Paint = '#000';

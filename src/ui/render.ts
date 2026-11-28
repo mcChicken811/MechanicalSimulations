@@ -1,4 +1,4 @@
-import { inkedContext, inkStressColor, type InkStyle, type InkStyleName } from './inkstyle';
+import { inkColor, inkedContext, inkStressColor, parseColor, type InkStyle, type InkStyleName } from './inkstyle';
 import { gearLabel, GEAR_MODULE, leverOf, type DDimension, type DPid, linkLabel, motorHousingRadius, pointLabel, rackPitch, railOf, springLabel, type DBodyRef, type Design, type DLink, type DPoint, type DSpring } from '../mechanics/model';
 import type { PartSet } from '../mechanics/fragment';
 import type { Heat } from '../mechanics/simulate';
@@ -162,7 +162,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, w: number, h: number, v
   showLabels = s.labels !== false;
   groupColors = joinColors(s.design);
   bendOf = new Map((s.bends ?? []).map((b) => [b.link, b]));
-  ctx.fillStyle = C.bg;
+  ctx.fillStyle = s.ink && !s.backdrop ? s.ink.paper : C.bg; // (a drawing in a style, with no background of its own: on its paper)
   ctx.fillRect(0, 0, w, h);
   s.backdrop?.(ctx, w, h, v);
   drawGrid(ctx, w, h, v, !!s.grid, s.scaleBar ?? 'right');
@@ -183,6 +183,8 @@ export function drawScene(ctx: CanvasRenderingContext2D, w: number, h: number, v
     else drawBar(ctx, v, s, l);
   }
   for (const bs of s.beamShades ?? []) drawBeamShade(ctx, v, s, bs);
+  // in a drawing style, where colour no longer tells: the bodies joined with the one hovered, hatched
+  if (inkName) hatchJoined(paper, v, s, joinedWith(s.design, s.hover), phases.racks);
   if (s.preview) {
     const a = toScreen(v, s.preview.from);
     const b = toScreen(v, s.preview.to);
@@ -251,6 +253,88 @@ export function drawScene(ctx: CanvasRenderingContext2D, w: number, h: number, v
     ctx.restore();
   }
   s.overlay?.(paper, w, h, v);
+}
+
+/**
+ * The bodies joined into one with the hovered part (a bar or rack, a gear, a motor's housing, or
+ * its lever or controller), it among them; none if it is joined to nothing.
+ */
+export function joinedWith(d: Design, h: Selection | null): DBodyRef[] {
+  if (!h || h.kind === 'point' || h.kind === 'spring') return [];
+  const key = (r: DBodyRef) => `${r.kind}:${r.id}`;
+  const parent = new Map<string, string>();
+  const find = (k: string): string => {
+    const p = parent.get(k) ?? k;
+    if (p === k) return k;
+    const root = find(p);
+    parent.set(k, root);
+    return root;
+  };
+  // (a propeller's motor is its hub: one body with it)
+  for (const g of d.gears) if (g.propeller && g.motor) parent.set(find(`motor:${g.id}`), find(`gear:${g.id}`));
+  for (const j of d.joins ?? []) parent.set(find(key(j.a)), find(key(j.b)));
+  const all: DBodyRef[] = [...d.links.map((l) => ({ kind: 'link' as const, id: l.id })), ...d.gears.map((g) => ({ kind: 'gear' as const, id: g.id })), ...d.gears.filter((g) => g.motor).map((g) => ({ kind: 'motor' as const, id: g.id }))];
+  // a gear's hover is its gear's and its motor housing's both: each group shown only if joined to more
+  const groups = (h.kind === 'link' ? [`link:${h.id}`] : h.kind === 'gear' ? [`gear:${h.id}`, `motor:${h.id}`] : [`motor:${h.id}`]).map((k) => all.filter((r) => find(key(r)) === find(k)));
+  return groups.filter((g) => g.length > 1).flat().filter((r, i, arr) => arr.findIndex((x) => key(x) === key(r)) === i);
+}
+
+/** Lines sloping from top left to bottom right, in the style's ink: the hatching of joined bodies. */
+const joinHatches = new Map<string, CanvasPattern | null>();
+function joinHatch(ctx: CanvasRenderingContext2D, style: InkStyleName): CanvasPattern | null {
+  if (joinHatches.has(style)) return joinHatches.get(style)!;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 8;
+  const c = cv.getContext('2d')!;
+  c.strokeStyle = inkColor(style);
+  c.lineWidth = 1.4;
+  c.beginPath();
+  for (const k of [-8, 0, 8]) (c.moveTo(k, 0), c.lineTo(k + 8, 8));
+  c.stroke();
+  const p = ctx.createPattern(cv, 'repeat');
+  joinHatches.set(style, p);
+  return p;
+}
+
+/** Hatch bodies (bars and racks, gears, wheels, propeller hubs, motor housings) over where they are drawn. */
+function hatchJoined(ctx: CanvasRenderingContext2D, v: View, s: Scene, bodies: DBodyRef[], rackPhases: Map<number, number>) {
+  if (!bodies.length || !inkName) return;
+  const pattern = joinHatch(ctx, inkName);
+  if (!pattern) return;
+  ctx.save();
+  ctx.fillStyle = ctx.strokeStyle = pattern;
+  ctx.lineCap = ctx.lineJoin = 'round';
+  for (const r of bodies) {
+    if (r.kind === 'link') {
+      const l = s.design.links.find((x) => x.id === r.id);
+      if (!l) continue;
+      if (l.rack) {
+        rackShape(ctx, v, s.pos(l.a), s.pos(l.b), l.rack, rackPitch(s.design, l.id), rackPhases.get(l.id) ?? 0);
+        ctx.fill();
+      } else {
+        ctx.lineWidth = l.mass < 0.005 ? 4 : 10;
+        strokePath(ctx, barPath(v, s, l));
+      }
+      continue;
+    }
+    const g = s.design.gears.find((x) => x.id === r.id);
+    if (!g || !s.design.points.some((p) => p.id === g.center)) continue;
+    const c = toScreen(v, s.pos(g.center));
+    ctx.beginPath();
+    if (r.kind === 'gear') ctx.arc(c[0], c[1], Math.max(4, g.radius * v.scale * (g.propeller ? 0.18 : 1)), 0, Math.PI * 2);
+    else {
+      // the housing, as drawHousing places it
+      const rr = Math.max(motorHousingRadius(g) * v.scale, 9);
+      const turn = s.motorAngle?.(g.id) ?? 0;
+      ctx.save();
+      ctx.translate(c[0], c[1]);
+      ctx.rotate(-turn);
+      ctx.roundRect(-rr * 0.9, -rr * 0.9, rr * 3.5, rr * 1.8, 6);
+      ctx.restore(); // (the outline turned with it; the hatching still slopes on the screen)
+    }
+    ctx.fill();
+  }
+  ctx.restore();
 }
 
 /** The outline of parts about to be placed: dashed bars, springs, gears and joints in the accent colour. */
@@ -1682,7 +1766,9 @@ function glow(ctx: CanvasRenderingContext2D, [x, y]: Vec, dT: number) {
   const radius = 12 + 36 * Math.min(Math.sqrt(t), 1.4);
   // like hot metal: the core has the full colour, the halo is cooler (more orange), which also
   // keeps a white-hot joint visible on the light background
-  const rgba = (k: number, a: number) => `rgba(${heatColor(t * k).join(',')},${a})`;
+  // (in a drawing style: a glow of the ink itself)
+  const ink = inkName && parseColor(inkColor(inkName));
+  const rgba = (k: number, a: number) => (ink ? `rgba(${ink[0]},${ink[1]},${ink[2]},${a})` : `rgba(${heatColor(t * k).join(',')},${a})`);
   const grad = ctx.createRadialGradient(x, y, 0, x, y, radius);
   grad.addColorStop(0, rgba(1, alpha));
   grad.addColorStop(0.3, rgba(0.7, alpha * 0.8));
