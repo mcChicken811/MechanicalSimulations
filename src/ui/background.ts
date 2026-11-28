@@ -21,6 +21,8 @@
  */
 import { toWorld, type View } from './render';
 import { Weather, type WeatherMode } from './weather';
+import { Painter2D, type Light, type Painter, type RGBA, type ShapeBatch } from './painter';
+import type { GLPainter } from './backdropgl';
 import type { Soundscape } from './sound';
 import type { InkStyle, InkStyleName } from './inkstyle';
 
@@ -128,6 +130,9 @@ const mix = (a: string, b: string, t: number) => {
   const [x, y] = [hex(a), hex(b)];
   return `rgb(${x.map((v, i) => Math.round(v + (y[i] - v) * t)).join(',')})`;
 };
+
+/** A CSS colour (#rrggbb or rgb()) as [r, g, b, 1]. */
+const rgbOf = (c: string): RGBA => [...hex(c), 1] as RGBA;
 
 /** The sky's three colours at an hour. */
 function skyAt(hour: number): [string, string, string] {
@@ -529,6 +534,12 @@ const SCENE_SCALE = 170;
 const BIRD_DEPTH = 5;
 /** The most canvas px across a tile is drawn with (re-drawn sharper when zoomed in, within this). */
 const MAX_TILE_PX = 2400;
+/**
+ * A tile's resolution (canvas px per unit): about as many pixels as it covers on the screen, in
+ * steps of two (so it is redrawn seldom as the view zooms), at most MAX_TILE_PX across: a tile
+ * 4800 px across (61 MB) per layer would only weigh on the graphics card.
+ */
+const tileRes = (unit: number, dpr: number) => Math.min(MAX_TILE_PX / TILE_W, Math.max(0.5, 2 ** Math.ceil(Math.log2(Math.max(1e-3, unit * dpr) * 0.9))));
 
 /** A scene tile at distance z, as an image layer: where it lies in the world, for layerRect. */
 function sceneTile(z: number): ImageLayer {
@@ -589,8 +600,8 @@ export function placeLayer(l: ImageLayer, r: { x: number; y: number; w: number }
   l.rect = { x: cx + (r.x - w / 2) / s, y: cy - (r.y - h / 2) / s, w: Math.max(r.w, 4) / s };
 }
 
-/** A layer as drawn: its distance, its place among those at that distance, how it draws, whether it is lit by the time of day and the weather, and its windows. */
-type Item = { depth: number; k: number; draw: (c: CanvasRenderingContext2D) => void; lit?: boolean; glow?: (c: CanvasRenderingContext2D) => void; cloud?: boolean };
+/** A layer as drawn: its distance, its place among those at that distance, and how it paints (ui/painter.ts). */
+type Item = { depth: number; k: number; run: (p: Painter) => void };
 
 /**
  * The weather's clouds: a ceiling of grey cloud across the top of the tile, its underside ragged
@@ -629,8 +640,7 @@ export class Backdrop {
   state: BackgroundState = { ...NO_BACKGROUND };
   private images = new Map<string, HTMLImageElement>();
   private cache = new Map<string, HTMLCanvasElement>();
-  private layered: HTMLCanvasElement | null = null;
-  private apart: HTMLCanvasElement | null = null;
+  private painter2d: Painter2D | null = null;
   /** The time of day: what it was at `at` (ms), running on at the day's length. */
   private clock = { at: performance.now(), hour: DEFAULT_ANIM.hour, dayLength: DEFAULT_ANIM.dayLength };
   private flock = new Flock();
@@ -692,16 +702,29 @@ export class Backdrop {
     return cv;
   }
 
-  /**
-   * Draw it over the plain paper (w × h CSS px), for view v, living if animated: every layer in
-   * one list sorted by distance and drawn far to near, so a nearer one always covers a farther
-   * one. The list holds the sky (∞: when the day turns, its colours, stars, the sun or moon and
-   * shooting stars), the scene's layers, the user's images and the birds (at BIRD_DEPTH); at the
-   * same distance, the sky first, then the scene's layers in their order, the birds, the images
-   * (the first in the editor's list last, on top: as it picks and lists them). Each piece of scenery is lit on its own (warm at dawn and dusk, dark at night,
-   * and its windows lit over that) before it goes in its place, so the lighting keeps the order.
-   */
+  /** Draw it with a 2D canvas, over the page already there (where there is no WebGL). */
   draw(ctx: CanvasRenderingContext2D, w: number, h: number, v: View) {
+    if (!this.painter2d || (this.painter2d as unknown as { ctx: CanvasRenderingContext2D }).ctx !== ctx) this.painter2d = new Painter2D(ctx);
+    this.render(this.painter2d, w, h, v);
+  }
+
+  /** Draw it with WebGL (ui/backdropgl.ts), the page and all, on its own canvas behind the drawing. */
+  drawGL(gp: GLPainter, w: number, h: number, v: View) {
+    if (!this.render(gp, w, h, v)) gp.clearPage();
+  }
+
+  /**
+   * Paint it (w × h CSS px), for view v, living if animated: every layer in one list sorted by
+   * distance and painted far to near, so a nearer one always covers a farther one. The list
+   * holds the sky (∞: when the day turns, its colours, stars, the sun or moon and shooting
+   * stars), the scene's layers, the user's images, the birds (at BIRD_DEPTH) and the weather;
+   * at the same distance, the sky first, then the scene's layers in their order, the birds, the
+   * images (the first in the editor's list last, on top: as it picks and lists them). Each piece
+   * of scenery is lit on its own (warm at dawn and dusk, greyed by the weather, white with lying
+   * snow, dark at night, and its windows lit over that), so the lighting keeps the order.
+   * Whether there was anything to paint.
+   */
+  private render(p: Painter, w: number, h: number, v: View): boolean {
     const s = this.state;
     const now = performance.now();
     const dt = Math.min(0.05, Math.max(0, (now - this.lastDraw) / 1000));
@@ -721,33 +744,32 @@ export class Backdrop {
     if (weatherOn) wx.step(dt, s.anim.weather);
     else wx.clear();
     const wet = weatherOn && wx.active;
-    const gloom = wet ? wx.now.gloom : 0;
-    const lit = turning || wet; // the scenery in the light of the time of day and the weather
+    // the light the scenery is in (null: as it is): the time of day, the weather, lying snow
+    const lightOf = (cloud: boolean): Light | null =>
+      turning || wet ? { warm, gloom: wet ? wx.now.gloom : 0, cloud: cloud && wet ? wx.now.cover : 0, snow: !cloud && wet ? wx.settled : 0, dark } : null;
     const items: Item[] = [];
 
     if (turning)
       items.push({
         depth: Infinity,
         k: -1,
-        draw: (c) => {
+        run: (p) => {
           // the sky itself, then (in front) its stars, the sun or moon, shooting stars
-          const [top, mid, low] = skyAt(hour);
-          c.fillStyle = vertical(c, h, [[0, top], [0.55, mid], [1, low]]);
-          c.fillRect(0, 0, w, h);
-          if (dark > 0.02) {
-            c.globalAlpha = dark;
-            c.drawImage(this.starCanvas(w, h), 0, 0, w, h);
-            c.globalAlpha = 1;
-          }
-          this.drawSunMoon(c, w, h, hour);
-          if (dark > 0.3) this.drawNightSky(c, w, h, dt, dark);
+          const [top, mid, low] = skyAt(hour).map(rgbOf);
+          p.fill([[0, top], [0.55, mid], [1, low]]);
+          if (dark > 0.02) p.screen(this.starCanvas(w, h), { alpha: dark });
+          p.shapes((b) => {
+            this.sunMoon(b, w, h, hour);
+            if (dark > 0.3) this.nightSky(b, w, h, dark);
+          });
         },
       });
+    if (anim && dark > 0.3) this.stepMeteor(w, h, dt);
     scene?.layers.forEach((layer, i) => {
       const z = layer.depth ?? Infinity;
       if (turning && layer.sky) return; // the moving sky above stands in for it
       if (!Number.isFinite(z)) {
-        items.push({ depth: z, k: i, draw: (c) => c.drawImage(this.sceneCanvas(sceneId, i, w, h, dpr), 0, 0, w, h) }); // infinitely far: the screen
+        items.push({ depth: z, k: i, run: (p) => p.screen(this.sceneCanvas(sceneId, i, w, h, dpr)) }); // infinitely far: the screen
         return;
       }
       // in the scene's own space: its tile placed in the world like an image at that distance
@@ -755,33 +777,28 @@ export class Backdrop {
       const r = layerRect(sceneTile(z), v, w, h);
       const unit = r.w / TILE_W;
       if (anim && layer.drift) r.x += ((secs * layer.drift) % TILE_W) * unit; // drifting along
-      const res = Math.min(unit * dpr > 1.4 ? 2 : 1, MAX_TILE_PX / TILE_W) * Math.min(dpr, 2);
-      const x0 = r.x - Math.ceil(r.x / r.w) * r.w;
-      const tiles = (c: CanvasRenderingContext2D, cv: HTMLCanvasElement) => {
-        for (let x = x0; x < w; x += r.w) c.drawImage(cv, x, r.y, r.w + 0.6, r.h); // (a hair over: no seams)
-      };
+      const res = tileRes(unit, dpr);
       items.push({
         depth: z,
         k: i,
-        lit,
-        cloud: !!layer.drift, // the scene's clouds: greyed as the sky clouds over
-        draw: (c) => {
-          tiles(c, this.sceneCanvas(sceneId, i, TILE_W, TILE_H, res));
-          if (layer.below && r.y + r.h < h) {
-            c.fillStyle = layer.below;
-            c.fillRect(0, r.y + r.h - 0.5, w, h - (r.y + r.h) + 0.5);
-          }
-        },
-        // lit windows: over this layer's darkening, as bright as it is dark (and under anything nearer)
-        glow: anim && layer.glow && dark > 0.02 ? (c) => tiles(c, this.sceneCanvas(sceneId, -1 - i, TILE_W, TILE_H, res, layer.glow)) : undefined,
+        run: (p) =>
+          p.tile(this.sceneCanvas(sceneId, i, TILE_W, TILE_H, res), r.x, r.y, r.w, r.h, {
+            below: layer.below ? rgbOf(layer.below) : null,
+            light: lightOf(!!layer.drift), // (the scene's clouds: greyed as the sky clouds over)
+            // lit windows: over its darkening, as bright as it is dark (and under anything nearer)
+            glow: anim && layer.glow && dark > 0.02 ? { src: this.sceneCanvas(sceneId, -1 - i, TILE_W, TILE_H, res, layer.glow), amount: dark } : null,
+          }),
       });
     });
     // the night scene's sky: twinkling and shooting stars, just in front of it
-    if (anim && !turning && dark > 0.3) items.push({ depth: Infinity, k: 0.5, draw: (c) => this.drawNightSky(c, w, h, dt, dark) });
-    // birds by day, flying at their distance in the scene's space
-    // (sheltering from the rain, hail and snow)
+    if (anim && !turning && dark > 0.3) items.push({ depth: Infinity, k: 0.5, run: (p) => p.shapes((b) => this.nightSky(b, w, h, dark)) });
+    // birds by day, flying at their distance in the scene's space (sheltering from the rain, hail and snow)
     const shelter = wet ? Math.min(1, 1.6 * (wx.now.rain + wx.now.hail) + 1.1 * wx.now.snow) : 0;
-    if (anim && scene?.birds && s.anim.birds && dark < 0.9 && shelter < 0.98) items.push({ depth: BIRD_DEPTH, k: 1000, draw: (c) => this.drawBirds(c, v, w, h, dt, (1 - dark) * (1 - shelter)) });
+    if (anim && scene?.birds && s.anim.birds && dark < 0.9 && shelter < 0.98) {
+      const birds = this.stepBirds(v, w, h, dt);
+      const light = (1 - dark) * (1 - shelter);
+      items.push({ depth: BIRD_DEPTH, k: 1000, run: (p) => p.shapes((b) => birds.forEach((l) => b.line(l.pts, l.width, [38, 42, 52, 0.85 * light]))) });
+    }
     if (wet) this.weatherItems(items, v, w, h, dt, dark);
     if (s.kind === 'custom')
       s.layers.forEach((l, n) => {
@@ -790,54 +807,21 @@ export class Backdrop {
         items.push({
           depth: l.depth ?? Infinity,
           k: 2000 + (s.layers.length - 1 - n), // first in the editor's list: on top of the others at its distance
-          lit, // in the same light as the scenery
-          draw: (c) => {
+          run: (p) => {
             const r = layerRect(l, v, w, h);
-            c.imageSmoothingQuality = 'high';
-            c.drawImage(img, r.x, r.y, r.w, r.h);
+            p.image(img, r.x, r.y, r.w, r.h, { light: lightOf(false) }); // in the same light as the scenery
           },
         });
       });
-    if (!items.length) return;
+    if (!items.length) return false;
 
-    const out = this.composite(w, h); // the layers at full strength, then the whole at its strength
-    const lighting = warm > 0.01 || dark > 0.01 || gloom > 0.01;
+    p.begin(w, h); // the layers at full strength, then the whole at its strength
     items.sort((a, b) => b.depth - a.depth || a.k - b.k);
-    for (const it of items) {
-      if (it.lit && lighting) {
-        // lit on its own: drawn apart, tinted where it is, its windows over that, then put in its place
-        const sc = this.scratch(w, h);
-        it.draw(sc);
-        sc.save();
-        sc.globalCompositeOperation = 'source-atop';
-        if (warm > 0.01) (sc.fillStyle = `rgba(255,128,70,${0.2 * warm})`), sc.fillRect(0, 0, w, h);
-        if (gloom > 0.01) (sc.fillStyle = `rgba(58,66,80,${0.5 * gloom})`), sc.fillRect(0, 0, w, h);
-        if (it.cloud && wet) (sc.fillStyle = `rgba(112,120,134,${0.7 * wx.now.cover})`), sc.fillRect(0, 0, w, h);
-        // snow lying on the land: whiter as it settles (before the night darkens it too)
-        if (!it.cloud && wet && wx.settled > 0.01) (sc.fillStyle = `rgba(238,242,248,${0.55 * wx.settled})`), sc.fillRect(0, 0, w, h);
-        if (dark > 0.01) (sc.fillStyle = `rgba(14,22,58,${0.62 * dark})`), sc.fillRect(0, 0, w, h);
-        sc.restore();
-        if (it.glow) {
-          sc.globalAlpha = dark;
-          it.glow(sc);
-          sc.globalAlpha = 1;
-        }
-        out.drawImage(sc.canvas, 0, 0, w, h);
-      } else {
-        it.draw(out);
-        if (it.glow) {
-          out.globalAlpha = dark;
-          it.glow(out);
-          out.globalAlpha = 1;
-        }
-      }
-    }
+    for (const it of items) it.run(p);
     // lightning: a flash over everything
-    if (wet && wx.flash > 0.01) (out.fillStyle = `rgba(232,238,255,${0.28 * wx.flash})`), out.fillRect(0, 0, w, h);
-    ctx.save();
-    ctx.globalAlpha = Math.min(1, Math.max(0, s.opacity));
-    ctx.drawImage(out.canvas, 0, 0, w, h);
-    ctx.restore();
+    if (wet && wx.flash > 0.01) p.fill([232, 238, 255, 1], 0.28 * wx.flash);
+    p.end(s.opacity);
+    return true;
   }
 
   /**
@@ -852,72 +836,47 @@ export class Backdrop {
     items.push({
       depth: Infinity,
       k: 0.6,
-      draw: (c) => {
+      run: (p) => {
         // the sky clouded over: grey by day, near black by night, darker as the storm is
         const day = mix('#9aa4b0', '#59626e', Math.min(1, n.gloom * 1.3));
-        c.fillStyle = mix(day, '#151a24', dark);
-        c.globalAlpha = Math.min(1, n.cover);
-        c.fillRect(0, 0, w, h);
-        c.globalAlpha = 1;
-        if (wx.flash > 0.01) {
-          // lightning lights the clouds from within: brightest high up
-          const g = c.createLinearGradient(0, 0, 0, h);
-          g.addColorStop(0, `rgba(225,232,255,${0.75 * wx.flash})`);
-          g.addColorStop(1, `rgba(225,232,255,${0.25 * wx.flash})`);
-          c.fillStyle = g;
-          c.fillRect(0, 0, w, h);
-        }
+        p.fill(rgbOf(mix(day, '#151a24', dark)), Math.min(1, n.cover));
+        // lightning lights the clouds from within: brightest high up
+        if (wx.flash > 0.01) p.fill([[0, [225, 232, 255, 0.75 * wx.flash]], [1, [225, 232, 255, 0.25 * wx.flash]]]);
       },
     });
     const place = (z: number) => {
       const r = layerRect(sceneTile(z), v, w, h);
       return { r, unit: r.w / TILE_W };
     };
+    const lightOf = (): Light => ({ warm: 0, gloom: n.gloom, cloud: 0, snow: 0, dark });
     ([[WEATHER_DEPTH.highCloud, 0.6, 61], [WEATHER_DEPTH.lowCloud, 1, 63]] as const).forEach(([z, speed, seed]) => {
       const { r, unit } = place(z);
       r.x += ((wx.drift * speed) % TILE_W) * unit;
-      const res = Math.min(unit * dpr > 1.4 ? 2 : 1, MAX_TILE_PX / TILE_W) * Math.min(dpr, 2);
-      const x0 = r.x - Math.ceil(r.x / r.w) * r.w;
+      const res = tileRes(unit, dpr);
+      const alpha = Math.min(1, 1.15 * n.cover * (z === WEATHER_DEPTH.lowCloud ? Math.max(0, n.cover - 0.4) / 0.6 : 1));
       items.push({
         depth: z,
         k: 900,
-        lit: true,
-        draw: (c) => {
-          const cv = this.sceneCanvas('weather', seed, TILE_W, TILE_H, res, (cc, tw, th) => overcast(cc, tw, th, seed));
-          c.globalAlpha = Math.min(1, 1.15 * n.cover * (z === WEATHER_DEPTH.lowCloud ? Math.max(0, n.cover - 0.4) / 0.6 : 1));
-          for (let x = x0; x < w; x += r.w) c.drawImage(cv, x, r.y, r.w + 0.6, r.h);
-          // above the tile: the ceiling carries on
-          if (r.y > 0) (c.fillStyle = 'rgb(150,158,170)'), c.fillRect(0, 0, w, r.y + 1);
-          c.globalAlpha = 1;
-        },
+        // (above the tile: the ceiling carries on)
+        run: (p) => p.tile(this.sceneCanvas('weather', seed, TILE_W, TILE_H, res, (cc, tw, th) => overcast(cc, tw, th, seed)), r.x, r.y, r.w, r.h, { alpha, above: [150, 158, 170, 1], light: lightOf() }),
       });
     });
     if (wx.bolt) {
       const { r, unit } = place(WEATHER_DEPTH.bolt);
-      items.push({ depth: WEATHER_DEPTH.bolt, k: 900, draw: (c) => wx.drawBolt(c, r.x, r.y, unit, -r.x / unit, (w - r.x) / unit) });
+      const lines = wx.boltLines(r.x, r.y, unit, -r.x / unit, (w - r.x) / unit);
+      if (lines.length) items.push({ depth: WEATHER_DEPTH.bolt, k: 900, run: (p) => p.shapes((b) => lines.forEach((l) => b.line(l.pts, l.width, l.color))) });
     }
     if (n.rain > 0.01 || n.hail > 0.01 || n.snow > 0.01)
       for (const near of [false, true]) {
         const z = near ? WEATHER_DEPTH.nearFall : WEATHER_DEPTH.farFall;
         const { r, unit } = place(z);
-        items.push({ depth: z, k: 950, draw: (c) => wx.drawFall(c, w, h, r.x, r.y, unit, near, dt, dark) });
+        const falls = wx.falls(w, h, r.x, r.y, unit, near, dt, dark);
+        items.push({ depth: z, k: 950, run: (p) => falls.forEach((f) => p.fall(f)) });
       }
   }
 
-  /** A second canvas the screen's size, cleared: for lighting one layer on its own. */
-  private scratch(w: number, h: number): CanvasRenderingContext2D {
-    const dpr = window.devicePixelRatio || 1;
-    this.apart ??= document.createElement('canvas');
-    const cv = this.apart;
-    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) [cv.width, cv.height] = [Math.round(w * dpr), Math.round(h * dpr)];
-    const c = cv.getContext('2d')!;
-    c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    c.clearRect(0, 0, w, h);
-    return c;
-  }
-
   /** The sun by day and the moon by night, each along its arc across the sky (with a glow). */
-  private drawSunMoon(c: CanvasRenderingContext2D, w: number, h: number, hour: number) {
+  private sunMoon(b: ShapeBatch, w: number, h: number, hour: number) {
     const H = ((hour % 24) + 24) % 24;
     const arc = (t: number) => [w * (0.08 + 0.84 * t), h * 0.78 - Math.sin(Math.PI * t) * h * 0.62] as const;
     const sunT = (H - 5.6) / 13.4; // up from 5:36 to 19:00
@@ -925,29 +884,15 @@ export class Backdrop {
       const [x, y] = arc(sunT);
       const r = Math.min(w, h) * 0.045;
       const low = 1 - Math.sin(Math.PI * sunT); // redder near the horizon
-      const glow = c.createRadialGradient(x, y, r * 0.6, x, y, r * 5);
-      glow.addColorStop(0, `rgba(255,${Math.round(230 - 60 * low)},${Math.round(160 - 80 * low)},0.55)`);
-      glow.addColorStop(1, 'rgba(255,220,150,0)');
-      c.fillStyle = `rgb(255,${Math.round(244 - 70 * low)},${Math.round(200 - 110 * low)})`;
-      c.beginPath();
-      c.arc(x, y, r, 0, Math.PI * 2);
-      c.fill();
-      c.fillStyle = glow;
-      c.fillRect(x - r * 5, y - r * 5, r * 10, r * 10);
+      b.disc(x, y, r, [255, 244 - 70 * low, 200 - 110 * low, 1]);
+      b.glow(x, y, r * 0.6, r * 5, [255, 230 - 60 * low, 160 - 80 * low, 0.55]);
     }
-    const moonT = (((H - 18.6 + 24) % 24) / 11.4); // up from 18:36 to 6:00
+    const moonT = ((H - 18.6 + 24) % 24) / 11.4; // up from 18:36 to 6:00
     if (moonT > 0 && moonT < 1) {
       const [x, y] = arc(moonT);
       const r = Math.min(w, h) * 0.035;
-      c.fillStyle = '#f4efd6';
-      c.beginPath();
-      c.arc(x, y, r, 0, Math.PI * 2);
-      c.fill();
-      const glow = c.createRadialGradient(x, y, r, x, y, r * 4);
-      glow.addColorStop(0, 'rgba(255,250,220,0.22)');
-      glow.addColorStop(1, 'rgba(255,250,220,0)');
-      c.fillStyle = glow;
-      c.fillRect(x - r * 4, y - r * 4, r * 8, r * 8);
+      b.disc(x, y, r, [244, 239, 214, 1]);
+      b.glow(x, y, r, r * 4, [255, 250, 220, 0.22]);
     }
   }
 
@@ -972,72 +917,62 @@ export class Backdrop {
     return cv;
   }
 
-  /** Twinkling stars and, now and then, a shooting star (screen space, as the night sky). */
-  private drawNightSky(c: CanvasRenderingContext2D, w: number, h: number, dt: number, dark: number) {
-    const t = performance.now() / 1000;
-    const rnd = seeded(41);
-    c.save();
-    // a few stars that twinkle (over the still ones): drawn as part of the sky, in its place in the order
-    for (let i = 0; i < 40; i++) {
-      const [x, y, f, ph] = [rnd() * w, rnd() * h * 0.6, 1 + rnd() * 3, rnd() * 6.28];
-      const a = dark * (0.5 + 0.5 * Math.sin(t * f + ph)) ** 3;
-      if (a < 0.05) continue;
-      c.fillStyle = `rgba(255,255,235,${a})`;
-      c.beginPath();
-      c.arc(x, y, 1.6, 0, Math.PI * 2);
-      c.fill();
-    }
-    // shooting stars: one every few seconds, a streak across the upper sky
+  /** Shooting stars: one every few seconds, a streak across the upper sky. */
+  private stepMeteor(w: number, h: number, dt: number) {
     this.meteorClock -= dt;
     if (this.meteorClock <= 0 && !this.meteor) {
       this.meteor = { x: Math.random() * w * 0.8 + w * 0.1, y: Math.random() * h * 0.3, vx: (Math.random() < 0.5 ? -1 : 1) * (500 + Math.random() * 300), vy: 180 + Math.random() * 120, life: 0.9 };
       this.meteorClock = 4 + Math.random() * 8;
     }
     const m = this.meteor;
-    if (m) {
-      m.life -= dt;
-      m.x += m.vx * dt;
-      m.y += m.vy * dt;
-      const a = Math.max(0, m.life / 0.9) * dark;
-      const g = c.createLinearGradient(m.x, m.y, m.x - m.vx * 0.18, m.y - m.vy * 0.18);
-      g.addColorStop(0, `rgba(255,255,240,${a})`);
-      g.addColorStop(1, 'rgba(255,255,240,0)');
-      c.strokeStyle = g;
-      c.lineWidth = 2;
-      c.beginPath();
-      c.moveTo(m.x, m.y);
-      c.lineTo(m.x - m.vx * 0.18, m.y - m.vy * 0.18);
-      c.stroke();
-      if (m.life <= 0) this.meteor = null;
-    }
-    c.restore();
+    if (!m) return;
+    m.life -= dt;
+    m.x += m.vx * dt;
+    m.y += m.vy * dt;
+    if (m.life <= 0) this.meteor = null;
   }
 
-  /** The flock, stepped and drawn at its distance (BIRD_DEPTH) in the scene's space: wings beating as they fly. */
-  private drawBirds(c: CanvasRenderingContext2D, v: View, w: number, h: number, dt: number, light: number) {
+  /** Twinkling stars (over the still ones) and the shooting star, if one is crossing (screen space, as the night sky). */
+  private nightSky(b: ShapeBatch, w: number, h: number, dark: number) {
+    const t = performance.now() / 1000;
+    const rnd = seeded(41);
+    for (let i = 0; i < 40; i++) {
+      const [x, y, f, ph] = [rnd() * w, rnd() * h * 0.6, 1 + rnd() * 3, rnd() * 6.28];
+      const a = dark * (0.5 + 0.5 * Math.sin(t * f + ph)) ** 3;
+      if (a >= 0.05) b.disc(x, y, 1.6, [255, 255, 235, a]);
+    }
+    const m = this.meteor;
+    if (m) {
+      const a = Math.max(0, m.life / 0.9) * dark;
+      b.line([[m.x, m.y], [m.x - m.vx * 0.18, m.y - m.vy * 0.18]], 2, [255, 255, 240, a], [255, 255, 240, 0]);
+    }
+  }
+
+  /** The flock stepped on, at its distance (BIRD_DEPTH) in the scene's space: each bird's wings as a line, beating as it flies. */
+  private stepBirds(v: View, w: number, h: number, dt: number): { pts: [number, number][]; width: number }[] {
     const r = layerRect(sceneTile(BIRD_DEPTH), v, w, h);
     const unit = r.w / TILE_W;
     // the units in view across, and the sky's band of the tile
     const [u0, u1] = [(0 - r.x) / unit, (w - r.x) / unit];
     if (!this.flock.birds.length || this.flock.birds.every((b) => b.x < u0 - 400 || b.x > u1 + 400)) this.flock.spawn(16, u0, u1);
     this.flock.step(dt, u0, u1, TILE_H * 0.1, TILE_H * 0.42);
-    c.save();
-    c.strokeStyle = `rgba(38,42,52,${0.85 * light})`;
-    c.lineCap = 'round';
-    c.lineJoin = 'round';
-    c.lineWidth = Math.max(1, 1.6 * unit);
-    for (const b of this.flock.birds) {
+    const width = Math.max(1, 1.6 * unit);
+    const quad = (a: [number, number], c: [number, number], e: [number, number], from = 0): [number, number][] =>
+      Array.from({ length: 6 - from }, (_, k) => {
+        const t = (k + from) / 5;
+        return [(1 - t) ** 2 * a[0] + 2 * (1 - t) * t * c[0] + t * t * e[0], (1 - t) ** 2 * a[1] + 2 * (1 - t) * t * c[1] + t * t * e[1]];
+      });
+    return this.flock.birds.map((b) => {
       const [x, y] = [r.x + b.x * unit, r.y + b.y * unit];
       const span = 8 * b.size * unit;
       const lift = Math.sin(b.flap) * span * 0.55; // wings up and down
       const dir = Math.sign(b.vx) || 1;
-      c.beginPath();
-      c.moveTo(x - span, y - lift);
-      c.quadraticCurveTo(x - span * 0.45, y - lift * 0.2 - span * 0.15, x + dir * span * 0.08, y);
-      c.quadraticCurveTo(x + span * 0.45, y - lift * 0.2 - span * 0.15, x + span, y - lift);
-      c.stroke();
-    }
-    c.restore();
+      const body: [number, number] = [x + dir * span * 0.08, y];
+      return {
+        pts: [...quad([x - span, y - lift], [x - span * 0.45, y - lift * 0.2 - span * 0.15], body), ...quad(body, [x + span * 0.45, y - lift * 0.2 - span * 0.15], [x + span, y - lift], 1)],
+        width,
+      };
+    });
   }
 
   /**
@@ -1077,17 +1012,5 @@ export class Backdrop {
     const a = this.state.anim;
     const passed = a.on && a.dayLength > 0 ? ((performance.now() - this.clock.at) / 1000 / a.dayLength) * 24 : 0;
     return (((this.clock.hour + passed) % 24) + 24) % 24;
-  }
-
-  /** The canvas the layers are put together on, cleared, at the screen's size (sharp at its pixel density). */
-  private composite(w: number, h: number): CanvasRenderingContext2D {
-    const dpr = window.devicePixelRatio || 1;
-    this.layered ??= document.createElement('canvas');
-    const cv = this.layered;
-    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) [cv.width, cv.height] = [Math.round(w * dpr), Math.round(h * dpr)];
-    const c = cv.getContext('2d')!;
-    c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    c.clearRect(0, 0, w, h);
-    return c;
   }
 }

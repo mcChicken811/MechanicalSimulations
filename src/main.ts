@@ -14,7 +14,9 @@ import { Messages } from './ui/messages';
 import { Gallery, MY_PROJECTS, setPreviewInk, type GalleryItem } from './ui/gallery';
 import { Backdrop, clockText, DEFAULT_ANIM, inkFor, inkOn, inkStyleOf, NO_BACKGROUND, paperOf, SCENES, type BackgroundState, type ImageLayer } from './ui/background';
 import { isWeatherMode, WEATHER_MODES, WEATHERS, type WeatherKind } from './ui/weather';
-import { inkedContext, type InkStyleName } from './ui/inkstyle';
+import { inkedContext, parseColor, type InkStyleName } from './ui/inkstyle';
+import { GLPainter } from './ui/backdropgl';
+import type { RGBA } from './ui/painter';
 import { BackgroundEditor } from './ui/bgeditor';
 import { askDialog } from './ui/dialog';
 import { DESIGN_FORMAT, PROJECT_FORMAT, fileName, pickJson, readFile, saveJson, type ProjectFile } from './ui/files';
@@ -32,6 +34,23 @@ type MeshTarget = { gear?: number; rack?: number; at: Vec; side?: 1 | -1 };
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 const canvas = $<HTMLCanvasElement>('#canvas');
 const ctx = canvas.getContext('2d')!;
+/**
+ * The background's own canvas, behind the drawing, drawn with WebGL (ui/backdropgl.ts); null
+ * where there is no WebGL 2 (or it was lost): the background is drawn in 2D on the drawing's
+ * canvas then.
+ */
+const bgCanvas = $<HTMLCanvasElement>('#bg-gl');
+let bgGL: GLPainter | null = new URLSearchParams(location.search).has('no-webgl') ? null : GLPainter.create(bgCanvas, [...parseColor(PAGE_COLOR).slice(0, 3), 1] as RGBA);
+bgCanvas.hidden = !bgGL;
+bgCanvas.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault(); // (so it can come back)
+  bgGL = null;
+  bgCanvas.hidden = true;
+});
+bgCanvas.addEventListener('webglcontextrestored', () => {
+  bgGL = GLPainter.create(bgCanvas, [...parseColor(PAGE_COLOR).slice(0, 3), 1] as RGBA);
+  bgCanvas.hidden = !bgGL;
+});
 const eomEl = $<HTMLDivElement>('#eom');
 const inspectorEl = $<HTMLDivElement>('#inspector');
 const statusEl = $<HTMLDivElement>('#status');
@@ -6300,6 +6319,8 @@ function resize() {
   canvas.width = Math.round(W * dpr);
   canvas.height = Math.round(H * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  bgCanvas.width = canvas.width;
+  bgCanvas.height = canvas.height;
 }
 
 /** Fit the mechanism into the area between the toolbar and the equations panel. */
@@ -6388,6 +6409,8 @@ function drawFrame(now: number) {
     // the measured part's free-body diagram draws it already, to its own scale: not twice
     grabScene = { at, to: mouseWorld, force: fbdHasPull ? ([0, 0] as Vec) : grabPull };
   }
+  // the background first, on its own canvas behind (WebGL), if it can be
+  if (bgGL) backdrop.drawGL(bgGL, W, H, view);
   drawScene(ctx, W, H, view, {
     design,
     pos,
@@ -6423,7 +6446,8 @@ function drawFrame(now: number) {
         : null,
     trail: trail.n > 1 ? trail : null,
     forceArrows: fbd,
-    backdrop: (c, w, h, v) => backdrop.draw(c, w, h, v),
+    backdrop: bgGL ? null : (c, w, h, v) => backdrop.draw(c, w, h, v),
+    clear: !!bgGL, // (the page and background show through, from behind)
     ink: inkFor(backdrop.state, PAGE_COLOR),
     overlay: bgEditor.active ? (c, w, h, v) => bgEditor.drawOverlay(c, w, h, v) : null,
     beamShades: beamShadesNow(),

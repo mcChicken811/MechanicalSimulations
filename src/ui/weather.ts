@@ -16,6 +16,8 @@
  * takes to arrive.
  */
 
+import type { FallParams, RGBA } from './painter';
+
 export type WeatherKind = 'clear' | 'cloudy' | 'rain' | 'storm' | 'thunder' | 'hail' | 'snow';
 /** 'random': changing by itself; otherwise that weather all the time. */
 export type WeatherMode = 'random' | WeatherKind;
@@ -93,18 +95,6 @@ interface Fall {
   x: number;
 }
 
-/** A small seeded random generator (mulberry32): the same drops in the same places every frame. */
-function seeded(seed: number) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-const mod = (a: number, n: number) => ((a % n) + n) % n;
 
 export class Weather {
   /** The weather of the moment, and how long it has left (s; changing weather only). */
@@ -118,7 +108,7 @@ export class Weather {
   /** The lightning's brightness now, 0–1 (a flash, a flicker, then gone). */
   flash = 0;
   private nextStrike = between(2, 6);
-  private falls: Fall[] = [0, 1, 2, 3, 4, 5].map(() => ({ x: 0, y: 0 }));
+  private falls_: Fall[] = [0, 1, 2, 3, 4, 5].map(() => ({ x: 0, y: 0 }));
   /** How much snow lies on the scenery, 0–1: settling while it snows, melting after. */
   settled = 0;
   /** Thunder, when lightning strikes: after `delay` s, `loud` 0–1. */
@@ -218,112 +208,121 @@ export class Weather {
   }
 
   /**
-   * Rain or hail at one distance, over the screen (w × h px). (ox, oy): where the layer's tile is
-   * on the screen (so it pans with its distance), unit: px per scene unit there; near: the nearer
-   * of the two distances (faster, longer, bigger, fewer). dark: how dark it is (0–1).
+   * Rain, hail and snow at one distance this frame, to draw (ui/painter.ts), and the fall moved on
+   * by dt. Over the screen w × h px; (ox, oy): where the layer's tile is on the screen (so it pans
+   * with its distance), unit: px per scene unit there; near: the nearer of the two distances
+   * (faster, longer, bigger, fewer); dark: how dark it is (0–1).
    */
-  drawFall(c: CanvasRenderingContext2D, w: number, h: number, ox: number, oy: number, unit: number, near: boolean, dt: number, dark: number) {
+  falls(w: number, h: number, ox: number, oy: number, unit: number, near: boolean, dt: number, dark: number): FallParams[] {
     const n = this.now;
     const slant = n.wind * 0.55; // sideways per down
+    const t = performance.now() / 1000;
+    const out: FallParams[] = [];
+    const base = { ox, oy, t, len: 0, slant: 0, lw: 1, r: 1, rA: 1, rB: 0, amp: 0, fb: 0, fs: 0 };
     if (n.rain > 0.01) {
-      const f = this.falls[near ? 1 : 0];
+      const f = this.falls_[near ? 1 : 0];
       const speed = Math.max(near ? 700 : 420, (near ? 1500 : 900) * unit);
       const len = Math.min(70, Math.max(near ? 9 : 5, (near ? 38 : 18) * unit));
       f.y += speed * dt;
       f.x += speed * slant * dt;
-      const count = Math.round(n.rain * (near ? 0.00028 : 0.0005) * w * h);
       const pad = slant * len + 30;
-      const [W, H] = [w + pad, h + len];
-      const rnd = seeded(near ? 211 : 199);
-      c.save();
-      c.strokeStyle = dark > 0.5 ? `rgba(160,175,200,${(near ? 0.45 : 0.3) * (1 - 0.4 * dark)})` : `rgba(215,225,240,${near ? 0.55 : 0.35})`;
-      c.lineWidth = near ? Math.min(2, Math.max(1, 1.4 * unit)) : 1;
-      c.lineCap = 'round';
-      c.beginPath();
-      for (let i = 0; i < count; i++) {
-        const [x0, y0, k] = [rnd() * W, rnd() * H, 0.8 + 0.4 * rnd()];
-        const x = mod(x0 + f.x * k + ox, W) - pad;
-        const y = mod(y0 + f.y * k + oy, H) - len;
-        c.moveTo(x, y);
-        c.lineTo(x + slant * len * k, y + len * k);
-      }
-      c.stroke();
-      c.restore();
+      out.push({
+        ...base,
+        kind: 'rain',
+        count: n.rain * (near ? 0.00028 : 0.0005) * w * h,
+        seed: near ? 211 : 199,
+        W: w + pad,
+        H: h + len,
+        shiftX: pad,
+        shiftY: len,
+        fx: f.x,
+        fy: f.y,
+        kMin: 0.8,
+        kSpan: 0.4,
+        len,
+        slant,
+        lw: near ? Math.min(2, Math.max(1, 1.4 * unit)) : 1,
+        color: dark > 0.5 ? [160, 175, 200, (near ? 0.45 : 0.3) * (1 - 0.4 * dark)] : [215, 225, 240, near ? 0.55 : 0.35],
+      });
     }
     if (n.hail > 0.01) {
-      const f = this.falls[near ? 3 : 2];
+      const f = this.falls_[near ? 3 : 2];
       const speed = Math.max(near ? 520 : 320, (near ? 1050 : 650) * unit);
       const r = Math.min(4.5, Math.max(near ? 1.6 : 1, (near ? 3.6 : 2) * unit));
       f.y += speed * dt;
       f.x += speed * slant * 0.5 * dt;
-      const count = Math.round(n.hail * (near ? 0.00012 : 0.0002) * w * h);
-      const [W, H] = [w + 40, h + 20];
-      const rnd = seeded(near ? 307 : 301);
-      const t = performance.now() / 1000;
-      c.save();
-      c.fillStyle = `rgba(${dark > 0.5 ? '190,198,212' : '246,249,252'},${near ? 0.9 : 0.6})`;
-      c.strokeStyle = `rgba(235,240,248,${near ? 0.25 : 0.15})`;
-      c.lineWidth = r * 0.9;
-      c.beginPath();
-      for (let i = 0; i < count; i++) {
-        const [x0, y0, k, ph] = [rnd() * W, rnd() * H, 0.85 + 0.3 * rnd(), rnd() * 6.28];
-        const x = mod(x0 + f.x * k + ox + Math.sin(t * 7 + ph) * r, W) - 20; // tumbling a little as it falls
-        const y = mod(y0 + f.y * k + oy, H) - 10;
-        c.moveTo(x + r, y);
-        c.arc(x, y, r * (0.75 + 0.25 * k), 0, Math.PI * 2);
-      }
-      c.fill();
-      c.restore();
+      out.push({
+        ...base,
+        kind: 'hail',
+        count: n.hail * (near ? 0.00012 : 0.0002) * w * h,
+        seed: near ? 307 : 301,
+        W: w + 40,
+        H: h + 20,
+        shiftX: 20,
+        shiftY: 10,
+        fx: f.x,
+        fy: f.y,
+        kMin: 0.85,
+        kSpan: 0.3,
+        r,
+        rA: 0.75,
+        rB: 0.25,
+        amp: r, // tumbling a little as it falls
+        fb: 7,
+        fs: 0,
+        color: dark > 0.5 ? [190, 198, 212, near ? 0.9 : 0.6] : [246, 249, 252, near ? 0.9 : 0.6],
+      });
     }
     if (n.snow > 0.01) {
       // flakes drifting down slowly, swaying side to side, carried by the wind
-      const f = this.falls[near ? 5 : 4];
+      const f = this.falls_[near ? 5 : 4];
       const speed = Math.max(near ? 55 : 32, (near ? 120 : 65) * unit);
       const r = Math.min(4.5, Math.max(near ? 1.5 : 0.9, (near ? 3 : 1.6) * unit));
       f.y += speed * dt;
       f.x += speed * (0.3 + 2.5 * n.wind) * dt;
-      const count = Math.round(n.snow * (near ? 0.00016 : 0.00035) * w * h);
       const sway = (near ? 18 : 9) * Math.max(0.5, unit);
-      const [W, H] = [w + 2 * sway + 20, h + 20];
-      const rnd = seeded(near ? 401 : 397);
-      const t = performance.now() / 1000;
-      c.save();
-      c.fillStyle = `rgba(${dark > 0.5 ? '200,208,224' : '255,255,255'},${near ? 0.92 : 0.7})`;
-      c.beginPath();
-      for (let i = 0; i < count; i++) {
-        const [x0, y0, k, ph, fr] = [rnd() * W, rnd() * H, 0.7 + 0.6 * rnd(), rnd() * 6.28, 0.5 + rnd()];
-        const x = mod(x0 + f.x * k + ox + Math.sin(t * fr + ph) * sway, W) - sway - 10;
-        const y = mod(y0 + f.y * k + oy, H) - 10;
-        const rr = r * (0.6 + 0.4 * k);
-        c.moveTo(x + rr, y);
-        c.arc(x, y, rr, 0, Math.PI * 2);
-      }
-      c.fill();
-      c.restore();
+      out.push({
+        ...base,
+        kind: 'snow',
+        count: n.snow * (near ? 0.00016 : 0.00035) * w * h,
+        seed: near ? 401 : 397,
+        W: w + 2 * sway + 20,
+        H: h + 20,
+        shiftX: sway + 10,
+        shiftY: 10,
+        fx: f.x,
+        fy: f.y,
+        kMin: 0.7,
+        kSpan: 0.6,
+        r,
+        rA: 0.6,
+        rB: 0.4,
+        amp: sway,
+        fb: 0.5,
+        fs: 1,
+        color: dark > 0.5 ? [200, 208, 224, near ? 0.92 : 0.7] : [255, 255, 255, near ? 0.92 : 0.7],
+      });
     }
+    return out;
   }
 
-  /** The bolt at its distance: (ox, oy, unit) as for drawFall, u0…u1 the scene units in view across. */
-  drawBolt(c: CanvasRenderingContext2D, ox: number, oy: number, unit: number, u0: number, u1: number) {
+  /** The bolt at its distance, as lines to draw (a soft glow, then its white core): (ox, oy, unit) as for falls, u0…u1 the scene units in view across. */
+  boltLines(ox: number, oy: number, unit: number, u0: number, u1: number): { pts: [number, number][]; width: number; color: RGBA }[] {
     const b = this.bolt;
-    if (!b) return;
+    if (!b) return [];
     const a = boltAt(b.age);
-    if (a < 0.02) return;
+    if (a < 0.02) return [];
     b.u ??= u0 + (0.12 + 0.76 * b.x) * (u1 - u0);
     const x0 = ox + b.u * unit;
-    c.save();
-    c.lineCap = 'round';
-    c.lineJoin = 'round';
-    for (const pass of [0, 1]) {
-      for (const p of b.paths) {
-        c.strokeStyle = pass ? `rgba(255,255,255,${a})` : `rgba(170,190,255,${0.35 * a})`;
-        c.lineWidth = Math.max(pass ? 0.8 : 3, p.w * unit * (pass ? 1 : 4));
-        c.beginPath();
-        p.pts.forEach(([x, y], i) => (i ? c.lineTo(x0 + x * unit, oy + y * unit) : c.moveTo(x0 + x * unit, oy + y * unit)));
-        c.stroke();
-      }
-    }
-    c.restore();
+    const out: { pts: [number, number][]; width: number; color: RGBA }[] = [];
+    for (const pass of [0, 1])
+      for (const p of b.paths)
+        out.push({
+          pts: p.pts.map(([x, y]) => [x0 + x * unit, oy + y * unit]),
+          width: Math.max(pass ? 0.8 : 3, p.w * unit * (pass ? 1 : 4)),
+          color: pass ? [255, 255, 255, a] : [170, 190, 255, 0.35 * a],
+        });
+    return out;
   }
 
   /** Back to a clear sky at once (a new background). */

@@ -76,6 +76,8 @@ export interface Scene {
   overlay?: ((ctx: CanvasRenderingContext2D, w: number, h: number, v: View) => void) | null;
   /** A background drawn over the plain paper, before anything else (ui/background.ts). */
   backdrop?: ((ctx: CanvasRenderingContext2D, w: number, h: number, v: View) => void) | null;
+  /** The page and background are drawn behind this canvas (WebGL): start from a clear canvas, not the page. */
+  clear?: boolean;
   /** Where the scale bar goes: bottom right (the default), bottom left, or none. */
   scaleBar?: 'right' | 'left' | 'none';
   /** Recent path of the selected joint, a ring buffer of world positions (oldest at `start`). */
@@ -162,9 +164,12 @@ export function drawScene(ctx: CanvasRenderingContext2D, w: number, h: number, v
   showLabels = s.labels !== false;
   groupColors = joinColors(s.design);
   bendOf = new Map((s.bends ?? []).map((b) => [b.link, b]));
-  ctx.fillStyle = s.ink && !s.backdrop ? s.ink.paper : C.bg; // (a drawing in a style, with no background of its own: on its paper)
-  ctx.fillRect(0, 0, w, h);
-  s.backdrop?.(ctx, w, h, v);
+  if (s.clear) ctx.clearRect(0, 0, w, h);
+  else {
+    ctx.fillStyle = s.ink && !s.backdrop ? s.ink.paper : C.bg; // (a drawing in a style, with no background of its own: on its paper)
+    ctx.fillRect(0, 0, w, h);
+    s.backdrop?.(ctx, w, h, v);
+  }
   drawGrid(ctx, w, h, v, !!s.grid, s.scaleBar ?? 'right');
   // the machine, its dimensions and labels: in the paper's style, if it has one
   const paper = ctx;

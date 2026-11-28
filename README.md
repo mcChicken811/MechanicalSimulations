@@ -190,6 +190,14 @@ Pick a tool in the left toolbar (or press its key) and click or drag on the canv
     - **Birdsong:** each bird sings from its own place left to right, in one of several songs: chirps, a trill, a two-note whistle or a warble. Crickets chirp each at its own pitch, pace and place.
     - **Weather:** the hiss and patter of rain, the clatter of hail, gusting wind and thunder. Birds and crickets fall quiet in rain, hail and snow, and crickets in the cold. Unticking **Birds** also silences the birdsong.
   - **Saved:** the animation's settings (including the weather chosen) and the time of day reached are saved with the background, in projects, the gallery and the browser.
+- **Drawn with WebGL:** the background has a canvas of its own behind the drawing, drawn with WebGL 2 (`ui/backdropgl.ts`), so it never slows the drawing on top.
+  - Each picture (a scene's layer tile, the stars, your images) is uploaded once as a texture and drawn as a single quad. A tile repeats across and runs on into its ground or ceiling within that one draw, and its lighting (dawn, the weather's grey, lying snow, night, lit windows) is worked out per pixel in the shader.
+  - The sun and moon, glows, twinkling stars, birds and lightning are gathered into one buffer of triangles per layer and drawn at once.
+  - Rain, hail and snow are one instanced draw per layer. The shader places each drop from its own random numbers and how far the fall has come, so nothing per drop is sent each frame.
+  - The layers go on a framebuffer at full strength, then onto the page at the background's strength.
+  - Layer tiles are made at about the resolution they show at, at most 2400 px across. Before this they were made at twice that on high-density screens (4800 × 3200, 61 MB each), which made the weather slow.
+  - Measured on a 2× screen (Apple M2, mountains): clear sky 47 → 160 fps, rain 22 → 151, storm 21 → 152, snow 15 (with long stalls) → 143.
+  - Where there is no WebGL 2, or it's lost, the background is drawn the old way on the drawing's own canvas, through the same description of each frame (`ui/painter.ts`). Add `?no-webgl` to the address to try that path.
 
 **Integrators.** The *Simulation* block chooses how the equations of motion are stepped in time, and the step. Each choice shows its order and cost, and the status bar names it.
 

@@ -42,6 +42,20 @@ body {
   background: var(--page);
 }
 
+/* the background, drawn with WebGL behind the drawing (ui/backdropgl.ts) */
+#bg-gl {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  display: block;
+  pointer-events: none;
+}
+
+#bg-gl[hidden] {
+  display: none;
+}
+
 #canvas {
   position: fixed;
   inset: 0;
