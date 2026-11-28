@@ -12,6 +12,7 @@
   "out": "docs/api",
   "readme": "README.md",
   "projectDocuments": [
+    "docs/introduction.md",
     "docs/code-structure.md",
     "docs/code-style.md"
   ],

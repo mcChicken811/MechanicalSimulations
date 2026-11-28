@@ -1,0 +1,56 @@
+# Introduction
+
+**Linkage Lab** is a browser app for designing planar mechanisms and simulating them. You draw a mechanism from bars, springs, gears, racks, wheels, propellers, motors and controllers. The app derives its equations of motion symbolically with Lagrangian mechanics, integrates them in real time, and analyses the results: joint forces, energies, beam stresses and deflection.
+
+- **Language and tools:** TypeScript, built with Vite into one self-contained HTML file, tested with Vitest.
+- **No server:** the app runs entirely in the browser. Its only runtime dependency is KaTeX, for typesetting the equations.
+- **Licence:** MIT ([LICENSE](../LICENSE)).
+
+## Where things are
+
+| Path | What it holds |
+|---|---|
+| `src/` | All source code. `cas/` is the algebra kernel, `mechanics/` the physics, `ui/` the interface, `main.ts` the app controller. Tests sit beside the code as `*.test.ts`. |
+| `dist/index.html` | The built app, one file with everything inside. It is committed, so it runs straight after cloning. |
+| `docs/` | The documentation listed below. |
+| `docs/api/` | The generated API reference (made by `npm run docs`, not committed). |
+| `tools/docs/` | The TypeDoc package used by `npm run docs` (kept apart because it needs TypeScript 6). |
+| `package.json`, `tsconfig.json`, `vite.config.ts`, `typedoc.json` | Scripts and dependencies; compiler, build and test settings; API reference settings. |
+
+## Documentation
+
+| File | Read it for |
+|---|---|
+| [README](../README.md) | The short version: how to run the app and how to install it for development. |
+| [introduction.md](introduction.md) | This page: what the project is, where everything is, and the commands. |
+| [project-description.md](project-description.md) | The user guide: every feature, tool and setting, and how each one works. |
+| [code-structure.md](code-structure.md) | How the code is organised: block diagrams of the modules and how they connect, the physics pipeline, the frame loop, and a reference of every module. |
+| [code-style.md](code-style.md) | The coding style rules to follow in new and changed code. |
+| [project-journal.md](project-journal.md) | The project's history, newest first: key findings, bugs resolved with their causes, and every change by date. |
+| [eom-automation-report.md](eom-automation-report.md) | The research behind the automatic equations of motion: the method, the tools that use it, and how it was validated. |
+| `api/index.html` | The API reference: every module, class, function and type, generated from the code's doc comments. Run `npm run docs` first. |
+
+## Commands
+
+To just use the app, open `dist/index.html` in a browser; nothing else is needed.
+
+To work on the code you need [Node.js](https://nodejs.org/) 22.12 or newer. Install once:
+
+```bash
+git clone https://github.com/mcChicken811/MechanicalSimulations.git
+cd MechanicalSimulations
+npm install
+```
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Starts a development server (usually http://localhost:5173) that reloads on every change in `src/`. |
+| `npm run build` | Type-checks, then builds `dist/index.html`. Run it after changing the source, before committing. |
+| `npm test` | Runs all the tests once (Vitest). |
+| `npm run typecheck` | Type-checks without building. |
+| `npm run preview` | Serves the built `dist/` locally. |
+| `npm run docs` | Generates the API reference into `docs/api/`. The first run installs TypeDoc into `tools/docs/`. |
+
+**Running some tests:** Vitest runs from `src/`, so name test files relative to it, for example `npx vitest run mechanics/beam`. Use `npx vitest` to rerun tests as files change.
+
+**Opening the source page directly won't work:** `src/index.html` loads TypeScript, which only the dev server or the build can compile. Use `npm run dev`, or build and open `dist/index.html`.

@@ -58,8 +58,11 @@ Open the address it prints (usually http://localhost:5173). The page reloads whe
 
 ## Documentation
 
+- **[Introduction](docs/introduction.md):** start here: what the project is, where everything is, every documentation file, and the commands.
 - **[Project description](docs/project-description.md):** every feature, tool and setting, and how to use them.
 - **[Project journal](docs/project-journal.md):** how the project was built, newest first, with key findings and the bugs resolved.
+- **[Code structure](docs/code-structure.md):** how the modules connect, with block diagrams.
+- **[Code style](docs/code-style.md):** the coding style rules.
 - **[Equation generation report](docs/eom-automation-report.md):** the method behind the automatic equations of motion.
 
 ## Project layout
