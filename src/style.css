@@ -26,6 +26,7 @@
   --shadow: 0 4px 18px rgba(30, 32, 36, 0.08);
   --page: #f6f6f3;
   --ui-font: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --inspector-w: 300px; /* the lever dock, status bar and graph panel make room for it */
   font-family: var(--ui-font);
   color: var(--ink);
 }
@@ -501,7 +502,7 @@ table.params td {
 #inspector {
   right: 12px;
   bottom: 12px;
-  width: 260px;
+  width: var(--inspector-w);
   padding: 12px 14px;
   max-height: calc(100vh - 24px);
   overflow-y: auto; /* a long inspector (a propeller with a motor) scrolls */
@@ -554,14 +555,14 @@ table.params td {
   padding: 7px 12px;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
-  max-width: calc(100vw - 530px - var(--dock-w, 0px)); /* room for the lever dock */
+  max-width: calc(100vw - 270px - var(--inspector-w) - var(--dock-w, 0px)); /* room for the inspector and the lever dock */
 }
 
 /* ---- lever controls: bottom right, beside the inspector ---------------------- */
 #levers {
-  right: 284px;
+  right: calc(var(--inspector-w) + 24px);
   bottom: 12px;
-  max-width: min(460px, calc(100vw - 820px));
+  max-width: min(460px, calc(100vw - 560px - var(--inspector-w)));
   min-width: 82px;
   padding: 8px 4px;
 }
@@ -877,9 +878,11 @@ body.scrubbing * {
   margin: 2px -6px 8px;
 }
 
+/* fixed columns for the number and unit, so a changing value never rewraps the name and every
+   row's number-to-unit gap lines up */
 #inspector .m-row {
   display: grid;
-  grid-template-columns: 42px 1fr auto 46px;
+  grid-template-columns: 42px minmax(0, 1fr) auto 56px; /* 56 px: "mN·m·s" */
   align-items: center;
   gap: 6px;
   font: inherit;
@@ -909,17 +912,22 @@ body.scrubbing * {
   color: var(--muted);
   font-size: 11px;
   line-height: 1.25;
+  overflow-wrap: anywhere; /* a long word wraps rather than widening its row */
 }
 
 #inspector .m-val {
+  width: 8.6ch; /* "−999.999", the widest engineering() gives, in this bold face */
+  margin-left: 4px; /* with the gap, a 10 px margin from the name */
   font-variant-numeric: tabular-nums;
   font-weight: 600;
   text-align: right;
+  white-space: nowrap;
 }
 
 #inspector .m-unit {
   color: var(--muted);
   font-size: 11px;
+  white-space: nowrap;
 }
 
 #graph {

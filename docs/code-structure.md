@@ -1,6 +1,6 @@
 # Code structure
 
-How the source in `src/` fits together: which modules exist, what each one is for, and how they depend on each other. It reflects the code as of 28 November 2026: 32 modules (about 20,800 lines) plus 11 test files (about 2,800 lines).
+How the source in `src/` fits together: which modules exist, what each one is for, and how they depend on each other. It reflects the code as of 28 November 2026: 32 modules (about 21,000 lines) plus 12 test files (about 2,900 lines).
 
 The diagrams are written in Mermaid, which GitHub renders. In VS Code they need a Mermaid preview extension.
 
@@ -12,7 +12,7 @@ Contents: [The big picture](#the-big-picture) · [Layers](#layers) · [The physi
 
 ```mermaid
 flowchart TB
-  main["<b>main.ts</b><br/>app controller · 6,468 lines<br/>state, tools, input, inspector, side panel, graphs, frame loop"]
+  main["<b>main.ts</b><br/>app controller · 6,478 lines<br/>state, tools, input, inspector, side panel, graphs, frame loop"]
 
   subgraph CHROME["ui · page chrome"]
     direction LR
@@ -204,7 +204,7 @@ Sizes are lines of code. *Imports* lists project modules only; "(type)" marks im
 |---|---:|---|---|---|
 | `render.ts` | 2,002 | Draws the machine, dimensions, forces, previews and selections on the 2D canvas | inkstyle, model, fragment (type), simulate (type) | main, background, gallery, bgeditor (type), inkstyle (type) |
 | `inkstyle.ts` | 383 | Blueprint and pencil styles: a stand-in canvas that re-inks colours and redraws lines | render (type) | main, render, background (type), gallery (type) |
-| `measure.ts` | 246 | What can be measured on a part, and its value at any recorded frame | model, simulate (type) | main |
+| `measure.ts` | 290 | What can be measured on a part, its value at any recorded frame, and values in engineering units at a fixed width | model, simulate (type) | main |
 | `eomPanel.ts` | 199 | The equations panel, typeset in slices behind a progress bar | model, derive (type), eomLatex | main |
 | `eomLatex.ts` | 147 | A Derivation as LaTeX | latex, poly (type), derive (type) | eomPanel |
 | `presets.ts` | 1,176 | The example mechanisms and their descriptions | model | main |
@@ -235,6 +235,7 @@ Sizes are lines of code. *Imports* lists project modules only; "(type)" marks im
 | `cas/poly.test.ts` | 57 | Symbolic algebra |
 | `ui/weather.test.ts` | 159 | Weather spells, triggers, snow |
 | `ui/inkstyle.test.ts` | 130 | Drawing styles and joined-body hover, propellers included |
+| `ui/measure.test.ts` | 53 | Engineering units: prefixes, rounding, fixed width |
 | `ui/soundscape.test.ts` | 57 | Background sounds |
 | `ui/eomLatex.test.ts` | 33 | Typesetting |
 
@@ -244,16 +245,16 @@ Sizes are lines of code. *Imports* lists project modules only; "(type)" marks im
 
 | Lines | Group | Sections |
 |---|---|---|
-| 1–270 | Setup | imports and DOM handles; state; persistence and undo; number boxes; sound wiring |
-| 270–567 | Physics lifecycle | derivation (when to re-derive), simulation (start, step, reset), the selected joint's trail |
-| 567–1889 | Editing | geometry helpers; grid mode; editing operations; joined bodies; ground; box selection, copy and paste; initial state; duplicating; pins and rails |
-| 1889–2371 | Input | pointer (one large handler for every tool), keyboard |
-| 2371–3194 | Side panel | save and load; background; integrator; right-click palette; toolbar; foldable blocks |
-| 3194–3643 | Gallery | the gallery's hooks: items, open, import, saved projects, unsaved-work warning |
-| 3643–4210 | Inspector | PID controllers and sensors; the inspector for each kind of part; the lever dock |
-| 4210–5123 | Measurement and analysis | measuring; joint forces over the history; internal forces; deflection; beam colouring; breaking bars |
-| 5123–6241 | Graphs | the graph panel: time graphs, beam diagrams, phase plots, their mouse handling |
-| 6241–6468 | Frame | status bar, view (pan and zoom), the frame loop |
+| 1–275 | Setup | imports and DOM handles; state; persistence and undo; number boxes; sound wiring |
+| 275–572 | Physics lifecycle | derivation (when to re-derive), simulation (start, step, reset), the selected joint's trail |
+| 572–1894 | Editing | geometry helpers; grid mode; editing operations; joined bodies; ground; box selection, copy and paste; initial state; duplicating; pins and rails |
+| 1894–2376 | Input | pointer (one large handler for every tool), keyboard |
+| 2376–3199 | Side panel | save and load; background; integrator; right-click palette; toolbar; foldable blocks |
+| 3199–3648 | Gallery | the gallery's hooks: items, open, import, saved projects, unsaved-work warning |
+| 3648–4215 | Inspector | PID controllers and sensors; the inspector for each kind of part; the lever dock |
+| 4215–5133 | Measurement and analysis | measuring; joint forces over the history; internal forces; deflection; beam colouring; breaking bars |
+| 5133–6251 | Graphs | the graph panel: time graphs, beam diagrams, phase plots, their mouse handling |
+| 6251–6478 | Frame | status bar, view (pan and zoom), the frame loop |
 
 ## API reference
 
@@ -269,7 +270,7 @@ What makes the code hard to follow today:
 
 - **`main.ts` holds a third of the code.** It holds the state and the wiring, and also whole features that have no module of their own: the history and joint-force cache, beam colouring and breaking, graphs and phase plots, the inspector, the PID and lever UI, and the gallery hooks.
 - **The state is module-level variables in `main.ts`** (228 of them): the design, the simulator, the selection, the current tool, the drag in progress, settings. Most functions read and write them directly, so they can't be tested or reused alone.
-- **One pointer handler serves every tool.** `pointer input` (lines 1889–2296) branches on the tool and on several in-progress operations (drawing, pinning, duplicating, the initial-state pull, dragging the ground).
+- **One pointer handler serves every tool.** `pointer input` (lines 1894–2301) branches on the tool and on several in-progress operations (drawing, pinning, duplicating, the initial-state pull, dragging the ground).
 - **Two very large modules besides main.ts.** `render.ts` (2,002 lines) draws every kind of part; `simulate.ts` (1,946 lines) holds the integrators together with contact, motors, PID and propellers.
 - **`ui/` mixes kinds of code.** It holds DOM widgets (palette, dialog), canvas drawing (render), a physics-like model (weather), audio (sound) and data (presets).
 

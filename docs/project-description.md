@@ -303,7 +303,7 @@ Other controls:
 
 ### Measuring while it runs
 
-While the simulation runs or is paused, the inspector measures the selected part instead of showing its settings. Pause and click a part to measure it; click it again, or empty space, to let go. Pulling a part selects it too, running or paused: while paused, drag a part to set up the pull (its spring and arrow show), keep holding, and press Space to let it act. Every value is live and given to three decimals.
+While the simulation runs or is paused, the inspector measures the selected part instead of showing its settings. Pause and click a part to measure it; click it again, or empty space, to let go. Pulling a part selects it too, running or paused: while paused, drag a part to set up the pull (its spring and arrow show), keep holding, and press Space to let it act. Every value is live.
 - **Bars, racks, gears, wheels and propellers** (rigid bodies):
   - the centre of mass x_G, y_G, and the angle θ (a gear's turn φ, a propeller's hub yaw);
   - their rates ẋ_G, ẏ_G and the angular velocity;
@@ -314,6 +314,10 @@ While the simulation runs or is paused, the inspector measures the selected part
   A propeller also shows its blade spin rate, and its kinetic energy is in its 3D form.
 - **Joints:** x, y, ẋ, ẏ and speed; for a joint carrying a mass, also its momentum, angular momentum about the origin, kinetic energy and potential energy.
 - **Springs:** length, rate of stretch, extension, tension (or push) and elastic energy.
+
+**How values are shown.**
+- **Engineering units:** each value takes the SI prefix (µ, m, k, M, G, T) that leaves one to three figures before the point, with three decimals after it. So 0.01234 m reads 12.340 mm and 2500 N reads 2.500 kN, and the unit changes with the value. Momentum is in N·s and angular momentum in N·m·s (the same as kg·m/s and kg·m²/s) so they can take a prefix. Angles (°, °/s) and rpm take no prefix; they give up decimals as they grow. Round-off below 5·10⁻¹⁰ of the unit reads 0.000. Graphs keep the plain unit.
+- **Steady layout:** a value is never more than eight characters, and the numbers and units sit in fixed columns. So a changing value never pushes its quantity's name onto another line, and the gap between number and unit lines up in every row.
 
 **Joint forces.** The measurements also show the forces in the joints, worked out from the motion by inverse dynamics.
 - **For a bar, rack, gear, wheel or propeller:** the force at each of its connections, as its size and its direction (°). That covers its joints, a slider pressing on a rail on it, gear teeth, a rack's teeth and welds to bodies it is joined with. It also shows the couple of a weld or of a locked gear.

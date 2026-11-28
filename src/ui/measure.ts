@@ -6,6 +6,7 @@
  * Rigid bodies (uniform bars and disks): centre of mass G, angle, their rates, momentum
  * p = m v_G, angular momentum about G (I ω) and about the origin (r_G × p + I ω), kinetic energy
  * ½ m v_G² + ½ I ω² (a propeller's in its 3D form) and gravitational potential energy m g y_G.
+ * Values are written at a fixed width with SI prefixes (`engineering`).
  *
  * @module
  */
@@ -83,6 +84,47 @@ export interface Measure {
   value: (s: StateAt) => number;
 }
 
+/** SI prefixes by power of 1000, micro to tera. */
+const PREFIXES = new Map([[-2, 'µ'], [-1, 'm'], [0, ''], [1, 'k'], [2, 'M'], [3, 'G'], [4, 'T']]);
+/** Units that take a prefix. Momenta are in N·s and N·m·s for this: a prefix on kg would read "kkg". */
+const PREFIXABLE = new Set(['m', 'm/s', 'N', 'N·m', 'J', 'N·s', 'N·m·s']);
+
+/**
+ * A value for a display of fixed width, at most 8 characters ("−999.999"), with its unit.
+ * SI units take the prefix that leaves 1 to 3 figures before the point, with three decimals:
+ * 0.01234 m is 12.340 mm. A unit already prefixed (mm) is rescaled from its base. Others (°, °/s,
+ * rpm) give up decimals as the integer part grows. Below 5e-10 of the base unit (round-off) a
+ * value reads 0.000 in the base unit, rather than a flickering prefix.
+ */
+export function engineering(v: number, unit: string): { num: string; unit: string } {
+  if (!Number.isFinite(v)) return { num: '–', unit };
+  let base = unit;
+  let x = v;
+  if (!PREFIXABLE.has(unit)) {
+    const pre = [...PREFIXES].find(([, p]) => p && unit.startsWith(p) && PREFIXABLE.has(unit.slice(p.length)));
+    if (!pre) return { num: fixedWidth(v), unit };
+    base = unit.slice(pre[1].length);
+    x = v * 1000 ** pre[0];
+  }
+  if (Math.abs(x) < 5e-10) return { num: '0.000', unit: base };
+  let k = Math.max(-2, Math.min(4, Math.floor(Math.log10(Math.abs(x)) / 3)));
+  let s = (x / 1000 ** k).toFixed(3);
+  if (Math.abs(+s) >= 1000 && k < 4) s = (x / 1000 ** ++k).toFixed(3); // 999.9996 rounds to 1000.000: the next prefix
+  if (Math.abs(+s) >= 1000) return { num: exp8(x), unit: base };
+  return { num: noNegZero(s), unit: PREFIXES.get(k)! + base };
+}
+
+/** At most 8 characters: three decimals, one fewer for each figure past three before the point, then exponential. */
+function fixedWidth(v: number): string {
+  const a = Math.abs(v);
+  return noNegZero(a < 999.9995 ? v.toFixed(3) : a < 9999.995 ? v.toFixed(2) : a < 99999.95 ? v.toFixed(1) : a < 9999999.5 ? v.toFixed(0) : exp8(v));
+}
+
+/** Exponential in at most 8 characters: "-2.34e+9", but "-2.3e+15". */
+const exp8 = (v: number) => (v.toExponential(2).length > 8 ? v.toExponential(1) : v.toExponential(2));
+
+const noNegZero = (s: string) => (/^-0\.?0*$/.test(s) ? s.slice(1) : s);
+
 const DEG = 180 / Math.PI;
 const NaNv: Vec = [NaN, NaN];
 
@@ -103,9 +145,9 @@ export function measuresOf(d: Design, kind: 'point' | 'link' | 'spring' | 'gear'
     ];
     if (m > 0)
       out.push(
-        { key: 'px', sym: 'p<sub>x</sub>', name: 'x momentum', unit: 'kg·m/s', value: (s) => m * v(s)[0] },
-        { key: 'py', sym: 'p<sub>y</sub>', name: 'y momentum', unit: 'kg·m/s', value: (s) => m * v(s)[1] },
-        { key: 'LO', sym: 'L<sub>O</sub>', name: 'angular momentum about the origin', unit: 'kg·m²/s', value: (s) => m * (r(s)[0] * v(s)[1] - r(s)[1] * v(s)[0]) },
+        { key: 'px', sym: 'p<sub>x</sub>', name: 'x momentum', unit: 'N·s', value: (s) => m * v(s)[0] },
+        { key: 'py', sym: 'p<sub>y</sub>', name: 'y momentum', unit: 'N·s', value: (s) => m * v(s)[1] },
+        { key: 'LO', sym: 'L<sub>O</sub>', name: 'angular momentum about the origin', unit: 'N·m·s', value: (s) => m * (r(s)[0] * v(s)[1] - r(s)[1] * v(s)[0]) },
         { key: 'T', sym: 'T', name: 'kinetic energy', unit: 'J', value: (s) => 0.5 * m * (v(s)[0] ** 2 + v(s)[1] ** 2) },
         { key: 'V', sym: 'V<sub>g</sub>', name: 'gravitational potential energy', unit: 'J', value: (s) => m * g * r(s)[1] },
       );
@@ -206,14 +248,14 @@ export function measuresOf(d: Design, kind: 'point' | 'link' | 'spring' | 'gear'
     { key: 'vy', sym: 'ẏ<sub>G</sub>', name: 'velocity of G, y', unit: 'm/s', value: (s) => B.vG(s)[1] },
     { key: 'w', sym: `${B.turn}̇`, name: 'angular velocity', unit: '°/s', value: (s) => B.w(s) * DEG },
     ...extra,
-    { key: 'px', sym: 'p<sub>x</sub>', name: 'momentum, x', unit: 'kg·m/s', value: (s) => B.m * B.vG(s)[0] },
-    { key: 'py', sym: 'p<sub>y</sub>', name: 'momentum, y', unit: 'kg·m/s', value: (s) => B.m * B.vG(s)[1] },
-    { key: 'LG', sym: 'L<sub>G</sub>', name: 'angular momentum about G', unit: 'kg·m²/s', value: (s) => B.I(s) * B.w(s) },
+    { key: 'px', sym: 'p<sub>x</sub>', name: 'momentum, x', unit: 'N·s', value: (s) => B.m * B.vG(s)[0] },
+    { key: 'py', sym: 'p<sub>y</sub>', name: 'momentum, y', unit: 'N·s', value: (s) => B.m * B.vG(s)[1] },
+    { key: 'LG', sym: 'L<sub>G</sub>', name: 'angular momentum about G', unit: 'N·m·s', value: (s) => B.I(s) * B.w(s) },
     {
       key: 'LO',
       sym: 'L<sub>O</sub>',
       name: 'angular momentum about the origin',
-      unit: 'kg·m²/s',
+      unit: 'N·m·s',
       value: (s) => {
         const [G, v] = [B.G(s), B.vG(s)];
         return B.m * (G[0] * v[1] - G[1] * v[0]) + B.I(s) * B.w(s);

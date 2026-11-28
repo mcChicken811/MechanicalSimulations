@@ -25,7 +25,7 @@ import type { RGBA } from './ui/painter';
 import { BackgroundEditor } from './ui/bgeditor';
 import { askDialog } from './ui/dialog';
 import { DESIGN_FORMAT, PROJECT_FORMAT, fileName, pickJson, readFile, saveJson, type ProjectFile } from './ui/files';
-import { measuresOf, StateAt, unwrapDegrees, type Measure } from './ui/measure';
+import { engineering, measuresOf, StateAt, unwrapDegrees, type Measure } from './ui/measure';
 import { jointForces, type ForceItem, type ForceResult, type LoadItem } from './mechanics/forces';
 import { barDiagram, deflection, peak, valueAt, type BeamDiagram } from './mechanics/beam';
 import { breakBars, breakPoints, transferState } from './mechanics/fracture';
@@ -4886,7 +4886,12 @@ function updateMeasures() {
   const s = new StateAt(sim.sys, sim.q, sim.qd);
   for (const m of measureView.measures) {
     const el = inspectorEl.querySelector(`#${CSS.escape(`m-${m.key}`)}`);
-    if (el) el.textContent = fmt3(m.value(s));
+    const unitEl = el?.nextElementSibling;
+    if (!el || !unitEl) continue;
+    const v = m.value(s);
+    const { num, unit } = m.fmt ? { num: m.fmt(v), unit: m.unit } : engineering(v, m.unit);
+    if (el.textContent !== num) el.textContent = num;
+    if (unitEl.textContent !== unit) unitEl.textContent = unit;
   }
 }
 
@@ -5305,7 +5310,7 @@ function placeGraph() {
       graphEl.style.right = '12px';
       graphEl.style.bottom = `${window.innerHeight - top + 10}px`;
     } else {
-      graphEl.style.right = '284px';
+      graphEl.style.right = 'calc(var(--inspector-w) + 24px)';
       graphEl.style.bottom = `${leverDock.hidden ? 12 : leverDock.getBoundingClientRect().height + 24}px`;
     }
   } else {
