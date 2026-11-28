@@ -9,6 +9,7 @@
  * layer's distance keeps it where it looks now. Esc or Done leaves the mode; Delete removes the
  * chosen image.
  */
+import { pickFile } from './files';
 import { imageFileToDataUrl, layerRect, placeLayer, SCENES, type BackgroundState, type ImageLayer } from './background';
 import type { Vec, View } from './render';
 
@@ -155,14 +156,7 @@ export class BackgroundEditor {
 
   /** Ask for an image and add it, across the middle of the view, moving with the drawing (distance 1). */
   private async addImage() {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = 'image/*,.svg';
-    const file = await new Promise<File | null>((res) => {
-      input.addEventListener('change', () => res(input.files?.[0] ?? null));
-      input.addEventListener('cancel', () => res(null));
-      input.click();
-    });
+    const file = await pickFile('image/*,.svg'); // (the dialog's input on the page while it is open: Safari needs that)
     if (!file) return;
     try {
       const { url, aspect } = await imageFileToDataUrl(file);

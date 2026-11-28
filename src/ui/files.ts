@@ -64,24 +64,50 @@ export async function saveJson(obj: unknown, name: string, description: string):
   return true;
 }
 
-/** Ask for a JSON file and read it: its name and contents, or null if cancelled; throws if it is not JSON. */
-export function pickJson(): Promise<{ name: string; data: unknown } | null> {
-  return new Promise((resolve, reject) => {
+/** The file input waiting on the browser's file dialog, if one is (taken off the page once answered). */
+let picking: HTMLInputElement | null = null;
+
+/**
+ * Ask for a file with the browser's file dialog: the chosen file, or null if cancelled. Call it
+ * straight from a click (browsers only open the dialog for one).
+ *
+ * The input that opens the dialog is put on the page (out of sight) while the dialog is open,
+ * and taken off once it is answered. Safari lets go of an input that is not on the page while
+ * its dialog is open, and then never hears which file was chosen: nothing happens.
+ * (Where the browser does not say the dialog was cancelled, an input left over from a cancelled
+ * dialog goes when the next one opens.)
+ */
+export function pickFile(accept: string): Promise<File | null> {
+  picking?.remove();
+  return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = '.json,application/json';
-    input.addEventListener('cancel', () => resolve(null));
-    input.addEventListener('change', async () => {
-      const file = input.files?.[0];
-      if (!file) return resolve(null);
-      try {
-        resolve({ name: file.name, data: JSON.parse(await file.text()) });
-      } catch {
-        reject(new Error(`${file.name} is not a JSON file`));
-      }
-    });
+    input.accept = accept;
+    input.tabIndex = -1;
+    input.setAttribute('aria-hidden', 'true');
+    input.style.cssText = 'position:fixed;left:-10000px;top:0;width:1px;height:1px;opacity:0;pointer-events:none';
+    document.body.append(input);
+    picking = input;
+    const done = (file: File | null) => {
+      input.remove();
+      if (picking === input) picking = null;
+      resolve(file);
+    };
+    input.addEventListener('change', () => done(input.files?.[0] ?? null), { once: true });
+    input.addEventListener('cancel', () => done(null), { once: true });
     input.click();
   });
+}
+
+/** Ask for a JSON file and read it: its name and contents, or null if cancelled; throws if it is not JSON. */
+export async function pickJson(): Promise<{ name: string; data: unknown } | null> {
+  const file = await pickFile('.json,application/json');
+  if (!file) return null;
+  try {
+    return { name: file.name, data: JSON.parse(await file.text()) };
+  } catch {
+    throw new Error(`${file.name} is not a JSON file`);
+  }
 }
 
 /** A file name from a title: letters, digits and dashes. */
