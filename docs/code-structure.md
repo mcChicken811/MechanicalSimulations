@@ -202,7 +202,7 @@ Sizes are lines of code. *Imports* lists project modules only; "(type)" marks im
 
 | Module | Lines | Role | Imports | Imported by |
 |---|---:|---|---|---|
-| `render.ts` | 1,954 | Draws the machine, dimensions, forces, previews and selections on the 2D canvas | inkstyle, model, fragment (type), simulate (type) | main, background, gallery, bgeditor (type), inkstyle (type) |
+| `render.ts` | 2,002 | Draws the machine, dimensions, forces, previews and selections on the 2D canvas | inkstyle, model, fragment (type), simulate (type) | main, background, gallery, bgeditor (type), inkstyle (type) |
 | `inkstyle.ts` | 383 | Blueprint and pencil styles: a stand-in canvas that re-inks colours and redraws lines | render (type) | main, render, background (type), gallery (type) |
 | `measure.ts` | 246 | What can be measured on a part, and its value at any recorded frame | model, simulate (type) | main |
 | `eomPanel.ts` | 199 | The equations panel, typeset in slices behind a progress bar | model, derive (type), eomLatex | main |
@@ -234,7 +234,7 @@ Sizes are lines of code. *Imports* lists project modules only; "(type)" marks im
 | `mechanics/integrators.test.ts` | 75 | Each integrator's order and energy behaviour |
 | `cas/poly.test.ts` | 57 | Symbolic algebra |
 | `ui/weather.test.ts` | 159 | Weather spells, triggers, snow |
-| `ui/inkstyle.test.ts` | 113 | Drawing styles and joined-body hover |
+| `ui/inkstyle.test.ts` | 130 | Drawing styles and joined-body hover, propellers included |
 | `ui/soundscape.test.ts` | 57 | Background sounds |
 | `ui/eomLatex.test.ts` | 33 | Typesetting |
 
@@ -270,7 +270,7 @@ What makes the code hard to follow today:
 - **`main.ts` holds a third of the code.** It holds the state and the wiring, and also whole features that have no module of their own: the history and joint-force cache, beam colouring and breaking, graphs and phase plots, the inspector, the PID and lever UI, and the gallery hooks.
 - **The state is module-level variables in `main.ts`** (228 of them): the design, the simulator, the selection, the current tool, the drag in progress, settings. Most functions read and write them directly, so they can't be tested or reused alone.
 - **One pointer handler serves every tool.** `pointer input` (lines 1889–2296) branches on the tool and on several in-progress operations (drawing, pinning, duplicating, the initial-state pull, dragging the ground).
-- **Two very large modules besides main.ts.** `render.ts` (1,954 lines) draws every kind of part; `simulate.ts` (1,946 lines) holds the integrators together with contact, motors, PID and propellers.
+- **Two very large modules besides main.ts.** `render.ts` (2,002 lines) draws every kind of part; `simulate.ts` (1,946 lines) holds the integrators together with contact, motors, PID and propellers.
 - **`ui/` mixes kinds of code.** It holds DOM widgets (palette, dialog), canvas drawing (render), a physics-like model (weather), audio (sound) and data (presets).
 
 The layering itself is sound. `cas/` and `mechanics/` are independent of the page, and that is where most tests already are. Splitting `main.ts` by the groups above, each with its own slice of the state, would be the natural next step.

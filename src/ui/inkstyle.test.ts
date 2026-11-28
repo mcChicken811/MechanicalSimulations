@@ -110,4 +110,21 @@ describe('joined bodies, shown on hover', () => {
     expect(names({ kind: 'point', id: 0 })).toEqual([]);
     expect(names(null)).toEqual([]);
   });
+
+  it("a propeller's motor is its hub, not a body of its own", async () => {
+    const { joinedWith } = await import('./render');
+    const prop = (id: number) => ({ id, center: id, radius: 0.2, teeth: 0, propeller: { angle: 0, blades: 2 }, motor: { torque: 0.5 } });
+    const d = {
+      links: [{ id: 0, a: 1, b: 2, mass: 1 }],
+      gears: [prop(0), prop(1)],
+      joins: [{ id: 0, a: { kind: 'motor', id: 1 }, b: { kind: 'link', id: 0 } }],
+    } as unknown as Parameters<typeof joinedWith>[0];
+    const names = (h: Parameters<typeof joinedWith>[1]) => joinedWith(d, h).map((r) => `${r.kind}${r.id}`).sort();
+    // with its motor and joined to nothing: not hatched
+    expect(names({ kind: 'gear', id: 0 })).toEqual([]);
+    expect(names({ kind: 'lever', id: 0 })).toEqual([]);
+    // its motor joined to a frame: the propeller and the frame, the motor drawn as part of the propeller
+    expect(names({ kind: 'gear', id: 1 })).toEqual(['gear1', 'link0']);
+    expect(names({ kind: 'link', id: 0 })).toEqual(['gear1', 'link0']);
+  });
 });

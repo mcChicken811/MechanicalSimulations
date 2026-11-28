@@ -22,7 +22,7 @@
 | File | Read it for |
 |---|---|
 | [README](../README.md) | The short version: how to run the app and how to install it for development. |
-| [introduction.md](introduction.md) | This page: what the project is, where everything is, and the commands. |
+| [introduction.md](introduction.md) | This page: what the project is, where everything is, the commands, and the rule for keeping the documentation current. |
 | [project-description.md](project-description.md) | The user guide: every feature, tool and setting, and how each one works. |
 | [code-structure.md](code-structure.md) | How the code is organised: block diagrams of the modules and how they connect, the physics pipeline, the frame loop, and a reference of every module. |
 | [code-style.md](code-style.md) | The coding style rules to follow in new and changed code. |
@@ -54,3 +54,15 @@ npm install
 **Running some tests:** Vitest runs from `src/`, so name test files relative to it, for example `npx vitest run mechanics/beam`. Use `npx vitest` to rerun tests as files change.
 
 **Opening the source page directly won't work:** `src/index.html` loads TypeScript, which only the dev server or the build can compile. Use `npm run dev`, or build and open `dist/index.html`.
+
+## Keeping the documentation current
+
+**Every code change must come with a new journal entry and a documentation update**, in the same commit as the code.
+
+- **Journal:** add an entry to [project-journal.md](project-journal.md) under today's date in the *Change log*, newest first, with the time and the commit. A fixed bug also goes under *Bugs resolved* (symptom, cause, fix), and anything learned about the physics or the platform under *Key findings*. Update the test count if it changed.
+- **Documentation:** update every page the change affects:
+  - [project-description.md](project-description.md) for anything a user can see or do;
+  - [code-structure.md](code-structure.md) for new, removed or reorganised modules, changed imports, and the line counts;
+  - the code's `/** … */` doc comments, from which the API reference is generated;
+  - this page and the [README](../README.md) for new commands, folders or requirements.
+- **Rules:** a new style rule goes in [code-style.md](code-style.md).

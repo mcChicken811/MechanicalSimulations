@@ -58,7 +58,7 @@ Open the address it prints (usually http://localhost:5173). The page reloads whe
 
 ## Documentation
 
-- **[Introduction](docs/introduction.md):** start here: what the project is, where everything is, every documentation file, and the commands.
+- **[Introduction](docs/introduction.md):** start here: what the project is, where everything is, every documentation file, the commands, and the rule that every code change comes with a journal entry and a documentation update.
 - **[Project description](docs/project-description.md):** every feature, tool and setting, and how to use them.
 - **[Project journal](docs/project-journal.md):** how the project was built, newest first, with key findings and the bugs resolved.
 - **[Code structure](docs/code-structure.md):** how the modules connect, with block diagrams.

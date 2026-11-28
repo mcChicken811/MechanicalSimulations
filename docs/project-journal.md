@@ -6,7 +6,7 @@ A record of how Linkage Lab was built, from the first research question to the c
 
 - **Times** are local time (UTC−5), as in the git log. Change-log entries give the time of the request.
 - **Commits** are listed where a commit matches the work. Everything built on the morning of 24 Nov is in the first commit (15:07), so those entries have no separate hash.
-- **Tests** gives the size of the automated test suite after a change, where it was reported. It grew from 28 to 197.
+- **Tests** gives the size of the automated test suite after a change, where it was reported. It grew from 28 to 198.
 - The [project description](project-description.md) describes how each feature works today. This journal records when and why it arrived.
 
 Contents: [At a glance](#at-a-glance) · [Key findings](#key-findings) · [Bugs resolved](#bugs-resolved) · [Change log](#change-log) · [Decisions that recur](#decisions-that-recur)
@@ -93,6 +93,14 @@ Research conclusions, measurements, and things learned about the physics or the 
 ## Bugs resolved
 
 Each bug with its symptom, its cause and the fix.
+
+**28 Nov · Hovering a propeller with a motor hatched a large rectangle** (pencil and blueprint styles)
+- *Cause:* two flaws. The joined-body hatching drew a propeller's motor as a gear's motor housing, sized from the blade radius, so it covered about 1.8R × 3.5R; a propeller draws its motor as a small box under the hub. And a propeller's motor, though treated as one body with the propeller, was still counted as a second one, so a propeller joined to nothing was hatched.
+- *Fix:* a propeller's motor no longer counts as a body of its own. A propeller is hatched over the shapes it is drawn with (motor box, hub and blades), which `drawPropeller` and the hatching now share. A test covers a lone propeller and one joined to a bar.
+
+**28 Nov · The docs gave two different contact softness figures** (`c26ce83`)
+- *Cause:* this journal said about 200 rad/s and 0.25 mm; the code (`CONTACT_OMEGA`) has been 250 rad/s, 0.16 mm, since ground contact was added. The code-style example's sink depth was also wrong for its own stiffness.
+- *Fix:* the journal now matches the code, and the example says about 5 mm (1 kg on 2000 N/m).
 
 **28 Nov · Adding an image did nothing in Safari** (`3f9ecf5`)
 - *Cause:* the file input was created in memory and never put on the page, so Safari could discard it while the picker was open.
@@ -204,6 +212,14 @@ Each bug with its symptom, its cause and the fix.
 ## Change log
 
 ### Friday 28 November: interface, files, backgrounds and rendering
+
+**17:47 · Every code change comes with a journal entry and a documentation update**
+- Set as a rule in the [introduction](introduction.md#keeping-the-documentation-current).
+
+**17:39 · Joined-body hatching for propellers: fixed** — see *Bugs resolved*.
+- A propeller and its motor are hatched as one body, over its motor box, hub and blades, and only when joined to something else. Tests: 198.
+
+**17:36 · Contact figures in the docs corrected** (`c26ce83`) — see *Bugs resolved*.
 
 **17:11 · This journal** — then reorganised newest first, with *Key findings* and *Bugs resolved*.
 

@@ -283,7 +283,8 @@ export function joinedWith(d: Design, h: Selection | null): DBodyRef[] {
   // (a propeller's motor is its hub: one body with it)
   for (const g of d.gears) if (g.propeller && g.motor) parent.set(find(`motor:${g.id}`), find(`gear:${g.id}`));
   for (const j of d.joins ?? []) parent.set(find(key(j.a)), find(key(j.b)));
-  const all: DBodyRef[] = [...d.links.map((l) => ({ kind: 'link' as const, id: l.id })), ...d.gears.map((g) => ({ kind: 'gear' as const, id: g.id })), ...d.gears.filter((g) => g.motor).map((g) => ({ kind: 'motor' as const, id: g.id }))];
+  // (a propeller's motor is not a body of its own, so it neither counts nor is listed)
+  const all: DBodyRef[] = [...d.links.map((l) => ({ kind: 'link' as const, id: l.id })), ...d.gears.map((g) => ({ kind: 'gear' as const, id: g.id })), ...d.gears.filter((g) => g.motor && !g.propeller).map((g) => ({ kind: 'motor' as const, id: g.id }))];
   // a gear's hover is its gear's and its motor housing's both: each group shown only if joined to more
   const groups = (h.kind === 'link' ? [`link:${h.id}`] : h.kind === 'gear' ? [`gear:${h.id}`, `motor:${h.id}`] : [`motor:${h.id}`]).map((k) => all.filter((r) => find(key(r)) === find(k)));
   return groups.filter((g) => g.length > 1).flat().filter((r, i, arr) => arr.findIndex((x) => key(x) === key(r)) === i);
@@ -306,7 +307,7 @@ function joinHatch(ctx: CanvasRenderingContext2D, style: InkStyleName): CanvasPa
   return p;
 }
 
-/** Hatch bodies (bars and racks, gears, wheels, propeller hubs, motor housings) over where they are drawn. */
+/** Hatch bodies (bars and racks, gears, wheels, propellers with their motors, motor housings) over where they are drawn. */
 function hatchJoined(ctx: CanvasRenderingContext2D, v: View, s: Scene, bodies: DBodyRef[], rackPhases: Map<number, number>) {
   if (!bodies.length || !inkName) return;
   const pattern = joinHatch(ctx, inkName);
@@ -329,9 +330,19 @@ function hatchJoined(ctx: CanvasRenderingContext2D, v: View, s: Scene, bodies: D
     }
     const g = s.design.gears.find((x) => x.id === r.id);
     if (!g || !s.design.points.some((p) => p.id === g.center)) continue;
+    if (g.propeller) {
+      // its outline as drawPropeller draws it: the motor's box, the hub and every blade
+      // (each filled alone: blades wound opposite ways would cut holes in one another)
+      const f = propellerFrame(v, s, g);
+      for (const pts of [...(g.motor ? [propellerMotorBox(f)] : []), propellerHub(f), ...f.blades.map((a) => propellerBlade(f, a))]) {
+        polygon(ctx, pts);
+        ctx.fill();
+      }
+      continue;
+    }
     const c = toScreen(v, s.pos(g.center));
     ctx.beginPath();
-    if (r.kind === 'gear') ctx.arc(c[0], c[1], Math.max(4, g.radius * v.scale * (g.propeller ? 0.18 : 1)), 0, Math.PI * 2);
+    if (r.kind === 'gear') ctx.arc(c[0], c[1], Math.max(4, g.radius * v.scale), 0, Math.PI * 2);
     else {
       // the housing, as drawHousing places it
       const rr = Math.max(motorHousingRadius(g) * v.scale, 9);
@@ -1495,6 +1506,66 @@ function arrowLine(ctx: CanvasRenderingContext2D, a: Vec, b: Vec, color: string,
   ctx.restore();
 }
 
+/** Where a propeller is: `at(u, w)` is on screen the point u along its blade line e and w along its axis n (m). */
+interface PropellerFrame {
+  c: Vec;
+  R: number;
+  e: Vec;
+  n: Vec;
+  at: (u: number, w: number) => Vec;
+  /** Each blade's spin angle a, those behind the plane (sin a < 0) first. */
+  blades: number[];
+  hand: 1 | -1;
+}
+
+function propellerFrame(v: View, s: Scene, g: Design['gears'][number]): PropellerFrame {
+  const P = g.propeller!;
+  const c = s.pos(g.center);
+  const th = P.angle + s.gearAngle(g.id);
+  const phi = s.spinAngle?.(g.id) ?? 0;
+  const e: Vec = [Math.cos(th), Math.sin(th)];
+  const n: Vec = [-Math.sin(th), Math.cos(th)];
+  const N = Math.max(2, Math.min(6, Math.round(P.blades)));
+  return {
+    c,
+    R: g.radius,
+    e,
+    n,
+    at: (u, w) => toScreen(v, [c[0] + u * e[0] + w * n[0], c[1] + u * e[1] + w * n[1]]),
+    blades: Array.from({ length: N }, (_, k) => phi + (2 * Math.PI * k) / N).sort((a, b) => Math.sin(a) - Math.sin(b)),
+    hand: P.hand ?? 1,
+  };
+}
+
+/** The motor's box, under the hub. */
+const propellerMotorBox = ({ at, R }: PropellerFrame): Vec[] => [at(-0.13 * R, -0.1 * R), at(0.13 * R, -0.1 * R), at(0.13 * R, -0.5 * R), at(-0.13 * R, -0.5 * R)];
+
+/** The hub: a spinner along the axis. */
+const propellerHub = ({ at, R }: PropellerFrame): Vec[] => [at(-0.09 * R, -0.08 * R), at(0.09 * R, -0.08 * R), at(0.06 * R, 0.1 * R), at(0, 0.15 * R), at(-0.06 * R, 0.1 * R)];
+
+/** The blade at spin angle a: from 0.1 R to the tip, its chord pitched β = 20° to the disk. */
+function propellerBlade({ at, R, hand }: PropellerFrame, a: number): Vec[] {
+  const beta = (20 * Math.PI) / 180;
+  const [ca, sa] = [Math.cos(a), Math.sin(a)];
+  const chord: Vec = [-Math.cos(beta) * sa * hand, Math.sin(beta)]; // in (e, n)
+  const pts: Vec[] = [];
+  const back: Vec[] = [];
+  for (let k = 0; k <= 8; k++) {
+    const r = R * (0.1 + (0.9 * k) / 8);
+    const w = R * (0.2 - (0.1 * k) / 8) * (k === 8 ? 0.6 : 1);
+    pts.push(at(r * ca + 0.5 * w * chord[0], 0.5 * w * chord[1]));
+    back.push(at(r * ca - 0.5 * w * chord[0], -0.5 * w * chord[1]));
+  }
+  return [...pts, ...back.reverse()];
+}
+
+/** A closed path through the points (begun anew). */
+function polygon(ctx: CanvasRenderingContext2D, pts: Vec[]) {
+  ctx.beginPath();
+  pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
+  ctx.closePath();
+}
+
 /**
  * A propeller, projected onto the plane. Its spin axis n lies in the plane, square to the blade
  * line e; blade k, at spin angle a = φ + 2πk/N, points along cos a e + sin a z, so it shows as a
@@ -1504,17 +1575,8 @@ function arrowLine(ctx: CanvasRenderingContext2D, a: Vec, b: Vec, color: string,
  * (which way it will push while editing).
  */
 function drawPropeller(ctx: CanvasRenderingContext2D, v: View, s: Scene, g: Design['gears'][number], color: string, highlight: boolean) {
-  const P = g.propeller!;
-  const c = s.pos(g.center);
-  const R = g.radius;
-  const th = P.angle + s.gearAngle(g.id);
-  const phi = s.spinAngle?.(g.id) ?? 0;
-  const e: Vec = [Math.cos(th), Math.sin(th)];
-  const n: Vec = [-Math.sin(th), Math.cos(th)];
-  const at = (u: number, w: number): Vec => toScreen(v, [c[0] + u * e[0] + w * n[0], c[1] + u * e[1] + w * n[1]]);
-  const N = Math.max(2, Math.min(6, Math.round(P.blades)));
-  const beta = (20 * Math.PI) / 180;
-  const hand = P.hand ?? 1;
+  const f = propellerFrame(v, s, g);
+  const { c, R, n, at, blades, hand } = f;
   ctx.save();
   if (highlight) {
     ctx.strokeStyle = C.accent;
@@ -1535,10 +1597,7 @@ function drawPropeller(ctx: CanvasRenderingContext2D, v: View, s: Scene, g: Desi
   // motor under the hub
   if (g.motor) {
     const joined = groupColors.get(`gear:${g.id}`);
-    const box = [at(-0.13 * R, -0.1 * R), at(0.13 * R, -0.1 * R), at(0.13 * R, -0.5 * R), at(-0.13 * R, -0.5 * R)];
-    ctx.beginPath();
-    box.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
-    ctx.closePath();
+    polygon(ctx, propellerMotorBox(f));
     ctx.fillStyle = joined ?? '#5d6068';
     ctx.fill();
     ctx.strokeStyle = C.ink;
@@ -1550,21 +1609,9 @@ function drawPropeller(ctx: CanvasRenderingContext2D, v: View, s: Scene, g: Desi
       line(ctx, a1, a2);
     }
   }
-  const blades = Array.from({ length: N }, (_, k) => phi + (2 * Math.PI * k) / N).sort((a, b) => Math.sin(a) - Math.sin(b));
   const blade = (a: number) => {
-    const [ca, sa] = [Math.cos(a), Math.sin(a)];
-    const chord: Vec = [-Math.cos(beta) * sa * hand, Math.sin(beta)]; // in (e, n)
-    const pts: Vec[] = [];
-    const back: Vec[] = [];
-    for (let k = 0; k <= 8; k++) {
-      const r = R * (0.1 + (0.9 * k) / 8);
-      const w = R * (0.2 - (0.1 * k) / 8) * (k === 8 ? 0.6 : 1);
-      pts.push(at(r * ca + 0.5 * w * chord[0], 0.5 * w * chord[1]));
-      back.push(at(r * ca - 0.5 * w * chord[0], -0.5 * w * chord[1]));
-    }
-    ctx.beginPath();
-    [...pts, ...back.reverse()].forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
-    ctx.closePath();
+    const sa = Math.sin(a);
+    polygon(ctx, propellerBlade(f, a));
     ctx.fillStyle = color;
     ctx.globalAlpha = sa < 0 ? 0.35 : 0.85;
     ctx.fill();
@@ -1587,11 +1634,7 @@ function drawPropeller(ctx: CanvasRenderingContext2D, v: View, s: Scene, g: Desi
     ctx.globalAlpha = 1;
   }
   for (const a of blades) if (Math.sin(a) < 0) blade(a);
-  // the hub: a spinner along the axis
-  const hub = [at(-0.09 * R, -0.08 * R), at(0.09 * R, -0.08 * R), at(0.06 * R, 0.1 * R), at(0, 0.15 * R), at(-0.06 * R, 0.1 * R)];
-  ctx.beginPath();
-  hub.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
-  ctx.closePath();
+  polygon(ctx, propellerHub(f));
   ctx.fillStyle = C.ink;
   ctx.fill();
   for (const a of blades) if (Math.sin(a) >= 0) blade(a);
