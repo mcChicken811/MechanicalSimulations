@@ -95,28 +95,15 @@ function mulMono(a: Mono, b: Mono): Mono {
 
 /** Multiply a monomial by atom^k (k may be negative); null if a power would go negative. */
 function shiftMono(m: Mono, atomKey: string, k: number): Mono | null {
-  const out: [string, number][] = [];
-  let placed = false;
-  for (const [key, p] of m) {
-    if (!placed && key === atomKey) {
-      placed = true;
-      const np = p + k;
-      if (np < 0) return null;
-      if (np > 0) out.push([key, np]);
-    } else {
-      if (!placed && key > atomKey) {
-        if (k < 0) return null;
-        out.push([atomKey, k]);
-        placed = true;
-      }
-      out.push([key, p]);
-    }
+  const at = m.findIndex(([key]) => key >= atomKey);
+  const i = at < 0 ? m.length : at;
+  if (m[i]?.[0] === atomKey) {
+    const np = m[i][1] + k;
+    if (np < 0) return null;
+    return [...m.slice(0, i), ...(np > 0 ? [[atomKey, np] as [string, number]] : []), ...m.slice(i + 1)];
   }
-  if (!placed) {
-    if (k < 0) return null;
-    if (k > 0) out.push([atomKey, k]);
-  }
-  return out;
+  if (k < 0) return null;
+  return k > 0 ? [...m.slice(0, i), [atomKey, k], ...m.slice(i)] : [...m];
 }
 
 export class Poly {
@@ -312,82 +299,79 @@ export function trigSimplify(p: Poly): Poly {
 }
 
 function simplifyPass(p: Poly): Poly | null {
-  const map = new Map(p.terms);
-  let changed = false;
-  const keys = [...map.keys()].sort();
+  const pass = new TrigPass(p);
+  for (const key of [...pass.map.keys()].sort()) pass.at(key);
+  return pass.changed ? Poly.fromTerms(pass.map.values()) : null;
+}
 
-  const take = (mono: Mono | null): Term | undefined => (mono ? map.get(monoKey(mono)) : undefined);
-  const remove = (mono: Mono) => map.delete(monoKey(mono));
+/** One pass of trigSimplify over a polynomial's terms, rewriting each that matches a partner term. */
+class TrigPass {
+  readonly map: Map<string, Term>;
+  changed = false;
 
-  for (const key of keys) {
-    const t = map.get(key);
-    if (!t) continue;
-    const trigs = t.mono.filter(([k]) => atomOf(k).kind !== 'sym');
-    let done = false;
-
-    // Pythagorean identity, driven from the sin² side.
-    for (const [k, pw] of trigs) {
-      const a = atomOf(k) as TrigAtom;
-      if (a.kind !== 'sin' || pw < 2) continue;
-      const rest = shiftMono(t.mono, k, -2)!;
-      const cosKey = internAtom({ kind: 'cos', arg: a.arg });
-      const partnerMono = shiftMono(rest, cosKey, 2)!;
-      const partner = take(partnerMono);
-      if (partner && close(partner.coef, t.coef)) {
-        remove(t.mono);
-        remove(partnerMono);
-        addTerm(map, rest, t.coef);
-        changed = done = true;
-        break;
-      }
-    }
-    if (done) continue;
-
-    // Angle-addition identities over pairs of distinct trig atoms.
-    outer: for (let i = 0; i < trigs.length; i++) {
-      for (let j = 0; j < trigs.length; j++) {
-        if (i === j) continue;
-        const [k1] = trigs[i];
-        const [k2] = trigs[j];
-        const a1 = atomOf(k1) as TrigAtom;
-        const a2 = atomOf(k2) as TrigAtom;
-        const rest = shiftMono(shiftMono(t.mono, k1, -1)!, k2, -1)!;
-        const u = a1.arg;
-        const v = a2.arg;
-        if (linKey(u) === linKey(v)) continue; // sin u · cos u is not an addition pattern
-        const sinU = internAtom({ kind: 'sin', arg: u });
-        const sinV = internAtom({ kind: 'sin', arg: v });
-        const cosU = internAtom({ kind: 'cos', arg: u });
-        if (a1.kind === 'cos' && a2.kind === 'cos' && i < j) {
-          const partnerMono = shiftMono(shiftMono(rest, sinU, 1)!, sinV, 1)!;
-          const partner = take(partnerMono);
-          if (!partner) continue;
-          const minus = close(partner.coef, t.coef);
-          const plus = close(partner.coef, -t.coef);
-          if (!minus && !plus) continue;
-          remove(t.mono);
-          remove(partnerMono);
-          for (const nt of trig('cos', linAdd(u, v, minus ? -1 : 1)).mul(Poly.fromTerms([{ mono: rest, coef: t.coef }])).terms.values())
-            addTerm(map, nt.mono, nt.coef);
-          changed = done = true;
-          break outer;
-        }
-        if (a1.kind === 'sin' && a2.kind === 'cos') {
-          const partnerMono = shiftMono(shiftMono(rest, cosU, 1)!, sinV, 1)!;
-          const partner = take(partnerMono);
-          if (!partner) continue;
-          const minus = close(partner.coef, -t.coef);
-          const plus = close(partner.coef, t.coef);
-          if (!minus && !plus) continue;
-          remove(t.mono);
-          remove(partnerMono);
-          for (const nt of trig('sin', linAdd(u, v, minus ? -1 : 1)).mul(Poly.fromTerms([{ mono: rest, coef: t.coef }])).terms.values())
-            addTerm(map, nt.mono, nt.coef);
-          changed = done = true;
-          break outer;
-        }
-      }
-    }
+  constructor(p: Poly) {
+    this.map = new Map(p.terms);
   }
-  return changed ? Poly.fromTerms(map.values()) : null;
+
+  private take(mono: Mono): Term | undefined {
+    return this.map.get(monoKey(mono));
+  }
+
+  /** The term at `key` (if still there), simplified with a partner: sin² + cos² first, then angle addition. */
+  at(key: string): void {
+    const t = this.map.get(key);
+    if (!t) return;
+    const trigs = t.mono.filter(([k]) => atomOf(k).kind !== 'sym');
+    if (!trigs.some(([k, pw]) => this.pythagoras(t, k, pw))) this.angleAddition(t, trigs);
+  }
+
+  /** sin²u · rest + cos²u · rest = rest, driven from the sin² side. */
+  private pythagoras(t: Term, k: string, pw: number): boolean {
+    const a = atomOf(k) as TrigAtom;
+    if (a.kind !== 'sin' || pw < 2) return false;
+    const rest = shiftMono(t.mono, k, -2)!;
+    const partnerMono = shiftMono(rest, internAtom({ kind: 'cos', arg: a.arg }), 2)!;
+    const partner = this.take(partnerMono);
+    if (!partner || !close(partner.coef, t.coef)) return false;
+    this.map.delete(monoKey(t.mono));
+    this.map.delete(monoKey(partnerMono));
+    addTerm(this.map, rest, t.coef);
+    return (this.changed = true);
+  }
+
+  /** The angle-addition identities over pairs of distinct trig atoms of the term; at most one rewrite. */
+  private angleAddition(t: Term, trigs: Mono): void {
+    for (let i = 0; i < trigs.length; i++)
+      for (let j = 0; j < trigs.length; j++) if (i !== j && this.pair(t, trigs[i][0], trigs[j][0], i < j)) return;
+  }
+
+  /**
+   * cos u cos v ± sin u sin v = cos(u ∓ v) (each pair once: `first`), sin u cos v ∓ cos u sin v = sin(u ∓ v),
+   * for the term's atoms k1 = f(u), k2 = g(v); whether it rewrote.
+   */
+  private pair(t: Term, k1: string, k2: string, first: boolean): boolean {
+    const [a1, a2] = [atomOf(k1) as TrigAtom, atomOf(k2) as TrigAtom];
+    const [u, v] = [a1.arg, a2.arg];
+    if (linKey(u) === linKey(v)) return false; // sin u · cos u is not an addition pattern
+    const rest = shiftMono(shiftMono(t.mono, k1, -1)!, k2, -1)!;
+    const sinV = internAtom({ kind: 'sin', arg: v });
+    if (a1.kind === 'cos' && a2.kind === 'cos' && first) return this.combine(t, rest, shiftMono(shiftMono(rest, internAtom({ kind: 'sin', arg: u }), 1)!, sinV, 1)!, 'cos', u, v, 1);
+    if (a1.kind === 'sin' && a2.kind === 'cos') return this.combine(t, rest, shiftMono(shiftMono(rest, internAtom({ kind: 'cos', arg: u }), 1)!, sinV, 1)!, 'sin', u, v, -1);
+    return false;
+  }
+
+  /**
+   * If the partner term matches with coefficient ±(sign · t's), replace both by kind(u ∓ v) · rest:
+   * u − v when the partner's coefficient is sign · t's, u + v when it is −sign · t's.
+   */
+  private combine(t: Term, rest: Mono, partnerMono: Mono, kind: 'sin' | 'cos', u: LinComb, v: LinComb, sign: 1 | -1): boolean {
+    const partner = this.take(partnerMono);
+    if (!partner) return false;
+    const minus = close(partner.coef, sign * t.coef);
+    if (!minus && !close(partner.coef, -sign * t.coef)) return false;
+    this.map.delete(monoKey(t.mono));
+    this.map.delete(monoKey(partnerMono));
+    for (const nt of trig(kind, linAdd(u, v, minus ? -1 : 1)).mul(Poly.fromTerms([{ mono: rest, coef: t.coef }])).terms.values()) addTerm(this.map, nt.mono, nt.coef);
+    return (this.changed = true);
+  }
 }

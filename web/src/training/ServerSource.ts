@@ -25,6 +25,12 @@ export interface LiveEvent {
   data: Record<string, unknown>;
 }
 
+/** What the server said went wrong: its own words if it gave them, else its status. */
+async function failure(r: Response): Promise<string> {
+  const e = (await r.json().catch(() => ({}))) as { detail?: string; error?: string };
+  return e.detail ?? e.error ?? `the server answered ${r.status}`;
+}
+
 /** The server the app was opened from. */
 export class ServerConnection {
   constructor(
@@ -39,12 +45,16 @@ export class ServerConnection {
   }
 
   private async call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
-    const r = await fetch(`${this.base}/api${path}`, { method, headers: { Authorization: `Bearer ${this.token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
-    if (!r.ok) {
-      const e = (await r.json().catch(() => ({}))) as { detail?: string; error?: string };
-      throw new Error(e.detail ?? e.error ?? `the server answered ${r.status}`);
-    }
+    const r = await fetch(`${this.base}/api${path}`, this.request(method, body));
+    if (!r.ok) throw new Error(await failure(r));
     return (await r.json()) as T;
+  }
+
+  /** A request with the token, and a JSON body if there is one; never cached. */
+  private request(method: 'GET' | 'POST', body?: unknown): RequestInit {
+    const headers: Record<string, string> = { Authorization: `Bearer ${this.token}` };
+    if (body) headers['Content-Type'] = 'application/json';
+    return { method, headers, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' };
   }
 
   info(): Promise<{ version: string; algorithms: string[]; devices: string[]; runs: string }> {

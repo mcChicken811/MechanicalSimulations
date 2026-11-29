@@ -53,5 +53,8 @@ describe('Poly', () => {
     expect(toRational(1 / 12)).toEqual([1, 12]);
     expect(toRational(-2 / 3)).toEqual([-2, 3]);
     expect(polyLatex(k.mul(k).scale(1 / 3).add(k.mul(k).mul(a)), { factor: true })).toBe('{k}^{2} \\left(\\frac{1}{3} + \\alpha\\right)');
+    expect(polyLatex(k.scale(-1).sub(a), { factor: true })).toMatch(/^-\\left\(/); // only the sign is common
+    expect(polyLatex(k.add(a), { factor: true })).not.toContain('\\left'); // nothing to pull out
+    expect(polyLatex(Poly.zero)).toBe('0');
   });
 });

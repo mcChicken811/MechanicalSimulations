@@ -52,20 +52,17 @@ export function parts(d: Design): { name: string; quantities: string[] }[] {
 /** How a value is shaped into a reward: as it is, squared, its distance from a target (or squared), or the cosine of its difference (for an angle). */
 export type Shape = 'value' | 'square' | 'distance' | 'distance2' | 'cos';
 
+const SHAPES: Record<Shape, (v: Expr, target: number) => Expr> = {
+  value: (v) => v,
+  square: (v) => ['square', v],
+  distance: (v, target) => ['abs', ['sub', v, target]],
+  distance2: (v, target) => ['square', ['sub', v, target]],
+  cos: (v, target) => ['cos', ['sub', v, target]],
+};
+
 /** A value shaped. */
 export function shaped(v: Expr, shape: Shape, target: number): Expr {
-  switch (shape) {
-    case 'value':
-      return v;
-    case 'square':
-      return ['square', v];
-    case 'distance':
-      return ['abs', ['sub', v, target]];
-    case 'distance2':
-      return ['square', ['sub', v, target]];
-    case 'cos':
-      return ['cos', ['sub', v, target]];
-  }
+  return SHAPES[shape](v, target);
 }
 
 /**
@@ -106,15 +103,21 @@ export function defaultSpec(d: Design, chip: number): TrainingSpecJson {
   };
 }
 
+/** A rule a spec must pass: the problem if it does not. */
+const unless = (ok: (s: TrainingSpecJson) => boolean, problem: string) => (s: TrainingSpecJson) => (ok(s) ? [] : [problem]);
+
+/** The checks a spec must pass before it is sent, in order, each with what is wrong when it fails. */
+const SPEC_RULES: ((s: TrainingSpecJson) => string[])[] = [
+  unless((s) => s.observations.some((o) => o.fields.length > 0), 'it observes nothing: tick at least one field'),
+  unless((s) => s.actions.length > 0, 'it commands nothing: tick at least one command'),
+  unless((s) => s.reward.length > 0, 'it has no reward: add a term'),
+  (s) => s.actions.filter((a) => !(a.high > a.low)).map((a) => `${a.topic}: its highest must be above its lowest`),
+  unless((s) => s.episode.seconds > 0, 'episodes must last more than 0 s'),
+  unless((s) => s.network.layers.length > 0 && s.network.layers.every((n) => n >= 1), 'the network needs layers of at least 1 unit'),
+  unless((s) => s.algorithm.steps >= 1 && s.envs >= 1, 'steps and environments must be at least 1'),
+];
+
 /** What is wrong with a spec before it is sent (the trainer checks the rest); empty when nothing. */
 export function specProblems(s: TrainingSpecJson): string[] {
-  const out: string[] = [];
-  if (!s.observations.some((o) => o.fields.length)) out.push('it observes nothing: tick at least one field');
-  if (!s.actions.length) out.push('it commands nothing: tick at least one command');
-  if (!s.reward.length) out.push('it has no reward: add a term');
-  for (const a of s.actions) if (!(a.high > a.low)) out.push(`${a.topic}: its highest must be above its lowest`);
-  if (!(s.episode.seconds > 0)) out.push('episodes must last more than 0 s');
-  if (!s.network.layers.length || s.network.layers.some((n) => !(n >= 1))) out.push('the network needs layers of at least 1 unit');
-  if (!(s.algorithm.steps >= 1) || !(s.envs >= 1)) out.push('steps and environments must be at least 1');
-  return out;
+  return SPEC_RULES.flatMap((rule) => rule(s));
 }

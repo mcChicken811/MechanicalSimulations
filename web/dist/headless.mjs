@@ -3056,26 +3056,23 @@ function mulMono(a, b) {
 }
 /** Multiply a monomial by atom^k (k may be negative); null if a power would go negative. */
 function shiftMono(m, atomKey, k) {
-	const out = [];
-	let placed = false;
-	for (const [key, p] of m) if (!placed && key === atomKey) {
-		placed = true;
-		const np = p + k;
+	const at = m.findIndex(([key]) => key >= atomKey);
+	const i = at < 0 ? m.length : at;
+	if (m[i]?.[0] === atomKey) {
+		const np = m[i][1] + k;
 		if (np < 0) return null;
-		if (np > 0) out.push([key, np]);
-	} else {
-		if (!placed && key > atomKey) {
-			if (k < 0) return null;
-			out.push([atomKey, k]);
-			placed = true;
-		}
-		out.push([key, p]);
+		return [
+			...m.slice(0, i),
+			...np > 0 ? [[atomKey, np]] : [],
+			...m.slice(i + 1)
+		];
 	}
-	if (!placed) {
-		if (k < 0) return null;
-		if (k > 0) out.push([atomKey, k]);
-	}
-	return out;
+	if (k < 0) return null;
+	return k > 0 ? [
+		...m.slice(0, i),
+		[atomKey, k],
+		...m.slice(i)
+	] : [...m];
 }
 var Poly = class Poly {
 	terms;
@@ -3255,92 +3252,88 @@ function trigSimplify(p) {
 	return cur;
 }
 function simplifyPass(p) {
-	const map = new Map(p.terms);
-	let changed = false;
-	const keys = [...map.keys()].sort();
-	const take = (mono) => mono ? map.get(monoKey(mono)) : void 0;
-	const remove = (mono) => map.delete(monoKey(mono));
-	for (const key of keys) {
-		const t = map.get(key);
-		if (!t) continue;
-		const trigs = t.mono.filter(([k]) => atomOf(k).kind !== "sym");
-		let done = false;
-		for (const [k, pw] of trigs) {
-			const a = atomOf(k);
-			if (a.kind !== "sin" || pw < 2) continue;
-			const rest = shiftMono(t.mono, k, -2);
-			const partnerMono = shiftMono(rest, internAtom({
-				kind: "cos",
-				arg: a.arg
-			}), 2);
-			const partner = take(partnerMono);
-			if (partner && close(partner.coef, t.coef)) {
-				remove(t.mono);
-				remove(partnerMono);
-				addTerm(map, rest, t.coef);
-				changed = done = true;
-				break;
-			}
-		}
-		if (done) continue;
-		outer: for (let i = 0; i < trigs.length; i++) for (let j = 0; j < trigs.length; j++) {
-			if (i === j) continue;
-			const [k1] = trigs[i];
-			const [k2] = trigs[j];
-			const a1 = atomOf(k1);
-			const a2 = atomOf(k2);
-			const rest = shiftMono(shiftMono(t.mono, k1, -1), k2, -1);
-			const u = a1.arg;
-			const v = a2.arg;
-			if (linKey(u) === linKey(v)) continue;
-			const sinU = internAtom({
-				kind: "sin",
-				arg: u
-			});
-			const sinV = internAtom({
-				kind: "sin",
-				arg: v
-			});
-			const cosU = internAtom({
-				kind: "cos",
-				arg: u
-			});
-			if (a1.kind === "cos" && a2.kind === "cos" && i < j) {
-				const partnerMono = shiftMono(shiftMono(rest, sinU, 1), sinV, 1);
-				const partner = take(partnerMono);
-				if (!partner) continue;
-				const minus = close(partner.coef, t.coef);
-				const plus = close(partner.coef, -t.coef);
-				if (!minus && !plus) continue;
-				remove(t.mono);
-				remove(partnerMono);
-				for (const nt of trig("cos", linAdd(u, v, minus ? -1 : 1)).mul(Poly.fromTerms([{
-					mono: rest,
-					coef: t.coef
-				}])).terms.values()) addTerm(map, nt.mono, nt.coef);
-				changed = done = true;
-				break outer;
-			}
-			if (a1.kind === "sin" && a2.kind === "cos") {
-				const partnerMono = shiftMono(shiftMono(rest, cosU, 1), sinV, 1);
-				const partner = take(partnerMono);
-				if (!partner) continue;
-				const minus = close(partner.coef, -t.coef);
-				const plus = close(partner.coef, t.coef);
-				if (!minus && !plus) continue;
-				remove(t.mono);
-				remove(partnerMono);
-				for (const nt of trig("sin", linAdd(u, v, minus ? -1 : 1)).mul(Poly.fromTerms([{
-					mono: rest,
-					coef: t.coef
-				}])).terms.values()) addTerm(map, nt.mono, nt.coef);
-				changed = done = true;
-				break outer;
-			}
-		}
-	}
-	return changed ? Poly.fromTerms(map.values()) : null;
+	const pass = new TrigPass(p);
+	for (const key of [...pass.map.keys()].sort()) pass.at(key);
+	return pass.changed ? Poly.fromTerms(pass.map.values()) : null;
 }
+/** One pass of trigSimplify over a polynomial's terms, rewriting each that matches a partner term. */
+var TrigPass = class {
+	map;
+	changed = false;
+	constructor(p) {
+		this.map = new Map(p.terms);
+	}
+	take(mono) {
+		return this.map.get(monoKey(mono));
+	}
+	/** The term at `key` (if still there), simplified with a partner: sin² + cos² first, then angle addition. */
+	at(key) {
+		const t = this.map.get(key);
+		if (!t) return;
+		const trigs = t.mono.filter(([k]) => atomOf(k).kind !== "sym");
+		if (!trigs.some(([k, pw]) => this.pythagoras(t, k, pw))) this.angleAddition(t, trigs);
+	}
+	/** sin²u · rest + cos²u · rest = rest, driven from the sin² side. */
+	pythagoras(t, k, pw) {
+		const a = atomOf(k);
+		if (a.kind !== "sin" || pw < 2) return false;
+		const rest = shiftMono(t.mono, k, -2);
+		const partnerMono = shiftMono(rest, internAtom({
+			kind: "cos",
+			arg: a.arg
+		}), 2);
+		const partner = this.take(partnerMono);
+		if (!partner || !close(partner.coef, t.coef)) return false;
+		this.map.delete(monoKey(t.mono));
+		this.map.delete(monoKey(partnerMono));
+		addTerm(this.map, rest, t.coef);
+		return this.changed = true;
+	}
+	/** The angle-addition identities over pairs of distinct trig atoms of the term; at most one rewrite. */
+	angleAddition(t, trigs) {
+		for (let i = 0; i < trigs.length; i++) for (let j = 0; j < trigs.length; j++) if (i !== j && this.pair(t, trigs[i][0], trigs[j][0], i < j)) return;
+	}
+	/**
+	* cos u cos v ± sin u sin v = cos(u ∓ v) (each pair once: `first`), sin u cos v ∓ cos u sin v = sin(u ∓ v),
+	* for the term's atoms k1 = f(u), k2 = g(v); whether it rewrote.
+	*/
+	pair(t, k1, k2, first) {
+		const [a1, a2] = [atomOf(k1), atomOf(k2)];
+		const [u, v] = [a1.arg, a2.arg];
+		if (linKey(u) === linKey(v)) return false;
+		const rest = shiftMono(shiftMono(t.mono, k1, -1), k2, -1);
+		const sinV = internAtom({
+			kind: "sin",
+			arg: v
+		});
+		if (a1.kind === "cos" && a2.kind === "cos" && first) return this.combine(t, rest, shiftMono(shiftMono(rest, internAtom({
+			kind: "sin",
+			arg: u
+		}), 1), sinV, 1), "cos", u, v, 1);
+		if (a1.kind === "sin" && a2.kind === "cos") return this.combine(t, rest, shiftMono(shiftMono(rest, internAtom({
+			kind: "cos",
+			arg: u
+		}), 1), sinV, 1), "sin", u, v, -1);
+		return false;
+	}
+	/**
+	* If the partner term matches with coefficient ±(sign · t's), replace both by kind(u ∓ v) · rest:
+	* u − v when the partner's coefficient is sign · t's, u + v when it is −sign · t's.
+	*/
+	combine(t, rest, partnerMono, kind, u, v, sign) {
+		const partner = this.take(partnerMono);
+		if (!partner) return false;
+		const minus = close(partner.coef, sign * t.coef);
+		if (!minus && !close(partner.coef, -sign * t.coef)) return false;
+		this.map.delete(monoKey(t.mono));
+		this.map.delete(monoKey(partnerMono));
+		for (const nt of trig(kind, linAdd(u, v, minus ? -1 : 1)).mul(Poly.fromTerms([{
+			mono: rest,
+			coef: t.coef
+		}])).terms.values()) addTerm(this.map, nt.mono, nt.coef);
+		return this.changed = true;
+	}
+};
 // src/mechanics/chips/anchors.ts
 /** The anchor of a point `at` on a body (null: the ground), or null if the body is not in the design. */
 function anchorOn(d, on, at) {
@@ -7975,6 +7968,97 @@ async function unpackPackage(bytes) {
 	if (fingerprintOf(pkg) !== pkg.fingerprint) throw new Error("mechanism package: its fingerprint does not match its content (changed or damaged)");
 	return pkg;
 }
+// src/programs/PolicyNetwork.ts
+/** A policy, ready to evaluate. */
+var PolicyNetwork = class PolicyNetwork {
+	doc;
+	mean;
+	scale;
+	hidden;
+	out;
+	buffers;
+	constructor(doc, mean, scale, hidden, out, buffers) {
+		this.doc = doc;
+		this.mean = mean;
+		this.scale = scale;
+		this.hidden = hidden;
+		this.out = out;
+		this.buffers = buffers;
+	}
+	/** A policy from its policy.json and .npz bytes; throws saying what is wrong. */
+	static async read(json, npz) {
+		const doc = JSON.parse(new TextDecoder().decode(json));
+		if (doc.format !== "linkage-lab-policy") throw new Error("not a Linkage Lab policy (its .json)");
+		if (doc.version !== 1) throw new Error(`policy version ${doc.version}; this reads version 1`);
+		const { arrays } = await readNpz(npz);
+		const get = (k) => {
+			const a = arrays.get(k);
+			if (!a) throw new Error(`the policy's .npz has no ${k}`);
+			return a;
+		};
+		const layer = (w, b) => {
+			const W = get(w);
+			return {
+				w: Float64Array.from(W.data),
+				b: Float64Array.from(get(b).data),
+				outputs: W.shape[0],
+				inputs: W.shape[1]
+			};
+		};
+		const hidden = Array.from({ length: doc.network.hidden }, (_, i) => layer(`w${i}`, `b${i}`));
+		const out = layer("w_out", "b_out");
+		const mean = Float64Array.from(get("obs_mean").data);
+		const v = get("obs_var").data;
+		const scale = Float64Array.from(v, (x) => 1 / Math.sqrt(x + doc.normalisation.epsilon));
+		if (mean.length !== doc.observations.length || (hidden[0]?.inputs ?? out.inputs) !== mean.length || out.outputs !== doc.actions.length) throw new Error("the policy’s arrays do not fit what it says it observes and commands");
+		const widest = Math.max(mean.length, out.outputs, ...hidden.map((l) => l.outputs));
+		return new PolicyNetwork(doc, mean, scale, hidden, out, [new Float64Array(widest), new Float64Array(widest)]);
+	}
+	/** Commands (in their units) for observations (the policy's fields, in order), into `out`. */
+	act(obs, out) {
+		let [x, y] = this.buffers;
+		const { clip } = this.doc.normalisation;
+		for (let i = 0; i < this.mean.length; i++) x[i] = Math.max(-clip, Math.min(clip, (obs[i] - this.mean[i]) * this.scale[i]));
+		const relu = this.doc.network.activation === "relu";
+		for (const l of this.hidden) {
+			for (let o = 0; o < l.outputs; o++) {
+				let s = l.b[o];
+				for (let i = 0; i < l.inputs; i++) s += l.w[o * l.inputs + i] * x[i];
+				y[o] = relu ? Math.max(0, s) : Math.tanh(s);
+			}
+			[x, y] = [y, x];
+		}
+		const l = this.out;
+		for (let o = 0; o < l.outputs; o++) {
+			let s = l.b[o];
+			for (let i = 0; i < l.inputs; i++) s += l.w[o * l.inputs + i] * x[i];
+			const a = this.doc.squash === "tanh" ? Math.tanh(s) : Math.max(-1, Math.min(1, s));
+			const { low, high } = this.doc.actions[o];
+			out[o] = low + (a + 1) * .5 * (high - low);
+		}
+	}
+	/**
+	* How it plugs into a chip: per observation, the chip's read topic and field index; per action,
+	* the chip's write topic index. Throws saying what the chip lacks.
+	*/
+	bind(m) {
+		const reads = m.topics.filter((t) => t.dir === "in");
+		const writes = m.topics.filter((t) => t.dir === "out");
+		return {
+			obs: this.doc.observations.map((o) => {
+				const k = reads.findIndex((t) => t.name === o.topic);
+				const f = k >= 0 ? reads[k].fields.indexOf(o.field) : -1;
+				if (f < 0) throw new Error(`chip C${m.chip + 1} reads no ${o.topic} ${o.field}, which this policy observes`);
+				return [k, f];
+			}),
+			actions: this.doc.actions.map((a) => {
+				const k = writes.findIndex((t) => t.name === a.topic);
+				if (k < 0) throw new Error(`chip C${m.chip + 1} publishes no ${a.topic}, which this policy commands`);
+				return k;
+			})
+		};
+	}
+};
 /** What a file holds: a design (from a design file, a project, or bare), and the project if it is one. */
 function readFile$1(data) {
 	if (!data || typeof data !== "object") return null;
@@ -7992,6 +8076,124 @@ function readFile$1(data) {
 		project: null
 	};
 	return null;
+}
+// src/headless/commands.ts
+/**
+* The headless app's commands (see main.ts), given what they read and write so tests can run
+* them: the examples, an example's design, exporting a package, a policy's commands, serving the
+* engine.
+*
+* @module
+*/
+var USAGE = "usage: headless.mjs examples | export (<file.json> | --example NAME) <out.llpkg> [--gravity g] [--damping c] [--step h] [--integrator name] [--tolerance x] [--friction on|off] | serve\n";
+/** The value after a flag, if given. */
+function flag(args, name) {
+	const i = args.indexOf(name);
+	return i >= 0 ? args[i + 1] : void 0;
+}
+/** A Simulation block control saved as a number (a text box's string), else the fallback. */
+function controlNumber(c, id, fallback) {
+	const v = Number(c[id]);
+	return typeof c[id] === "string" && Number.isFinite(v) ? v : fallback;
+}
+/** Friction as the project saved it (off with the app's coefficients if none), `--friction on|off` over it. */
+function frictionOf(c, args) {
+	const num = (id, fallback) => controlNumber(c, id, fallback);
+	const f = flag(args, "--friction");
+	return {
+		...defaultFriction(),
+		enabled: f !== void 0 ? f === "on" : c.friction === true,
+		pin: num("fpin", .02),
+		mesh: num("fmesh", .5),
+		rail: num("frail", .5),
+		coolingTime: num("fcool", 4)
+	};
+}
+function integratorOf(c, args) {
+	const integrator = flag(args, "--integrator") ?? (typeof c.integrator === "string" ? c.integrator : "rk4");
+	if (!(integrator in INTEGRATORS)) throw new Error(`no integrator ${integrator} (${Object.keys(INTEGRATORS).join(", ")})`);
+	return integrator;
+}
+/**
+* The settings a run is packaged with: a project's Simulation block as saved (its controls, by id),
+* else the app's defaults; a flag given overrides each.
+*/
+function packageSettings(project, args) {
+	const c = project?.controls ?? {};
+	const value = (name, id, fallback) => Number(flag(args, name) ?? controlNumber(c, id, fallback));
+	return {
+		gravity: Number(flag(args, "--gravity") ?? (c.gravity === false ? 0 : 9.81)),
+		damping: value("--damping", "damping", 0),
+		friction: frictionOf(c, args),
+		integrator: integratorOf(c, args),
+		step: value("--step", "step-size", .001),
+		tolerance: value("--tolerance", "tolerance", 1e-6)
+	};
+}
+/** An example by its name, or the first whose name contains it (any case). */
+function example(name) {
+	const p = presets.find((x) => x.name === name) ?? presets.find((x) => x.name.toLowerCase().includes(name.toLowerCase()));
+	if (!p) throw new Error(`no example named ${name} (see: examples)`);
+	return p.build();
+}
+/** What `export` packages and where to: an example, or a design or project file (with its settings). */
+async function exportSource(args, io) {
+	const positional = args.filter((a, i) => !a.startsWith("--") && !args[i - 1]?.startsWith("--"));
+	const name = flag(args, "--example");
+	if (name !== void 0) return {
+		design: example(name),
+		project: null,
+		out: positional[0]
+	};
+	const [file, out] = positional;
+	if (!file) throw new Error("export: give a design or project file, or --example NAME");
+	const read = readFile$1(JSON.parse(await io.readText(file)));
+	const design = read && normaliseDesign(read.design);
+	if (!design) throw new Error(`${file} is not a Linkage Lab design or project`);
+	return {
+		design,
+		project: read.project ?? null,
+		out
+	};
+}
+async function exportPackage(args, io) {
+	const { design, project, out } = await exportSource(args, io);
+	if (!out) throw new Error("export: give the package file to write (…/name.llpkg)");
+	const pkg = buildPackage(design, packageSettings(project, args));
+	const bytes = packPackage(pkg);
+	await io.writeBytes(out, bytes);
+	io.err(`wrote ${out}: ${(bytes.length / 1024).toFixed(0)} KB, fingerprint ${pkg.fingerprint}, chips ${pkg.chips.length}\n`);
+}
+/** A policy's commands for rows of observations, as a chip computes them. */
+async function policyCommands([json, npz, obs], io) {
+	const net = await PolicyNetwork.read(await io.readBytes(json), await io.readBytes(npz));
+	const rows = JSON.parse(obs).map((o) => {
+		const a = new Float64Array(net.doc.actions.length);
+		net.act(o, a);
+		return [...a];
+	});
+	io.out(`${JSON.stringify(rows)}\n`);
+}
+var COMMANDS = {
+	examples: (_, io) => presets.forEach((p) => io.out(`${p.name}\n`)),
+	design: (args, io) => {
+		const p = presets.find((x) => x.name === args[0]);
+		if (!p) throw new Error(`no example named ${args[0]} (see: examples)`);
+		io.out(`${JSON.stringify(p.build())}\n`);
+	},
+	export: exportPackage,
+	policy: policyCommands,
+	serve: (_, io) => io.serve()
+};
+/** Runs a command; the exit code (2: no such command, its usage given). */
+async function runCommand(cmd, args, io) {
+	const run = cmd === void 0 ? void 0 : COMMANDS[cmd];
+	if (!run) {
+		io.err(USAGE);
+		return 2;
+	}
+	await run(args, io);
+	return 0;
 }
 // src/mechanics/chips/ChipIO.ts
 /**
@@ -8905,97 +9107,6 @@ async function serveFrames(chunks, write, server = new EngineServer()) {
 		}
 	}
 }
-// src/programs/PolicyNetwork.ts
-/** A policy, ready to evaluate. */
-var PolicyNetwork = class PolicyNetwork {
-	doc;
-	mean;
-	scale;
-	hidden;
-	out;
-	buffers;
-	constructor(doc, mean, scale, hidden, out, buffers) {
-		this.doc = doc;
-		this.mean = mean;
-		this.scale = scale;
-		this.hidden = hidden;
-		this.out = out;
-		this.buffers = buffers;
-	}
-	/** A policy from its policy.json and .npz bytes; throws saying what is wrong. */
-	static async read(json, npz) {
-		const doc = JSON.parse(new TextDecoder().decode(json));
-		if (doc.format !== "linkage-lab-policy") throw new Error("not a Linkage Lab policy (its .json)");
-		if (doc.version !== 1) throw new Error(`policy version ${doc.version}; this reads version 1`);
-		const { arrays } = await readNpz(npz);
-		const get = (k) => {
-			const a = arrays.get(k);
-			if (!a) throw new Error(`the policy's .npz has no ${k}`);
-			return a;
-		};
-		const layer = (w, b) => {
-			const W = get(w);
-			return {
-				w: Float64Array.from(W.data),
-				b: Float64Array.from(get(b).data),
-				outputs: W.shape[0],
-				inputs: W.shape[1]
-			};
-		};
-		const hidden = Array.from({ length: doc.network.hidden }, (_, i) => layer(`w${i}`, `b${i}`));
-		const out = layer("w_out", "b_out");
-		const mean = Float64Array.from(get("obs_mean").data);
-		const v = get("obs_var").data;
-		const scale = Float64Array.from(v, (x) => 1 / Math.sqrt(x + doc.normalisation.epsilon));
-		if (mean.length !== doc.observations.length || (hidden[0]?.inputs ?? out.inputs) !== mean.length || out.outputs !== doc.actions.length) throw new Error("the policy’s arrays do not fit what it says it observes and commands");
-		const widest = Math.max(mean.length, out.outputs, ...hidden.map((l) => l.outputs));
-		return new PolicyNetwork(doc, mean, scale, hidden, out, [new Float64Array(widest), new Float64Array(widest)]);
-	}
-	/** Commands (in their units) for observations (the policy's fields, in order), into `out`. */
-	act(obs, out) {
-		let [x, y] = this.buffers;
-		const { clip } = this.doc.normalisation;
-		for (let i = 0; i < this.mean.length; i++) x[i] = Math.max(-clip, Math.min(clip, (obs[i] - this.mean[i]) * this.scale[i]));
-		const relu = this.doc.network.activation === "relu";
-		for (const l of this.hidden) {
-			for (let o = 0; o < l.outputs; o++) {
-				let s = l.b[o];
-				for (let i = 0; i < l.inputs; i++) s += l.w[o * l.inputs + i] * x[i];
-				y[o] = relu ? Math.max(0, s) : Math.tanh(s);
-			}
-			[x, y] = [y, x];
-		}
-		const l = this.out;
-		for (let o = 0; o < l.outputs; o++) {
-			let s = l.b[o];
-			for (let i = 0; i < l.inputs; i++) s += l.w[o * l.inputs + i] * x[i];
-			const a = this.doc.squash === "tanh" ? Math.tanh(s) : Math.max(-1, Math.min(1, s));
-			const { low, high } = this.doc.actions[o];
-			out[o] = low + (a + 1) * .5 * (high - low);
-		}
-	}
-	/**
-	* How it plugs into a chip: per observation, the chip's read topic and field index; per action,
-	* the chip's write topic index. Throws saying what the chip lacks.
-	*/
-	bind(m) {
-		const reads = m.topics.filter((t) => t.dir === "in");
-		const writes = m.topics.filter((t) => t.dir === "out");
-		return {
-			obs: this.doc.observations.map((o) => {
-				const k = reads.findIndex((t) => t.name === o.topic);
-				const f = k >= 0 ? reads[k].fields.indexOf(o.field) : -1;
-				if (f < 0) throw new Error(`chip C${m.chip + 1} reads no ${o.topic} ${o.field}, which this policy observes`);
-				return [k, f];
-			}),
-			actions: this.doc.actions.map((a) => {
-				const k = writes.findIndex((t) => t.name === a.topic);
-				if (k < 0) throw new Error(`chip C${m.chip + 1} publishes no ${a.topic}, which this policy commands`);
-				return k;
-			})
-		};
-	}
-};
 // src/headless/main.ts
 /**
 * Linkage Lab without the page, in Node: built into `dist/headless.mjs` (`npm run build`).
@@ -9012,95 +9123,18 @@ var PolicyNetwork = class PolicyNetwork {
 *
 * @module
 */
-/** The value after a flag, if given. */
-function flag(args, name) {
-	const i = args.indexOf(name);
-	return i >= 0 ? args[i + 1] : void 0;
-}
-/**
-* The settings a run is packaged with: a project's Simulation block as saved (its controls, by id),
-* else the app's defaults; a flag given overrides each.
-*/
-function packageSettings(project, args) {
-	const c = project?.controls ?? {};
-	const num = (id, fallback) => {
-		const v = Number(c[id]);
-		return typeof c[id] === "string" && Number.isFinite(v) ? v : fallback;
-	};
-	const friction = {
-		...defaultFriction(),
-		enabled: c.friction === true,
-		pin: num("fpin", .02),
-		mesh: num("fmesh", .5),
-		rail: num("frail", .5),
-		coolingTime: num("fcool", 4)
-	};
-	const f = flag(args, "--friction");
-	if (f !== void 0) friction.enabled = f === "on";
-	const integrator = flag(args, "--integrator") ?? (typeof c.integrator === "string" ? c.integrator : "rk4");
-	if (!(integrator in INTEGRATORS)) throw new Error(`no integrator ${integrator} (${Object.keys(INTEGRATORS).join(", ")})`);
-	return {
-		gravity: Number(flag(args, "--gravity") ?? (c.gravity === false ? 0 : 9.81)),
-		damping: Number(flag(args, "--damping") ?? num("damping", 0)),
-		friction,
-		integrator,
-		step: Number(flag(args, "--step") ?? num("step-size", .001)),
-		tolerance: Number(flag(args, "--tolerance") ?? num("tolerance", 1e-6))
-	};
-}
-async function exportPackage(args) {
-	const example = flag(args, "--example");
-	const positional = args.filter((a, i) => !a.startsWith("--") && !args[i - 1]?.startsWith("--"));
-	let design;
-	let project = null;
-	let out;
-	if (example !== void 0) {
-		const p = presets.find((x) => x.name === example) ?? presets.find((x) => x.name.toLowerCase().includes(example.toLowerCase()));
-		if (!p) throw new Error(`no example named ${example} (see: examples)`);
-		design = p.build();
-		out = positional[0];
-	} else {
-		const [file, o] = positional;
-		if (!file) throw new Error("export: give a design or project file, or --example NAME");
-		const read = readFile$1(JSON.parse(await readFile(file, "utf8")));
-		design = read && normaliseDesign(read.design);
-		project = read?.project ?? null;
-		if (!design) throw new Error(`${file} is not a Linkage Lab design or project`);
-		out = o;
-	}
-	if (!out) throw new Error("export: give the package file to write (…/name.llpkg)");
-	const pkg = buildPackage(design, packageSettings(project, args));
-	const bytes = packPackage(pkg);
-	await writeFile(out, bytes);
-	process.stderr.write(`wrote ${out}: ${(bytes.length / 1024).toFixed(0)} KB, fingerprint ${pkg.fingerprint}, chips ${pkg.chips.length}\n`);
-}
-async function main() {
-	const [cmd, ...args] = process.argv.slice(2);
-	if (cmd === "examples") for (const p of presets) process.stdout.write(`${p.name}\n`);
-	else if (cmd === "design") {
-		const p = presets.find((x) => x.name === args[0]);
-		if (!p) throw new Error(`no example named ${args[0]} (see: examples)`);
-		process.stdout.write(`${JSON.stringify(p.build())}\n`);
-	} else if (cmd === "export") await exportPackage(args);
-	else if (cmd === "policy") {
-		const [json, npz, obs] = args;
-		const net = await PolicyNetwork.read(await readFile(json), await readFile(npz));
-		const out = JSON.parse(obs).map((o) => {
-			const a = new Float64Array(net.doc.actions.length);
-			net.act(o, a);
-			return [...a];
-		});
-		process.stdout.write(`${JSON.stringify(out)}\n`);
-	} else if (cmd === "serve") {
+runCommand(process.argv[2], process.argv.slice(3), {
+	readText: (path) => readFile(path, "utf8"),
+	readBytes: (path) => readFile(path),
+	writeBytes: (path, data) => writeFile(path, data),
+	out: (text) => process.stdout.write(text),
+	err: (text) => process.stderr.write(text),
+	serve: () => {
 		console.log = console.info = console.warn = (...a) => process.stderr.write(`${a.join(" ")}\n`);
-		await serveFrames(process.stdin, (b) => process.stdout.write(b));
-	} else {
-		process.stderr.write("usage: headless.mjs examples | export (<file.json> | --example NAME) <out.llpkg> [--gravity g] [--damping c] [--step h] [--integrator name] [--tolerance x] [--friction on|off] | serve\n");
-		process.exitCode = 2;
+		return serveFrames(process.stdin, (b) => process.stdout.write(b));
 	}
-}
-main().catch((e) => {
+}).then((code) => process.exitCode = code, (e) => {
 	process.stderr.write(`${e instanceof Error ? e.message : String(e)}\n`);
 	process.exitCode = 1;
 });
-export { packageSettings };
+export {};

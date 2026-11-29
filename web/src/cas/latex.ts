@@ -107,30 +107,29 @@ export function termLatexList(p: Poly): string[] {
 export function polyLatex(p: Poly, opts: { factor?: boolean } = {}): string {
   if (p.isZero()) return '0';
   const terms = [...p.terms.values()];
-  if (opts.factor && terms.length > 1) {
-    let common: Map<string, number> | null = null;
-    for (const t of terms) {
-      const here = new Map(t.mono);
-      if (!common) common = here;
-      else for (const [k, pw] of common) common.set(k, Math.min(pw, here.get(k) ?? 0));
-    }
-    const commonMono: [string, number][] = [...(common ?? [])].filter(([, pw]) => pw > 0).sort((a, b) => (a[0] < b[0] ? -1 : 1));
-    const allNeg = terms.every((t) => t.coef < 0);
-    if (commonMono.length > 0 || allNeg) {
-      const sign = allNeg ? -1 : 1;
-      const inner = Poly.fromTerms(
-        terms.map((t) => ({
-          mono: t.mono
-            .map(([k, pw]) => [k, pw - (commonMono.find(([ck]) => ck === k)?.[1] ?? 0)] as [string, number])
-            .filter(([, pw]) => pw > 0),
-          coef: t.coef * sign,
-        })),
-      );
-      const outer = monoLatex(commonMono);
-      return `${allNeg ? '-' : ''}${outer}${outer ? ' ' : ''}\\left(${termLatexList(inner).join(' ')}\\right)`;
-    }
+  return (opts.factor && terms.length > 1 && factoredLatex(terms)) || termLatexList(p).join(' ');
+}
+
+/** The atoms every term has, at the lowest power they share (positive powers only, by key). */
+function commonMonomial(terms: Term[]): [string, number][] {
+  const common = new Map(terms[0].mono);
+  for (const t of terms.slice(1)) {
+    const here = new Map(t.mono);
+    for (const [k, pw] of common) common.set(k, Math.min(pw, here.get(k) ?? 0));
   }
-  return termLatexList(p).join(' ');
+  return [...common].filter(([, pw]) => pw > 0).sort((a, b) => (a[0] < b[0] ? -1 : 1));
+}
+
+/** The terms with their common monomial (and a sign all share) pulled out: "-m g \left(…\right)"; null if there is none. */
+function factoredLatex(terms: Term[]): string | null {
+  const commonMono = commonMonomial(terms);
+  const allNeg = terms.every((t) => t.coef < 0);
+  if (!commonMono.length && !allNeg) return null;
+  const power = (k: string) => commonMono.find(([ck]) => ck === k)?.[1] ?? 0;
+  const sign = allNeg ? -1 : 1;
+  const inner = Poly.fromTerms(terms.map((t) => ({ mono: t.mono.map(([k, pw]) => [k, pw - power(k)] as [string, number]).filter(([, pw]) => pw > 0), coef: t.coef * sign })));
+  const outer = monoLatex(commonMono);
+  return `${allNeg ? '-' : ''}${outer}${outer ? ' ' : ''}\\left(${termLatexList(inner).join(' ')}\\right)`;
 }
 
 /** Number of terms, used to decide whether a coefficient needs parentheses. */

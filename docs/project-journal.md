@@ -366,6 +366,12 @@ Each bug with its symptom, its cause and the fix.
 
 ### Saturday 29 November: chips and training
 
+**15:30 · CRAP under 10 in `cas/` and `training/`; the headless app's commands testable (work paused here)** → [docs/introduction.md](introduction.md#test-coverage-and-crap-scores)
+- `cas/`: the trig simplifier's pass is a `TrigPass` class (Pythagoras, then angle addition through one `combine`), `shiftMono` by slicing, `polyLatex`'s factoring in two functions; every example's derivation checked again against the reference, value for value. `training/`: reward shapes and the spec's checks as tables (the problems in the same order), the server call split; tests for both, the server answered by a stubbed `fetch`.
+- `headless/main.ts` ran on import, so nothing could test it: its commands moved to `headless/commands.ts` (`runCommand` with what it reads and writes passed in, commands in a table, `packageSettings` split), `main.ts` only the entry. Same usage, output and exit codes.
+- Paused at the user's request: about 300 of the app's functions are still over 10, nearly all in the page code (`panels/`, `tools/`, `background/`, `render/`, `ui/`, `app/`, `audio/`), plus `headless/commands.ts`' tests still to write. `docs/crap-exceptions.md` has none yet.
+- Tests: 382 unit, 68 in the browser, 123 Python.
+
 **15:15 · CRAP under 10 in `mechanics/`: the derivation and the joint forces as classes** → [docs/code-structure.md](code-structure.md#mechanics-physics), [docs/refactoring-proposal.md](refactoring-proposal.md)
 - The derivation, `deriveSteps` (complexity 172: one generator of 920 lines, 13 sections sharing about 30 maps through 25 closures), is now classes with one job each in `mechanics/derive/`: `Topology` (the parts and their links), `Parameters`, `Groups` (joined bodies, union-find), `Placement` (coordinates and positions, loops closed; any body's frame afterwards), `Couplings` (meshes, racks, joints on bodies, slider stops) and `Equations` (energies body by body, springs, Lagrange, motors, independent constraints), which `deriveSteps` puts together. Phase 7 of the refactoring proposal, left open until now, is so done. Checked against the old generator on every example with gravity on and off: the same coordinates, parameters, warnings and equations, value for value at a fixed point.
 - Found on the way: the constraints for joined bodies (`joinBodies`) could never be reached, every join making a group placed as one body; removed, with `Constraint.joined`.
