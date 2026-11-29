@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { loadPyodide } from 'pyodide';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { ChipBank, type ChipEvent } from '../mechanics/chips/ChipBank';
@@ -181,6 +182,27 @@ rclpy.init(); rclpy.spin(N())
   it('gives the same random numbers for the same seed', () => {
     const src = 'import random\nprint(random.random())\n';
     expect(run(src, 0).logs).toEqual(run(src, 0).logs);
+  });
+});
+
+describe('the programs in docs/chip-programs-guide.md', () => {
+  const guide = readFileSync(new URL('../../../docs/chip-programs-guide.md', import.meta.url).pathname, 'utf8');
+  const programs = [...guide.matchAll(/```python\n([\s\S]*?)```/g)].map((m) => m[1]);
+
+  it('has the two examples, and the first holds the arm with the motor (the pendulum’s wires)', () => {
+    expect(programs).toHaveLength(2);
+    const { out } = run(programs[0], 3);
+    expect(out.flatMap((o) => o.errors)).toEqual([]);
+    expect(out[2].write.every(Number.isFinite)).toBe(true);
+  });
+
+  it('the second drives the car from the keyboard: ↑ forward (clockwise), released: coast', () => {
+    const car = chipCar();
+    const m = manifestOf(car, car.chips![0]);
+    const keys = [[], [{ key: 'ArrowUp', code: 'ArrowUp', down: true }], [{ key: 'ArrowUp', code: 'ArrowUp', down: false }]];
+    const { out } = run(programs[1], 3, { manifest: m }, (k) => ({ t: k * 0.02, read: [Float64Array.of(0, 0, 0)], snapped: [], keys: keys[k] }));
+    expect(out.flatMap((o) => o.errors)).toEqual([]);
+    expect(out.map((o) => o.write[0])).toEqual([NaN, -2, 0]); // (NaN: nothing published at the first tick)
   });
 });
 

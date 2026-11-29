@@ -76,6 +76,7 @@ For a faster engine, build the C++ one (`python/.venv/bin/pip install nanobind s
 
 - **[Introduction](docs/introduction.md):** start here: what the project is, where everything is, every documentation file, the commands, and the rule that every code change comes with a journal entry and a documentation update.
 - **[Project description](docs/project-description.md):** every feature, tool and setting, and how to use them.
+- **[Writing chip programs](docs/chip-programs-guide.md):** how to program a chip as a ROS 2 node in Python: its topics and messages, when the code runs, the keyboard, and taking a program to a real ROS 2 system.
 - **[Project journal](docs/project-journal.md):** how the project was built, newest first, with key findings and the bugs resolved.
 - **[Code structure](docs/code-structure.md):** how the modules connect, with block diagrams.
 - **[Code style](docs/code-style.md):** the coding style rules.

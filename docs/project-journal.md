@@ -6,7 +6,7 @@ A record of how Linkage Lab was built, from the first research question to the c
 
 - **Times** are local time (UTC−5), as in the git log. Change-log entries give the time of the request.
 - **Commits** are listed where a commit matches the work. Everything built on the morning of 24 Nov is in the first commit (15:07), so those entries have no separate hash.
-- **Tests** gives the size of the automated test suite after a change, where it was reported. It grew from 28 to 289.
+- **Tests** gives the size of the automated test suite after a change, where it was reported. It grew from 28 to 291.
 - The [project description](project-description.md) describes how each feature works today. This journal records when and why it arrived.
 
 Contents: [At a glance](#at-a-glance) · [Key findings](#key-findings) · [Bugs resolved](#bugs-resolved) · [Change log](#change-log) · [Decisions that recur](#decisions-that-recur)
@@ -316,6 +316,11 @@ Each bug with its symptom, its cause and the fix.
 ## Change log
 
 ### Saturday 29 November: chips and training
+
+**09:40 · A guide to writing chip programs** → [docs/chip-programs-guide.md](chip-programs-guide.md)
+- Asked for documentation on using Linkage Lab's ROS setup. A new guide for people writing chip programs: a quick start, the chip's topics and messages with their units, how a program runs (loading and `spin`, ticks and their order, simulated time, limits, packages), the `rclpy` supported and refused, the keyboard, parameters and attached files, errors and the console, the code editor's help, and what changes on a real ROS 2 system (the namespace, the `linkage_msgs` `.msg` definitions, who publishes the readings, the behaviour that differs). Linked from the introduction, the README and the project description.
+- Its two example programs (a PD controller holding an arm; driving the car from the keyboard) are run by a unit test as the guide prints them.
+- Tests: 291 unit, 63 in the browser.
 
 **09:25 · The keyboard drives chips (`/keyboard`), and shortcuts take Option meanwhile** → [docs/project-description.md](project-description.md#chips-and-wires), [docs/programmable-chips-plan.md](programmable-chips-plan.md#as-built)
 - Asked how robotics takes keyboard input (see Key findings), then for it here, with the shortcuts needing Option (Alt) while the keys go to the chips, and whether key events could be used rather than reading the keys' state at each tick.
