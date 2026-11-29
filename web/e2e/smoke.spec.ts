@@ -955,6 +955,42 @@ test('the right-click list has every block\'s entries, and they work', async ({ 
   expect(errors).toEqual([]);
 });
 
+test('the run strip: whether it runs, Play / Pause and Reset, while the side bar is away', async ({ page }) => {
+  const errors = await open(page);
+  const bar = page.locator('#toolbar');
+  const strip = page.locator('#run-strip');
+  await expect(strip).toBeHidden(); // (the side bar shows its own)
+  await page.mouse.move(800, 450);
+  await expect(bar).toHaveClass(/away-left/, { timeout: 8000 });
+  await expect(strip).toBeVisible();
+  await expect(strip.locator('.rs-word')).toHaveText('Editing');
+  await expect(strip.locator('#rs-reset')).toBeDisabled();
+  const box = (await strip.boundingBox())!;
+  expect(box.x).toBeGreaterThan(24); // clear of the edge that brings the side bar back
+  expect(box.x + box.width).toBeLessThan(236); // and of the message bar
+  // used without the side bar coming back
+  await strip.locator('#rs-play').click();
+  await expect(strip.locator('.rs-word')).toHaveText('Running');
+  await expect(strip.locator('#rs-play')).toHaveAttribute('aria-label', 'Pause');
+  expect(await lab(page, (l) => l.running)).toBe(true);
+  await page.waitForTimeout(600);
+  await expect(bar).toHaveClass(/away-left/);
+  await strip.locator('#rs-play').click();
+  await expect(strip.locator('.rs-word')).toHaveText('Paused');
+  await expect(strip.locator('#rs-play')).toHaveAttribute('aria-label', 'Resume');
+  expect(await lab(page, (l) => l.running)).toBe(false);
+  await page.keyboard.press('Space'); // (the keyboard too: the strip follows)
+  await expect(strip.locator('.rs-word')).toHaveText('Running');
+  await strip.locator('#rs-reset').click();
+  await expect(strip.locator('.rs-word')).toHaveText('Editing');
+  expect(await lab(page, (l) => l.sim)).toBeNull();
+  // the side bar back: the strip goes (its own buttons are there)
+  await page.mouse.move(4, 60);
+  await expect(bar).not.toHaveClass(/away-left/);
+  await expect(strip).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
 test('the side bar learns when to hide from how long the user stays away', async ({ page }) => {
   // a user who comes back to the side bar after about 5 s: worth staying for (see ui/hideTiming.ts)
   await page.addInitScript(() => localStorage.setItem('linkage-lab:away:side-bar', JSON.stringify(Array(12).fill(5))));

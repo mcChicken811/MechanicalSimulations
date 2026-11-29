@@ -266,6 +266,12 @@
         </div>
       </section>
     </nav>
+    <!-- while the side bar is away: whether it runs, Play / Pause and Reset (panels/side/RunStrip.ts) -->
+    <div id="run-strip" class="panel" role="group" aria-label="Simulation">
+      <span class="rs-state"><i class="rs-light" aria-hidden="true"></i><span class="rs-word">Editing</span></span>
+      <button id="rs-play" class="primary" title="Play (Space)" aria-label="Play"></button>
+      <button id="rs-reset" title="Reset: stop and return to editing (R)" aria-label="Reset"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1.2" /></svg></button>
+    </div>
 
     <aside id="eom-wrap" class="panel">
       <header>

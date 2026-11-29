@@ -25,6 +25,7 @@ import type { ToolName } from '../../tools/types';
 import type { WireTool } from '../../tools/WireTool';
 import { autoHide, type AutoHide } from '../../ui/autohide';
 import { $ } from '../../ui/dom';
+import { RunStrip, type RunState } from './RunStrip';
 import type { Messages } from '../../ui/messages';
 import type { Command } from '../../ui/palette';
 import { textOf, usable } from '../CommandPalette';
@@ -75,6 +76,8 @@ export class SideBar {
   readonly playBtn: HTMLButtonElement;
   readonly stepBtn: HTMLButtonElement;
   readonly resetBtn: HTMLButtonElement;
+  /** Whether it runs, Play / Pause and Reset, while the side bar is away. */
+  readonly runStrip: RunStrip;
   readonly undoBtn: HTMLButtonElement;
   readonly clearBtn: HTMLButtonElement;
   readonly eomWrap: HTMLElement;
@@ -113,10 +116,8 @@ export class SideBar {
     this.undoBtn = $<HTMLButtonElement>('#undo');
     this.clearBtn = $<HTMLButtonElement>('#clear');
     this.playBtn.addEventListener('click', this.app.togglePlay);
-    this.resetBtn.addEventListener('click', () => {
-      if (this.app.session.sim) this.app.sfx('reset');
-      this.app.session.stop();
-    });
+    this.resetBtn.addEventListener('click', () => this.reset());
+    this.runStrip = new RunStrip({ togglePlay: () => this.app.togglePlay(), reset: () => this.reset() });
     this.stepBtn.addEventListener('click', () => {
       if (!this.app.session.sim) {
         this.app.session.start();
@@ -209,6 +210,12 @@ export class SideBar {
     this.eomToggle.title = folded ? 'Expand' : 'Collapse';
   }
 
+  /** Reset: stop the run and go back to editing (the button here and the run strip's). */
+  reset() {
+    if (this.app.session.sim) this.app.sfx('reset');
+    this.app.session.stop();
+  }
+
   refreshControls() {
     this.app.dimTool.box.checked = this.app.session.sim ? this.app.dimTool.shown.play : this.app.dimTool.shown.edit; // the choice for running, or for editing
     this.toolButtons.forEach((b) => {
@@ -217,6 +224,9 @@ export class SideBar {
     });
     this.playBtn.textContent = this.app.session.running ? 'Pause' : this.app.session.sim ? 'Resume' : 'Play';
     this.resetBtn.disabled = !this.app.session.sim;
+    const s = this.app.session;
+    const state: RunState = !s.sim ? 'editing' : s.replay ? (s.running ? 'replaying' : 'replay-paused') : s.running ? 'running' : 'paused';
+    this.runStrip.render(state);
     this.undoBtn.disabled = !!this.app.session.sim;
     this.clearBtn.disabled = !!this.app.session.sim;
     this.app.messages.instruct(this.app.bgBlock.bgEditor.active

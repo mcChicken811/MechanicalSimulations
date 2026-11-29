@@ -275,6 +275,7 @@ Other controls:
 - Right-drag or middle-drag to pan, and use the mouse wheel to zoom. You can zoom in to millimetre scale; the scale bar, and the grid when it shows, follow.
 - **The side bar** is a column of separate floating blocks, with the drawing showing and clickable between them.
   - **Always open:** the top block, with Play, Step, Reset, Undo, Fit view, Clear and the Gallery.
+  - **While it is away:** a small strip stays at the top left, saying whether the simulation is *Editing*, *Running* (a green light, pulsing; in the blueprint and pencil styles, the ink) or *Paused* (a hollow light), with Play / Pause (▶ / ❚❚) and Reset (■). So you can see and work the run without bringing the side bar back; the strip stands clear of the edge that does, and goes when the side bar comes back, its own buttons being there.
   - **Folded at first:** Tools, Simulation (gravity, air drag, pull stiffness, speed), View (labels, dimensions, follow), Beam forces, Friction & ground, and Sound. Click a heading to open or fold it; which are open is remembered.
   - **Summaries:** a folded heading still says what matters: the tool in use, the beam colouring, deflection and breaking that are on, and whether friction or the ground is on.
   - **Still reachable:** tool keys and the right-click list work whether or not their block is open.

@@ -1441,6 +1441,81 @@ body.scrubbing * {
   font-size: 10.5px;
 }
 
+/* ---- the run strip (panels/side/RunStrip.ts): whether it runs, Play / Pause and Reset, at the top
+   left while the side bar is away; it comes as the side bar goes, and goes when it comes back ---- */
+#run-strip {
+  --run: #2e9e5b; /* running: green, the one colour here */
+  top: 12px;
+  left: 32px; /* clear of the edge that brings the side bar back (24 px: ui/autohide.ts) */
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px 5px 10px;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(-4px);
+  transition: opacity 0.15s, transform 0.15s, visibility 0s 0.15s;
+}
+#toolbar.away-left ~ #run-strip {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: none;
+  transition: opacity 0.3s 0.35s, transform 0.3s 0.35s, visibility 0s 0.35s; /* (once the side bar is on its way) */
+}
+html[class*='theme-'] #run-strip {
+  --run: var(--ink); /* one ink: running shows by the filled, pulsing light */
+}
+#run-strip .rs-state {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 82px; /* (the longest word: the buttons stay put as it changes) */
+  font-weight: 600;
+  white-space: nowrap;
+}
+#run-strip .rs-light {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid var(--muted);
+}
+#run-strip button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 26px;
+  padding: 0;
+}
+#run-strip button svg {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+#run-strip[data-state='running'] .rs-light,
+#run-strip[data-state='replaying'] .rs-light {
+  background: var(--run);
+  border-color: var(--run);
+  animation: rs-pulse 1.6s ease-in-out infinite;
+}
+#run-strip[data-state='paused'] .rs-light,
+#run-strip[data-state='replay-paused'] .rs-light {
+  border-color: var(--run); /* hollow: a run, not going */
+}
+@keyframes rs-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #run-strip .rs-light {
+    animation: none !important;
+  }
+}
+
 /* ---- panels that slide off their edge when not in use (ui/autohide.ts) ---- */
 .slides {
   transition: transform 0.7s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.7s;

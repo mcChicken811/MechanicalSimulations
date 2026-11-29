@@ -1,6 +1,6 @@
 # Code structure
 
-How the web app's source in `web/src/` fits together: which modules exist, what each one is for, and how they depend on each other. It reflects the code as of 29 November 2026, after the refactoring described in [refactoring-proposal.md](refactoring-proposal.md): 164 modules (about 32,500 lines) plus 28 unit-test files and the browser smoke test; the Python package in `python/`; and the C++ engine in `cpp/`.
+How the web app's source in `web/src/` fits together: which modules exist, what each one is for, and how they depend on each other. It reflects the code as of 29 November 2026, after the refactoring described in [refactoring-proposal.md](refactoring-proposal.md): 165 modules (about 32,600 lines) plus 28 unit-test files and the browser smoke test; the Python package in `python/`; and the C++ engine in `cpp/`.
 
 The diagrams are written in Mermaid, which GitHub renders. In VS Code they need a Mermaid preview extension.
 
@@ -261,7 +261,8 @@ Sizes are lines of code.
 | `program/pythonHelp.ts` | 198 | Jedi's help in the code editor, as VS Code gives it: completions with their docs beside the list; signature help on `(` and `,` (above the line, the parameter being typed in bold with its description, following the cursor through the call; Esc, leaving the call or the editor closes it; Ctrl/⌘+Shift+Space opens it); hover (300 ms) |
 | `graphs/GraphPanel.ts` | 456 | The graph panel: its state, lazy loading, mouse and placement |
 | `graphs/Plotter.ts` | 576 | Drawing a time graph, a phase plot or a beam diagram on a canvas |
-| `side/SideBar.ts` | 247 | The top block, tool buttons, foldable blocks, the equations panel's fold, sliding panels, the message bar's instruction |
+| `side/SideBar.ts` | 269 | The top block, tool buttons, foldable blocks, the equations panel's fold, sliding panels, the message bar's instruction; keeps the run strip current |
+| `side/RunStrip.ts` | 57 | The run strip: whether the simulation runs (a light and a word), Play / Pause and Reset as icons, at the top left while the side bar is away (shown by the stylesheet, clear of the edge that brings the side bar back and of the message bar) |
 | `side/SimulationBlock.ts` | 129 | Integrator, step, tolerance, drag, pull stiffness, speed, friction, gravity |
 | `side/BackgroundBlock.ts` | 280 | The background, its animation and weather, and the drawing style it gives |
 | `side/ViewBlock.ts`, `side/SoundBlock.ts` | 31, 44 | Labels and following; sound and volume |
@@ -439,7 +440,7 @@ Its tests (`python/tests/`, pytest) cover the package header, specs and rewards,
 
 ## Tests
 
-Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.spec.ts` (Playwright), opens every example and runs it, and works the inspector (every kind of part), the side bar learning when to hide, graphs, phase plots, a beam diagram, drawing, undo, pulling, the right-click list (every block's entries), the gallery, the drawing styles, the cursor (each tool's from the set, at once for a tool key and Play, the blueprint style's by the stylesheet alone; the set on the panels, a button, a menu, a number box and a field, in the code editor and on blocks), the tool's name beside it (and not for the right-click list's one-click use of a tool), a run's cursors (arrow, open and closed hand), a replay's (a pointing hand over a part), the loading wheel while the chips' Python loads (on the panels too, turning, with its text, gone once the program runs), a chip wired to a joint whose wire snaps, the code editor (Tab, suggestions, errors) and its Python help (signatures while typing a call, hover, suggestions' docs), a chip driven by the keyboard (and Option for the shortcuts meanwhile), a running chip's ROS graph (and its wire snapping; a chip clicked while it runs), exporting a mechanism package, opening a training run, replaying its episode and loading its checkpoint onto the chip, describing a training run in the spec editor and saving its spec, and (with the Python environment) training on the local server through the editor, followed live, on the built page. It reaches the app through `window.linkageLab`, set at the end of `main.ts`.
+Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.spec.ts` (Playwright), opens every example and runs it, and works the inspector (every kind of part), the side bar learning when to hide, the run strip while it is away (Play, Pause, Reset, the keyboard; clear of the edge and the message bar), graphs, phase plots, a beam diagram, drawing, undo, pulling, the right-click list (every block's entries), the gallery, the drawing styles, the cursor (each tool's from the set, at once for a tool key and Play, the blueprint style's by the stylesheet alone; the set on the panels, a button, a menu, a number box and a field, in the code editor and on blocks), the tool's name beside it (and not for the right-click list's one-click use of a tool), a run's cursors (arrow, open and closed hand), a replay's (a pointing hand over a part), the loading wheel while the chips' Python loads (on the panels too, turning, with its text, gone once the program runs), a chip wired to a joint whose wire snaps, the code editor (Tab, suggestions, errors) and its Python help (signatures while typing a call, hover, suggestions' docs), a chip driven by the keyboard (and Option for the shortcuts meanwhile), a running chip's ROS graph (and its wire snapping; a chip clicked while it runs), exporting a mechanism package, opening a training run, replaying its episode and loading its checkpoint onto the chip, describing a training run in the spec editor and saving its spec, and (with the Python environment) training on the local server through the editor, followed live, on the built page. It reaches the app through `window.linkageLab`, set at the end of `main.ts`.
 
 | Test | Lines | Covers |
 |---|---:|---|
@@ -469,7 +470,7 @@ Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.
 | `ui/measure.test.ts` | 53 | Engineering units: prefixes, rounding, fixed width |
 | `ui/hideTiming.test.ts` | 88 | The best delay for given away times; learning, bounds, memory, the cap |
 | `ui/eomLatex.test.ts` | 33 | Typesetting |
-| `e2e/smoke.spec.ts` | 1,016 | The built page in Chromium (above), with Pyodide served from `node_modules` in place of the CDN |
+| `e2e/smoke.spec.ts` | 1,052 | The built page in Chromium (above), with Pyodide served from `node_modules` in place of the CDN |
 
 ## API reference
 

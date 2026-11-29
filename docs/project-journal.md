@@ -366,6 +366,11 @@ Each bug with its symptom, its cause and the fix.
 
 ### Saturday 29 November: chips and training
 
+**14:10 · The run strip: Play, Pause and Reset at the top left while the side bar is away** → [docs/project-description.md](project-description.md#building-a-mechanism)
+- Asked for Play / Pause and Reset at the top left even when the side bar is hidden, as users opened the side bar just to see whether the simulation was running. While the side bar is away, a strip shows the run's state (*Editing*, *Running* with a pulsing light, *Paused* with a hollow one; a replay's too) and Play / Pause and Reset, doing what the side bar's do. The stylesheet shows it (`#toolbar.away-left ~ #run-strip`): it comes as the side bar goes and goes when it comes back. It stands 32 px from the edge, clear of the 24 px that brings the side bar back, so using it leaves the side bar away.
+- First with word buttons, it ran into the message bar, which starts where the side bar ends (236 px); icon buttons (▶, ❚❚, ■, named in their tooltips) keep it clear. In the drawing styles like the other panels.
+- Tests: 304 unit, 68 in the browser (the strip while the side bar is away: Play, Pause, the keyboard, Reset; the side bar staying away while it is used; clear of the edge and the message bar; gone when the side bar comes back).
+
 **14:00 · The cursor set everywhere** → [docs/project-description.md](project-description.md#building-a-mechanism), [docs/code-structure.md](code-structure.md#input)
 - Asked why hovering on the inspector turned the cursor back to the system's: the set was given to the drawing alone, the panels kept the browser's. Then asked for the set everywhere.
 - New forms: a text bar, two-headed arrows (sideways, up and down, diagonal) and a plain crosshair. The page defaults to the set's arrow; buttons, menus, checkboxes and links take the pointing hand, fields the text bar; every keyword cursor in style.css became its form (number boxes, graph axes, program windows' title bars, the scrubbing drag); the graph panel sets forms from its code; CodeMirror's text and pointer cursors and Blockly's (blocks to grab, fields, resize handle, the toolbox as a bin) are overridden with forms. Only the browser's own parts keep the system's: scroll bars and the resize corner of a program window.
