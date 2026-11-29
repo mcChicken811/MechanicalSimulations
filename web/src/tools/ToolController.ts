@@ -17,6 +17,7 @@ import type { BackgroundEditor } from '../background/bgeditor';
 import type { Messages } from '../ui/messages';
 import { dimensionAt, toWorld, type Vec } from '../render/render';
 import type { Cue } from '../audio/sound';
+import type { ChipTool } from './ChipTool';
 import type { ConstrainTool } from './ConstrainTool';
 import type { DimensionTool } from './DimensionTool';
 import type { DrawTool } from './DrawTool';
@@ -31,10 +32,13 @@ import type { RunTool } from './RunTool';
 import type { SelectTool } from './SelectTool';
 import type { Tool } from './Tool';
 import type { ToolName } from './types';
+import type { WireTool } from './WireTool';
 
 /** What input routing needs from the rest of the app. */
 export interface ToolControllerApp {
   readonly bgEditor: BackgroundEditor;
+  readonly chipTool: ChipTool;
+  readonly wireTool: WireTool;
   readonly cancelSensorPick: () => void;
   readonly canvas: HTMLCanvasElement;
   readonly commands: CommandPalette;
@@ -97,6 +101,8 @@ export class ToolController {
     pid: { press: (w) => this.app.partTools.pid(w) },
     lockGear: { press: (w) => this.app.partTools.lockGear(w) },
     free: { press: (w) => this.app.partTools.free(w) },
+    chip: { press: (w) => this.app.chipTool.press(w) },
+    wire: { press: (w, sp) => this.app.wireTool.press(w, sp) },
   };
 
   /**
@@ -192,7 +198,7 @@ export class ToolController {
       },
       { passive: false },
     );
-    this.toolKeys = { v: 'select', i: 'initial', u: 'dimension', b: 'bar', k: 'rack', s: 'spring', g: 'gear', w: 'wheel', p: 'propeller', m: 'mass', l: 'lockGear', o: 'motor', e: 'lever', c: 'pid', j: 'join', f: 'pin', x: 'slider', n: 'free', d: 'delete' };
+    this.toolKeys = { v: 'select', i: 'initial', u: 'dimension', b: 'bar', k: 'rack', s: 'spring', g: 'gear', w: 'wheel', p: 'propeller', m: 'mass', l: 'lockGear', o: 'motor', e: 'lever', c: 'pid', j: 'join', f: 'pin', x: 'slider', n: 'free', d: 'delete', h: 'chip', t: 'wire' };
     window.addEventListener('keydown', (e) => {
       const target = e.target as HTMLElement;
       if (target.closest('input, select, textarea')) return;
@@ -244,11 +250,12 @@ export class ToolController {
         } else this.app.messages.notify('The ground needs at least two waypoints.');
       } else if (k === 'escape') {
         // Esc cancels what is under way; with nothing under way, it goes back to the Select tool
-        const underway = !!(this.app.initialTool.active || !this.app.initialTool.menu.hidden || this.app.duplicator.active || this.app.pidPick || this.app.drawTool.drawing || this.app.constrainTool.active || this.app.joinTool.first || this.app.selectTool.boxSel);
+        const underway = !!(this.app.initialTool.active || !this.app.initialTool.menu.hidden || this.app.duplicator.active || this.app.pidPick || this.app.drawTool.drawing || this.app.constrainTool.active || this.app.joinTool.first || this.app.selectTool.boxSel || this.app.wireTool.from !== null);
         if (!underway && this.tool !== 'select' && !this.app.session.sim) this.setTool('select');
         if (this.app.initialTool.active || !this.app.initialTool.menu.hidden) this.app.initialTool.cancel();
         if (this.app.duplicator.active) this.app.duplicator.cancel();
         if (this.app.pidPick) this.app.cancelSensorPick();
+        this.app.wireTool.cancel();
         this.app.drawTool.drawing = null;
         this.app.constrainTool.active = null;
         this.app.groundEd.selected = null;
@@ -284,6 +291,7 @@ export class ToolController {
     if (t !== 'select') this.app.selModel.multi = null;
     this.tool = t;
     this.app.joinTool.first = null;
+    this.app.wireTool.cancel();
     this.app.drawTool.drawing = null;
     this.app.refreshControls();
   }

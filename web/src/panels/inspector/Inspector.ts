@@ -29,11 +29,14 @@ import type { LeverDock } from '../LeverDock';
 import type { GraphPanel } from '../graphs/GraphPanel';
 import type { BackgroundBlock } from '../side/BackgroundBlock';
 import { BarSection } from './BarSection';
+import { ChipSection } from './ChipSection';
 import { GearSection } from './GearSection';
 import { GroundSection } from './GroundSection';
 import { GroupSection } from './GroupSection';
 import { JointSection } from './JointSection';
 import { SpringSection } from './SpringSection';
+import { WireSection } from './WireSection';
+import type { Messages } from '../../ui/messages';
 
 /** What the inspector reads and changes in the rest of the app. */
 export interface InspectorApp {
@@ -51,11 +54,16 @@ export interface InspectorApp {
   readonly inspectorEl: HTMLDivElement;
   readonly levers: LeverDock;
   readonly locate: PartLocator;
+  readonly messages: Messages;
   readonly pids: PidControllers;
   readonly selModel: SelectionModel;
   readonly session: SimulationSession;
   readonly settings: { gravity: boolean; labels: boolean; follow: boolean; damping: number; stiffness: number; speed: number; };
   readonly sfx: (c: Cue) => void;
+  /** Start running a wire from a chip (the Wire tool, with the chip chosen). */
+  readonly startWiring: (chip: number) => void;
+  /** A wire's stretch while running (Infinity once snapped; NaN while editing). */
+  readonly wireStretch: (id: number) => number;
 }
 
 /** The inspector: which section shows, and the measurements while it runs. */
@@ -70,7 +78,7 @@ export class Inspector {
   measureView: { kind: 'point' | 'link' | 'gear' | 'spring'; id: number; measures: Measure[]; sig: string } | null = null;
 
   /** The sections, by what is inspected. */
-  private readonly sections: { ground: GroundSection; group: GroupSection; joint: JointSection; bar: BarSection; spring: SpringSection; gear: GearSection };
+  private readonly sections: { ground: GroundSection; group: GroupSection; joint: JointSection; bar: BarSection; spring: SpringSection; gear: GearSection; chip: ChipSection; wire: WireSection };
 
   constructor(private readonly app: InspectorApp) {
     this.sections = {
@@ -80,6 +88,8 @@ export class Inspector {
     bar: new BarSection(this.app, this),
     spring: new SpringSection(this.app, this),
     gear: new GearSection(this.app, this),
+    chip: new ChipSection(this.app, this),
+    wire: new WireSection(this.app, this),
     };
   }
 
@@ -491,6 +501,12 @@ export class Inspector {
     }
     if (sel?.kind === 'gear') {
       if (this.sections.gear.render(sel.id, disabled)) return;
+    }
+    if (sel?.kind === 'chip') {
+      if (this.sections.chip.render(sel.id, disabled)) return;
+    }
+    if (sel?.kind === 'wire') {
+      if (this.sections.wire.render(sel.id, disabled)) return;
     }
     this.app.inspectorEl.innerHTML = `
       <h4>Inspector</h4>

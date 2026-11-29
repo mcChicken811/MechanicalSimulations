@@ -15,6 +15,8 @@
 import type { SimEvent } from '../mechanics/simulate';
 
 export type Cue =
+  | 'chip'
+  | 'wire'
   | 'select'
   | 'place'
   | 'bar'
@@ -309,6 +311,14 @@ export class SoundEngine {
       case 'lever':
         for (let k = 0; k < 3; k++) this.burst(t + k * 0.04, 0.012, 0.14, 'highpass', 3200);
         this.tone(t + 0.12, 660, 0.08, 0.08, 'triangle');
+        break;
+      case 'chip': // a chip seated: a click into its socket and a soft power-on tone
+        this.burst(t, 0.01, 0.25, 'highpass', 2800);
+        this.tone(t + 0.03, 990, 0.09, 0.07, 'sine');
+        break;
+      case 'wire': // a plug pushed home: a short scrape, then a click
+        this.burst(t, 0.05, 0.08, 'bandpass', 1400, 1.5);
+        this.burst(t + 0.05, 0.01, 0.3, 'highpass', 3600);
         break;
       case 'pid': // a controller booting: digital beeps
         this.tone(t, 880, 0.05, 0.08, 'square');

@@ -5,7 +5,8 @@
  *
  * @module
  */
-import { anglesToJoins, cloneDesign, type DBodyRef, type Design, type DGear, type DGround, straightGround } from '../mechanics/model';
+import { anglesToJoins, CHIP_RATE, cloneDesign, type DBodyRef, type Design, type DGear, type DGround, straightGround, WIRE_LENGTH } from '../mechanics/model';
+import { pruneChips } from '../mechanics/chips/wiring';
 import { presets } from '../ui/presets';
 import type { SimulationSession } from './SimulationSession';
 
@@ -46,6 +47,17 @@ export function normaliseDesign(raw: unknown): Design | null {
     }
     if (!Array.isArray(d.rackMeshes)) d.rackMeshes = [];
     d.rackMeshes = d.rackMeshes.filter((m) => d.gears.some((g) => g.id === m.gear) && d.links.some((l) => l.id === m.rack && l.rack));
+    // chips and wires (absent before chips existed): well formed, on parts that are there, one driver per motor
+    const pair = (a: unknown) => Array.isArray(a) && a.length === 2 && a.every((x) => typeof x === 'number');
+    d.chips = (Array.isArray(d.chips) ? d.chips : []).filter((c) => typeof c?.id === 'number' && pair(c.at) && (c.on === null || typeof c.on?.id === 'number'));
+    for (const c of d.chips) {
+      if (!(c.rateHz > 0)) c.rateHz = CHIP_RATE;
+      if (c.program === undefined) c.program = null;
+    }
+    d.wires = (Array.isArray(d.wires) ? d.wires : []).filter((w) => typeof w?.id === 'number' && typeof w.chip === 'number' && w.to && (w.to.kind !== 'sensor' || (typeof w.to.body?.id === 'number' && pair(w.to.at))));
+    for (const w of d.wires) if (!(w.length > 0)) w.length = WIRE_LENGTH;
+    pruneChips(d);
+    for (const w of d.wires) if (w.to.kind === 'motor') delete d.gears.find((g) => g.id === (w.to as { gear: number }).gear)?.motor?.lever; // a chip drives it, not a lever
     return d;
   } catch {
     return null;

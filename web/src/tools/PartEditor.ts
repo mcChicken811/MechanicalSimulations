@@ -5,6 +5,7 @@
  *
  * @module
  */
+import { pruneChips } from '../mechanics/chips/wiring';
 import { bodyExists, type DesignDocument } from '../app/DesignDocument';
 import type { SelectionModel } from '../app/SelectionModel';
 import type { SimulationSession } from '../app/SimulationSession';
@@ -20,10 +21,13 @@ import type { ToolName } from './types';
 export const joinsOf = (d: Design) => (d.joins ??= []);
 
 // ---- groups: box selection, copy and paste ------------------------------------------
-export const partsKey = { point: 'points', link: 'links', spring: 'springs', gear: 'gears', lever: 'gears', pid: 'gears' } as const; // a lever goes with its motor's gear
+export const partsKey = { point: 'points', link: 'links', spring: 'springs', gear: 'gears', lever: 'gears', pid: 'gears', chip: null, wire: null } as const; // a lever goes with its motor's gear; chips and wires go with their bodies
 
 // a lever goes with its motor's gear
-export const inParts = (s: PartSet, sel: Selection) => s[partsKey[sel.kind]].has(sel.id);
+export const inParts = (s: PartSet, sel: Selection) => {
+  const key = partsKey[sel.kind];
+  return key !== null && s[key].has(sel.id);
+};
 
 /** What editing the design needs from the rest of the app. */
 export interface PartEditorApp {
@@ -114,6 +118,7 @@ export class PartEditor {
       if (p.slide?.on && !bodyExists(this.app.doc.design, p.slide.on)) delete p.slide;
     }
     this.app.doc.design.joins = joinsOf(this.app.doc.design).filter((j) => bodyExists(this.app.doc.design, j.a) && bodyExists(this.app.doc.design, j.b));
+    pruneChips(this.app.doc.design); // chips on bodies that are gone, wires to parts that are gone
     this.app.doc.design.rackMeshes = this.app.doc.design.rackMeshes.filter((m) => this.app.doc.design.gears.some((g) => g.id === m.gear) && this.app.doc.design.links.some((l) => l.id === m.rack && l.rack));
     this.app.doc.design.points = this.app.doc.design.points.filter(
       (p) =>
@@ -151,8 +156,10 @@ export class PartEditor {
     const group = this.liveGroup();
     if (group && !this.app.selModel.current) return group;
     if (!this.app.selModel.current) return null;
+    const key = partsKey[this.app.selModel.current.kind];
+    if (key === null) return null; // a chip or a wire is copied with its body
     const s = emptyParts();
-    s[partsKey[this.app.selModel.current.kind]].add(this.app.selModel.current.id);
+    s[key].add(this.app.selModel.current.id);
     return s;
   }
 
@@ -223,6 +230,10 @@ export class PartEditor {
     } else if (sel.kind === 'pid') {
       const m = this.app.doc.design.gears.find((g) => g.id === sel.id)?.motor;
       if (m) delete m.pid;
+    } else if (sel.kind === 'chip') {
+      this.app.doc.design.chips = (this.app.doc.design.chips ?? []).filter((c) => c.id !== sel.id); // its wires go with it (removeOrphans)
+    } else if (sel.kind === 'wire') {
+      this.app.doc.design.wires = (this.app.doc.design.wires ?? []).filter((w) => w.id !== sel.id);
     } else {
       this.app.doc.design.springs = this.app.doc.design.springs.filter((l) => l.id !== sel.id);
     }

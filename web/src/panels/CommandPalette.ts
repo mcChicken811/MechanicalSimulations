@@ -141,6 +141,14 @@ export class CommandPalette {
       this.palette.open(x, y, this.entries.bind(this));
       return;
     }
+    if (hit.kind === 'chip' || hit.kind === 'wire') {
+      // a chip or a wire: selected, with the general list (its settings are in the inspector)
+      this.app.selection = hit;
+      this.app.multi = null;
+      this.app.renderInspector();
+      this.palette.open(x, y, this.entries.bind(this));
+      return;
+    }
     const part: Selection = hit.kind === 'lever' || hit.kind === 'pid' ? { kind: 'gear', id: hit.id } : hit;
     if (!this.app.selectionExists(part)) {
       this.palette.open(x, y, this.entries.bind(this));

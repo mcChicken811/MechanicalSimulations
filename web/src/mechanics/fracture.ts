@@ -101,6 +101,22 @@ export function breakBars(src: Design, breaks: { link: number; u: number[] }[]):
       else d.links.push({ ...l, id: ids[i], a, b, mass: m });
       pieces.push({ id: ids[i], from: l.id, u0, u1 });
     }
+    // chips on the bar, and sensor wires' ends on it, go with the piece they sit on (at is in metres from a)
+    const fullLength = Math.sqrt(len2);
+    const onto = (at: [number, number]): { piece: number; at: [number, number] } => {
+      const piece = owner(at[0] / fullLength);
+      return { piece, at: [at[0] - bounds[ids.indexOf(piece)] * fullLength, at[1]] };
+    };
+    for (const c of d.chips ?? [])
+      if (onBar(c.on)) {
+        const r = onto(c.at);
+        [c.on, c.at] = [{ kind: 'link', id: r.piece }, r.at];
+      }
+    for (const w of d.wires ?? [])
+      if (w.to.kind === 'sensor' && w.to.body.kind === 'link' && w.to.body.id === l.id) {
+        const r = onto(w.to.at);
+        [w.to.body, w.to.at] = [{ kind: 'link', id: r.piece }, r.at];
+      }
     for (const { p, piece } of riders) {
       if (onBar(p.pin)) p.pin = { kind: 'link', id: piece };
       if (p.slide && onBar(p.slide.on)) p.slide = { ...p.slide, on: { kind: 'link', id: piece } };

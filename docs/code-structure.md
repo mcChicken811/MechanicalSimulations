@@ -1,6 +1,6 @@
 # Code structure
 
-How the web app's source in `web/src/` fits together: which modules exist, what each one is for, and how they depend on each other. It reflects the code as of 28 November 2026, after the refactoring described in [refactoring-proposal.md](refactoring-proposal.md): 99 modules (about 23,800 lines) plus 12 unit-test files and the browser smoke test (about 3,100 lines).
+How the web app's source in `web/src/` fits together: which modules exist, what each one is for, and how they depend on each other. It reflects the code as of 28 November 2026, after the refactoring described in [refactoring-proposal.md](refactoring-proposal.md): 109 modules (about 25,400 lines) plus 15 unit-test files and the browser smoke test.
 
 The diagrams are written in Mermaid, which GitHub renders. In VS Code they need a Mermaid preview extension.
 
@@ -198,8 +198,8 @@ Sizes are lines of code.
 
 | Module | Lines | Role |
 |---|---:|---|
-| `DesignDocument.ts` | 137 | The design as a document: kept in the browser, brought up to date when read (`normaliseDesign`), its undo history, whether it is saved, its title |
-| `SimulationSession.ts` | 338 | A run: start, play and pause, step in real time, rebuild on a setting change, break bars and carry on, stop; its events |
+| `DesignDocument.ts` | 149 | The design as a document: kept in the browser, brought up to date when read (`normaliseDesign`), its undo history, whether it is saved, its title |
+| `SimulationSession.ts` | 367 | A run: start, play and pause, step in real time, rebuild on a setting change, break bars and carry on, watch the chips' wires every step, stop; its events |
 | `Deriver.ts` | 166 | The current derivation, worked out after each edit (or at once for Play), and typesetting it into the equations panel |
 | `History.ts` | 78 | The run's record, frame by frame, for graphs and the joint forces |
 | `ForceAnalysis.ts` | 227 | Joint forces and loads at any recorded frame, their names and measures, the free-body diagram's arrows |
@@ -216,19 +216,21 @@ Sizes are lines of code.
 |---|---:|---|
 | `Tool.ts` | 13 | The interface every tool has: `press(w, sp)` |
 | `types.ts` | 16 | `ToolName`, `DrawingKind`, `MeshTarget` |
-| `ToolController.ts` | 290 | Routes pointer and key input (see [Input](#input)) |
+| `ToolController.ts` | 298 | Routes pointer and key input (see [Input](#input)) |
 | `SelectTool.ts` | 169 | Picking (stepping through stacked parts), dragging joints, groups and waypoints, box selection |
 | `DrawTool.ts` | 238 | Drawing bars, racks, springs, gears, wheels and propellers, snapping into mesh |
 | `JoinTool.ts` | 62 | Joining two bodies into one, or separating them |
 | `ConstrainTool.ts` | 193 | The Pin and Slider tools in steps, and Free joint |
 | `DimensionTool.ts` | 151 | Showing and dragging dimensions, and their decimals |
 | `InitialStateTool.ts` | 321 | Setting the initial pose and rates through the equations of motion |
-| `PartTools.ts` | 138 | The one-click tools: delete, mass, motor, lever, PID, lock gear, free |
+| `PartTools.ts` | 155 | The one-click tools: delete, mass, motor, lever, PID, lock gear, free (a chip-driven motor takes no lever or controller) |
 | `RunTool.ts` | 112 | Pulling parts and choosing what to measure while it runs or is paused |
 | `DuplicatePlacement.ts` | 84 | A copy (duplicate or import) following the mouse until placed |
 | `PidControllers.ts` | 165 | Choosing a controller's sensor; the controller specs the simulator runs |
-| `PartLocator.ts` | 247 | Where parts are now, and hit testing |
-| `PartEditor.ts` | 252 | Edits the tools share: joints, removing parts, rack meshes, joins, copy, paste, delete, masses |
+| `ChipTool.ts` | 56 | Putting a chip on the body clicked (a bar, gear, wheel, propeller, motor housing) or on the ground |
+| `WireTool.ts` | 157 | Running wires from a chip to a motor, a PID controller or a part to sense; one driver per motor and per controller |
+| `PartLocator.ts` | 310 | Where parts are now (and the pose chips are placed at), and hit testing, chips and wires included |
+| `PartEditor.ts` | 263 | Edits the tools share: joints, removing parts, rack meshes, joins, copy, paste, delete, masses |
 | `Snapper.ts` | 60 | Grid mode (Alt / Option) and snapping |
 | `GroundEditor.ts` | 209 | The ground's waypoints and block, and the contact settings it gives the run |
 
@@ -236,8 +238,8 @@ Sizes are lines of code.
 
 | Module | Lines | Role |
 |---|---:|---|
-| `inspector/Inspector.ts` | 518 | Which section shows; a lever's, PID controller's and propeller's inspector; the measurements while it runs |
-| `inspector/JointSection.ts`, `BarSection.ts`, `SpringSection.ts`, `GearSection.ts`, `GroundSection.ts`, `GroupSection.ts` | 38–152 | A section of the inspector per kind of part |
+| `inspector/Inspector.ts` | 534 | Which section shows; a lever's, PID controller's and propeller's inspector; the measurements while it runs |
+| `inspector/JointSection.ts`, `BarSection.ts`, `SpringSection.ts`, `GearSection.ts`, `GroundSection.ts`, `GroupSection.ts`, `ChipSection.ts`, `WireSection.ts` | 38–152 | A section of the inspector per kind of part (a chip's with its wires; a wire's with its name and length) |
 | `graphs/GraphPanel.ts` | 455 | The graph panel: its state, lazy loading, mouse and placement |
 | `graphs/Plotter.ts` | 576 | Drawing a time graph, a phase plot or a beam diagram on a canvas |
 | `side/SideBar.ts` | 247 | The top block, tool buttons, foldable blocks, the equations panel's fold, sliding panels, the message bar's instruction |
@@ -255,8 +257,8 @@ Sizes are lines of code.
 
 | Module | Lines | Role |
 |---|---:|---|
-| `render.ts` | 388 | The scene and its types, `RenderContext`, `drawScene` (the order of layers), joined bodies' colours and hatching |
-| `parts/bar.ts`, `rack.ts`, `spring.ts`, `gear.ts`, `propeller.ts`, `joint.ts`, `controls.ts` | 70–282 | A renderer per kind of part (gears with wheels, motors and housings; joints with rails, stops and the ground's pins; levers, PID controllers and sensors) |
+| `render.ts` | 395 | The scene and its types, `RenderContext`, `drawScene` (the order of layers), joined bodies' colours and hatching |
+| `parts/bar.ts`, `rack.ts`, `spring.ts`, `gear.ts`, `propeller.ts`, `joint.ts`, `controls.ts`, `chip.ts` | 70–282 | A renderer per kind of part (gears with wheels, motors and housings; joints with rails, stops and the ground's pins; levers, PID controllers and sensors; chips and their wires, sagging with their slack) |
 | `dimensions.ts` | 186 | Dimensions, and which one is under the mouse |
 | `overlays.ts` | 271 | The grid, scale bar, ground line, selection box, trail, copy being placed, force arrows, the pull |
 | `heat.ts` | 79 | Friction heat glowing |
@@ -278,7 +280,7 @@ Sizes are lines of code.
 
 | Module | Lines | Role |
 |---|---:|---|
-| `model.ts` | 597 | The Design: every part as plain data, with labels, defaults and helpers |
+| `model.ts` | 698 | The Design: every part as plain data (chips and wires too), with labels, defaults and helpers |
 | `derive.ts` | 1,125 | Lagrange's equations: coordinates, energies, constraints, the Derivation |
 | `simulate.ts` | 1,003 | `NumericSystem` (compiled equations) and `Simulator` (state, KKT solve, bookkeeping, public API) |
 | `simulate/GroundContact.ts` | 461 | Ground contact: joints, rims and bars on terrain peaks, friction, impacts |
@@ -291,10 +293,13 @@ Sizes are lines of code.
 | `simulate/Stepper.ts` | 142 | The integrators |
 | `forces.ts` | 578 | Joint forces and all loads on a body, by inverse dynamics |
 | `beam.ts` | 176 | Axial force, shear and bending moment along a bar; Euler–Bernoulli deflection |
-| `fracture.ts` | 244 | Where bars break, cutting them, carrying the motion across |
+| `fracture.ts` | 260 | Where bars break, cutting them, carrying the motion across |
 | `initial.ts` | 389 | `PoseEditor`: the Initial state tool's pull, integrated |
-| `fragment.ts` | 150 | Parts of a Design: box selection, extract, paste |
+| `fragment.ts` | 171 | Parts of a Design: box selection, extract, paste (chips go with their body) |
 | `linalg.ts` | 44 | Small dense linear algebra |
+| `chips/anchors.ts` | 121 | Where chips and wire ends are: points fixed on bars, gears, housings or the ground, placed at any pose without allocating |
+| `chips/wiring.ts` | 46 | Dropping chips and wires whose parts are gone; one driver per motor and per PID controller |
+| `chips/WireMonitor.ts` | 106 | Wires during a run: their stretch, and snapping, checked every step |
 
 ### `ui/` and `cas/`
 
@@ -314,7 +319,7 @@ Sizes are lines of code.
 
 ## main.ts
 
-`main.ts` (738 lines) makes the objects in an order where each one's constructor only uses what exists already; everything else is reached through getters, when it is first used. Most of its length is these getters, one per dependency, which keep each class's dependencies explicit. Its own functions coordinate several objects at once:
+`main.ts` (772 lines) makes the objects in an order where each one's constructor only uses what exists already; everything else is reached through getters, when it is first used. Most of its length is these getters, one per dependency, which keep each class's dependencies explicit. Its own functions coordinate several objects at once:
 
 - `designChanged`: after any edit, the design is marked unsaved, the ground gives way under what moved, the design is kept, the equations are derived again and the inspector redrawn.
 - `undo`, `openPreset` (an example), `togglePlay` (ending what editing was under way first).
@@ -323,7 +328,7 @@ Sizes are lines of code.
 
 ## Tests
 
-Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.spec.ts` (Playwright), opens every example and runs it, and works the inspector (every kind of part), the side bar learning when to hide, graphs, phase plots, a beam diagram, drawing, undo, pulling, the right-click list (every block's entries), the gallery and the drawing styles on the built page. It reaches the app through `window.linkageLab`, set at the end of `main.ts`.
+Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.spec.ts` (Playwright), opens every example and runs it, and works the inspector (every kind of part), the side bar learning when to hide, graphs, phase plots, a beam diagram, drawing, undo, pulling, the right-click list (every block's entries), the gallery, the drawing styles, and a chip wired to a joint whose wire snaps, on the built page. It reaches the app through `window.linkageLab`, set at the end of `main.ts`.
 
 | Test | Lines | Covers |
 |---|---:|---|
@@ -332,6 +337,7 @@ Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.
 | `mechanics/forces.test.ts` | 163 | Joint forces |
 | `mechanics/fracture.test.ts` | 131 | Breaking and carrying the motion across |
 | `mechanics/fragment.test.ts` | 126 | Copy and paste |
+| `mechanics/chips/chips.test.ts` | 138 | Anchors, wires snapping, names, pruning, normalising, copying and breaking with chips |
 | `mechanics/integrators.test.ts` | 75 | Each integrator's order and energy behaviour |
 | `cas/poly.test.ts` | 57 | Symbolic algebra |
 | `background/weather.test.ts` | 159 | Weather spells, triggers, snow |

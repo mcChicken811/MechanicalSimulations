@@ -79,6 +79,8 @@ Pick a tool in the left toolbar (or press its key) and click or drag on the canv
 | Lock gear | L | Click a gear or wheel to stop it turning (a braked wheel). Click again to unlock it. |
 | Lever | E | Click a motor to give it a control lever, worked from the dock at the bottom right. On a gear without a motor, a motor is added too. Click the motor again to remove the lever. |
 | PID controller | C | Click a motor to put a PID controller on it, in place of its lever. Then click what it should measure and pick the quantity from the menu. Click the motor again to remove it. |
+| Chip | H | Click a bar, rack, gear, wheel, propeller or motor housing to put a chip on it, or empty space to put it on the ground. A chip has no mass and changes nothing in the equations; it is where a program will run (see *Chips and wires*). |
+| Wire | T | Click a chip, then what its wire goes to: a motor's housing (the chip drives the motor), a PID controller (the chip sets its target), or a joint, bar, rack, gear, wheel or propeller to sense. The chip stays chosen for more wires; Esc lets it go. |
 | Motor | O | Click a gear or wheel to put a motor on it. Click again to remove it. Set its torque and no-load speed in the gear's inspector. |
 | Join bodies | J | Click two bodies (bars, racks or gears) to make them one rigid body, for example two bars welded into an L-shaped arm. Click the same pair again to separate them. (This replaces the old Fix angle tool: designs saved with fixed angles open with those bars joined.) |
 | Delete | D | Click a joint, bar, rack, spring or gear to delete it. |
@@ -508,6 +510,25 @@ Examples:
 Example: **Strandbeest leg driven by a crank motor**. Select the foot, joint G, before pressing Play to draw its walking path.
 
 Another example: **Strandbeest with four legs, gear-coupled and motor-driven**. Four Jansen legs stand one after another, each crank a quarter turn from the next, so the legs step in turn. Each crank carries a gear, and coupling rods join pins at the same place on neighbouring gears. Each pair of gears then forms a parallelogram, so all four cranks turn together, like a locomotive's side rods. A motor on the last gear drives them all. The frame is held still, so the legs step in place.
+
+### Chips and wires
+
+A **chip** is a small board fixed on a body, or on the ground, that will run a program to control the machine: its wires take commands to motors and PID controllers and bring back readings from parts. Programs come in a later version; for now chips and wires are placed, saved, copied and run, and wires snap.
+
+- **Placing a chip:** with the Chip tool (H), click a bar, rack, gear, wheel, propeller or motor housing, or empty space for the ground. It moves rigidly with that body, where it was clicked, and turns with it. It has no mass and adds nothing to the equations of motion.
+- **Wiring it:** with the Wire tool (T), click the chip, then:
+  - **a motor's housing:** the chip drives the motor, in place of a lever. A motor has one driver: a lever, a PID controller or a chip. Wiring a motor that has a lever replaces the lever; a motor with a PID controller is wired through the controller; a second chip can't drive the same motor.
+  - **a PID controller:** the chip sets its target, in place of the controller's lever.
+  - **a joint, bar, rack, gear, wheel or propeller:** the chip senses it, reading the same quantities a PID sensor reads.
+  - **a gear with a motor:** a menu asks whether the chip drives its motor (or sets its PID controller's target) or senses the gear.
+
+  The chip stays chosen, so several wires can be run from it in a row; click it again, or press Esc, when done.
+- **A chip-driven motor** gives no torque until its program commands one. Its speed–torque falloff is that of its torque at full throw, as with a lever, so a command sets both the push and the top speed.
+- **Wire length:** a new wire is 5 m long, or a quarter longer than the distance if its ends are farther apart. It is drawn hanging between its ends, sagging with its slack like a cable (h = √(3/8 · D · slack) for ends D apart, kept within 0.3 D + 4 cm so a long slack wire stays tidy), with a plug at its far end.
+- **Snapping:** while it runs, each wire is measured every step. As its ends draw apart it tightens, drawn heavier and redder past 80 % of its length. Past its length it snaps for the rest of the run: two short ends hang where it was, the message bar says which wire snapped, and a snap sounds. From then on nothing passes along it. Reset puts it back.
+- **Names:** each wire has a name among its chip's topics, from what it reaches: `motor_g3`, `pid_g3`, `joint_b`, `bar_2`, `gear_g1`, with `_2`, `_3` added where two of a chip's wires would share one. Rename it in its inspector (letters, digits and underscores, starting with a letter, as ROS topic names are).
+- **The inspector:** a chip's shows the body it is on, its program rate (100 Hz by default), and its wires, each with what it reaches, its length and, while running, how stretched it is (or that it snapped); **Run a wire…** starts the Wire tool from it. A wire's shows its name, length and how far apart its ends are now.
+- **Editing:** a chip goes wherever its body goes. Copying a body copies the chips on it, with their wires whose far end is copied too. Deleting a body deletes the chips on it and the wires to it. When a bar breaks, a chip on it goes with the piece it sits on. Chips and wires are saved in designs and projects; designs saved before chips existed open with none.
 
 ### Propellers
 

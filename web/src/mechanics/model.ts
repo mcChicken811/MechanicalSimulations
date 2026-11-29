@@ -266,6 +266,93 @@ export interface DPid {
   direction?: 'auto' | 'forward' | 'reverse';
 }
 
+/**
+ * A chip: a massless part fixed on a body (or the ground) that runs a program, wired to motors, PID
+ * controllers and parts. It adds nothing to the equations of motion.
+ */
+export interface DChip {
+  id: number;
+  /** The body it is fixed on (a bar or rack, a gear, wheel or propeller, a motor housing); null for the ground. */
+  on: DBodyRef | null;
+  /**
+   * Where on it (m): along a bar from its joint a, and to the left of a → b; from a gear's centre
+   * in its drawn frame (a housing's likewise, turning with the housing); world x, y on the ground.
+   */
+  at: [number, number];
+  /** How often its program runs (Hz); rounded to whole steps of the integrator. */
+  rateHz: number;
+  /** Its program, if it has one. */
+  program: DProgram | null;
+}
+
+/** A chip's program: Python, blocks or a trained policy, with the files it reads. */
+export type DProgram = (
+  | { kind: 'python'; source: string; fileName?: string }
+  | { kind: 'blocks'; workspace: unknown }
+  | { kind: 'policy'; policy: string }
+) & {
+  /** Files the program reads (data, weights), base64, by name. */
+  attachments?: { name: string; data: string }[];
+};
+
+/** What a wire's far end is on: a motor the chip drives, a PID controller whose target it sets, or a part it senses. */
+export type DWireEnd = { kind: 'motor'; gear: number } | { kind: 'pid'; gear: number } | { kind: 'sensor'; body: DSensor['body']; at: [number, number] };
+
+/** A wire from a chip to what it drives or senses. It snaps if the run stretches it past its length. */
+export interface DWire {
+  id: number;
+  chip: number;
+  to: DWireEnd;
+  /** Longest it stretches before it snaps (m). */
+  length: number;
+  /** Its name among the chip's topics; absent: from what it reaches (wireName). */
+  name?: string;
+}
+
+/** A new chip's program rate (Hz) and a new wire's length (m). */
+export const CHIP_RATE = 100;
+export const WIRE_LENGTH = 5;
+
+/** "C1". */
+export function chipLabel(id: number): string {
+  return `C${id + 1}`;
+}
+
+/** The chip driving the motor on a gear, if one is wired to it. */
+export function chipDriving(d: Design, gear: number): DChip | null {
+  const w = (d.wires ?? []).find((x) => x.to.kind === 'motor' && x.to.gear === gear);
+  return (w && (d.chips ?? []).find((c) => c.id === w.chip)) || null;
+}
+
+/** The chip setting the target of the PID controller on a gear's motor, if one is wired to it. */
+export function chipSettingPid(d: Design, gear: number): DChip | null {
+  const w = (d.wires ?? []).find((x) => x.to.kind === 'pid' && x.to.gear === gear);
+  return (w && (d.chips ?? []).find((c) => c.id === w.chip)) || null;
+}
+
+/**
+ * A wire's name among its chip's topics: its own, or from what it reaches (`motor_g3`, `pid_g3`,
+ * `joint_a`, `bar_2`, `gear_g1`), with `_2`, `_3` … where two of a chip's wires would share one.
+ * Names keep to ROS's letters, digits and underscores.
+ */
+export function wireName(d: Design, w: DWire): string {
+  const base = (x: DWire): string => {
+    if (x.name) return x.name;
+    const t = x.to;
+    if (t.kind === 'motor') return `motor_g${gearLabel(t.gear)}`;
+    if (t.kind === 'pid') return `pid_g${gearLabel(t.gear)}`;
+    if (t.body.kind === 'point') return `joint_${pointLabel(t.body.id).toLowerCase()}`;
+    if (t.body.kind === 'link') return `${d.links.find((l) => l.id === t.body.id)?.rack ? 'rack' : 'bar'}_${linkLabel(t.body.id)}`;
+    const g = d.gears.find((x) => x.id === t.body.id);
+    return g?.propeller ? `propeller_p${gearLabel(t.body.id)}` : g?.wheel ? `wheel_w${gearLabel(t.body.id)}` : `gear_g${gearLabel(t.body.id)}`;
+  };
+  const mine = (d.wires ?? []).filter((x) => x.chip === w.chip).sort((a, b) => a.id - b.id);
+  const name = base(w);
+  const same = mine.filter((x) => base(x) === name);
+  const k = same.findIndex((x) => x.id === w.id);
+  return k > 0 ? `${name}_${k + 1}` : name;
+}
+
 /** Display unit of a quantity. */
 export const QUANTITY_UNIT: Record<Quantity, string> = { x: 'm', y: 'm', angle: '°', vx: 'm/s', vy: 'm/s', omega: '°/s', spin: 'rpm' };
 /** Factor from SI (m, rad, rad/s) to the display unit. */
@@ -336,8 +423,8 @@ export function nextLeverColor(d: Design): string {
 }
 
 /** The torque a motor applies at rest: its lever's setting if it has one. */
-export function motorTorque(m: DMotor): number {
-  if (m.pid) return 0; // set by the controller as it runs
+export function motorTorque(m: DMotor, chipDriven = false): number {
+  if (m.pid || chipDriven) return 0; // set by the controller, or the chip, as it runs
   return m.lever ? m.lever.position * m.lever.scale : m.torque;
 }
 
@@ -513,6 +600,9 @@ export interface Design {
   joins?: DJoin[];
   /** Ground contact; absent when there is no ground. */
   ground?: DGround;
+  /** Chips and their wires (absent in designs saved before chips existed). */
+  chips?: DChip[];
+  wires?: DWire[];
 }
 
 export function emptyDesign(): Design {
@@ -593,5 +683,16 @@ export function linkLength(d: Design, l: { a: number; b: number }): number {
 }
 
 export function cloneDesign(d: Design): Design {
-  return { points: d.points.map((p) => ({ ...p })), links: d.links.map((l) => ({ ...l })), springs: d.springs.map((s) => ({ ...s })), gears: d.gears.map(cloneGear), meshes: d.meshes.map((m) => ({ ...m })), rackMeshes: d.rackMeshes.map((m) => ({ ...m })), joins: (d.joins ?? []).map((j) => ({ id: j.id, a: { ...j.a }, b: { ...j.b } })), ...(d.initialRates ? { initialRates: { ...d.initialRates } } : {}), ...(d.dimensions ? { dimensions: d.dimensions.map((x) => ({ ...x })) } : {}), ...(d.ground ? { ground: { ...d.ground, points: d.ground.points.map((p) => [p[0], p[1]] as [number, number]) } } : {}) };
+  return { points: d.points.map((p) => ({ ...p })), links: d.links.map((l) => ({ ...l })), springs: d.springs.map((s) => ({ ...s })), gears: d.gears.map(cloneGear), meshes: d.meshes.map((m) => ({ ...m })), rackMeshes: d.rackMeshes.map((m) => ({ ...m })), joins: (d.joins ?? []).map((j) => ({ id: j.id, a: { ...j.a }, b: { ...j.b } })), ...(d.initialRates ? { initialRates: { ...d.initialRates } } : {}), ...(d.dimensions ? { dimensions: d.dimensions.map((x) => ({ ...x })) } : {}), ...(d.ground ? { ground: { ...d.ground, points: d.ground.points.map((p) => [p[0], p[1]] as [number, number]) } } : {}), ...(d.chips ? { chips: d.chips.map(cloneChip) } : {}), ...(d.wires ? { wires: d.wires.map(cloneWire) } : {}) };
+}
+
+/** A deep copy of a chip, its program included. */
+export function cloneChip(c: DChip): DChip {
+  return { ...c, on: c.on ? { ...c.on } : null, at: [c.at[0], c.at[1]], program: c.program ? { ...c.program, ...(c.program.attachments ? { attachments: c.program.attachments.map((a) => ({ ...a })) } : {}) } : null };
+}
+
+/** A deep copy of a wire. */
+export function cloneWire(w: DWire): DWire {
+  const to: DWireEnd = w.to.kind === 'sensor' ? { kind: 'sensor', body: { ...w.to.body }, at: [w.to.at[0], w.to.at[1]] } : { ...w.to };
+  return { ...w, to };
 }

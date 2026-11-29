@@ -729,7 +729,8 @@ table.params td {
 }
 
 /* ---- the sensor menu: what a PID controller's sensor can measure on the clicked body ---- */
-#sensor-menu {
+#sensor-menu,
+#wire-menu {
   position: fixed;
   z-index: 20;
   min-width: 190px;
@@ -739,16 +740,19 @@ table.params td {
   gap: 2px;
 }
 
-#sensor-menu[hidden] {
+#sensor-menu[hidden],
+#wire-menu[hidden] {
   display: none;
 }
 
-#sensor-menu .sm-title {
+#sensor-menu .sm-title,
+#wire-menu .sm-title {
   padding: 4px 8px 6px;
   font-weight: 600;
 }
 
-#sensor-menu button {
+#sensor-menu button,
+#wire-menu button {
   display: flex;
   justify-content: space-between;
   gap: 12px;
@@ -761,16 +765,19 @@ table.params td {
   cursor: pointer;
 }
 
-#sensor-menu button span {
+#sensor-menu button span,
+#wire-menu button span {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 
-#sensor-menu button:hover {
+#sensor-menu button:hover,
+#wire-menu button:hover {
   background: var(--accent-soft);
 }
 
-#sensor-menu .sm-cancel {
+#sensor-menu .sm-cancel,
+#wire-menu .sm-cancel {
   color: var(--muted);
   border-top: 1px solid var(--line);
   border-radius: 0 0 6px 6px;

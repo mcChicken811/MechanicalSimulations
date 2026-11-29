@@ -10,6 +10,8 @@ type Lab = {
     links: { id: number; a: number; b: number }[];
     gears: { id: number; center: number; radius: number; propeller?: unknown }[];
     springs: { id: number; a: number; b: number }[];
+    chips?: { id: number; on: { kind: string; id: number } | null }[];
+    wires?: { id: number; chip: number; length: number; to: { kind: string } }[];
   };
   sim: { q: Float64Array; qd: Float64Array } | null;
   running: boolean;
@@ -107,6 +109,40 @@ test('drawing parts, undo, and pulling while running', async ({ page }) => {
   await page.waitForTimeout(300);
   await page.mouse.up();
   expect(await lab(page, (l) => l.simError)).toBeNull();
+  expect(errors).toEqual([]);
+});
+
+test('a chip on a bar, wired to a joint, and its wire snapping when stretched', async ({ page }) => {
+  const errors = await open(page);
+  await openExample(page, 0);
+  await page.locator('#toolbar').hover(); // bring the side bar in, then away again
+  await page.mouse.move(700, 450);
+  // the Chip tool on bar 1's middle, then the Wire tool from the chip to the bar's far joint
+  const at = await barMid(page, 0);
+  await page.keyboard.press('h');
+  await page.mouse.click(...at);
+  expect(await lab(page, (l) => l.design.chips)).toEqual([{ id: 0, on: { kind: 'link', id: 0 }, at: expect.any(Array), rateHz: 100, program: null }]);
+  const joint = await page.evaluate(() => {
+    const l = (window as unknown as { linkageLab: Lab }).linkageLab;
+    const bar = l.design.links.find((x) => x.id === 0)!;
+    const p = l.design.points.find((x) => x.id === bar.b)!;
+    return l.toScreen([p.x, p.y]);
+  });
+  await page.keyboard.press('t');
+  await page.mouse.click(...at);
+  await page.mouse.click(...joint);
+  expect(await lab(page, (l) => l.design.wires!.map((w) => [w.chip, w.to.kind, w.length]))).toEqual([[0, 'sensor', 5]]);
+  await expect(page.locator('#hint')).toContainText('Wired chip C1');
+  await page.keyboard.press('Escape');
+  // a run with slack: nothing snaps; then a wire shorter than the motion stretches it
+  await page.keyboard.press('Space');
+  await page.waitForTimeout(500);
+  expect(await lab(page, (l) => l.simError)).toBeNull();
+  await page.keyboard.press('r');
+  await lab(page, (l) => (l.design.wires![0].length = 0.02));
+  await page.keyboard.press('Space');
+  await expect(page.locator('#hint')).toContainText('snapped', { timeout: 5000 });
+  await page.keyboard.press('r');
   expect(errors).toEqual([]);
 });
 

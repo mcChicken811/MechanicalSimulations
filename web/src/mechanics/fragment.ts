@@ -2,11 +2,12 @@
  * Groups of parts: selecting them, copying them out of a design, and pasting them back in.
  * A copied fragment keeps every constraint among its own parts (ground pins and rails, joints
  * pinned on its gears, gear and rack meshes, joined bodies); constraints to
- * parts that were not copied are left behind.
+ * parts that were not copied are left behind. Chips go with the body they sit on (a chip on the
+ * ground is never copied), and wires with their chip when their far end is copied too.
  *
  * @module
  */
-import { cloneGear, nextId, nextLeverColor, type DBodyRef, type Design } from './model';
+import { cloneChip, cloneGear, cloneWire, nextId, nextLeverColor, type DBodyRef, type Design, type DWire } from './model';
 
 /** A set of parts of a design, by id. */
 export interface PartSet {
@@ -87,7 +88,17 @@ export function extractParts(d: Design, chosen: PartSet): Design {
     rackMeshes: d.rackMeshes.filter((m) => s.gears.has(m.gear) && s.links.has(m.rack)).map((m) => ({ ...m })),
     joins: (d.joins ?? []).filter((j) => hasBody(s, j.a) && hasBody(s, j.b)).map((j) => ({ id: j.id, a: { ...j.a }, b: { ...j.b } })),
     dimensions: (d.dimensions ?? []).filter((x) => s[({ point: 'points', link: 'links', spring: 'springs', gear: 'gears' } as const)[x.kind]].has(x.id)).map((x) => ({ ...x })),
+    ...chipsOf(d, s),
   };
+}
+
+/** The chips on copied bodies, and their wires whose far end is copied too. */
+function chipsOf(d: Design, s: PartSet): Pick<Design, 'chips' | 'wires'> {
+  const chips = (d.chips ?? []).filter((c) => c.on && hasBody(s, c.on));
+  if (!chips.length) return {};
+  const ids = new Set(chips.map((c) => c.id));
+  const endCopied = (w: DWire) => (w.to.kind === 'sensor' ? (w.to.body.kind === 'point' ? s.points.has(w.to.body.id) : w.to.body.kind === 'link' ? s.links.has(w.to.body.id) : s.gears.has(w.to.body.id)) : s.gears.has(w.to.gear));
+  return { chips: chips.map(cloneChip), wires: (d.wires ?? []).filter((w) => ids.has(w.chip) && endCopied(w)).map(cloneWire) };
 }
 
 /** Centre of a fragment's bounding box. */
@@ -145,6 +156,16 @@ export function pasteParts(d: Design, f: Design, dx: number, dy: number): PartSe
   for (const m of f.rackMeshes) d.rackMeshes.push({ id: RM.get(m.id)!, gear: G.get(m.gear)!, rack: L.get(m.rack)! });
   for (const j of f.joins ?? []) (d.joins ??= []).push({ id: J.get(j.id)!, a: body(j.a), b: body(j.b) });
   for (const x of f.dimensions ?? []) (d.dimensions ??= []).push({ ...x, id: ({ point: P, link: L, spring: S, gear: G } as const)[x.kind].get(x.id)! }); // where it was dragged to, too
+  // chips on the pasted bodies, wired to the pasted copies (a copied motor is driven by its copied chip)
+  const C = renumber(f.chips ?? [], d.chips ?? []);
+  const W = renumber(f.wires ?? [], d.wires ?? []);
+  for (const c of f.chips ?? []) (d.chips ??= []).push({ ...cloneChip(c), id: C.get(c.id)!, on: c.on ? body(c.on) : null });
+  for (const w of f.wires ?? []) {
+    const x = cloneWire(w);
+    if (x.to.kind === 'sensor') x.to.body.id = (x.to.body.kind === 'point' ? P : x.to.body.kind === 'link' ? L : G).get(x.to.body.id)!;
+    else x.to.gear = G.get(x.to.gear)!;
+    (d.wires ??= []).push({ ...x, id: W.get(w.id)!, chip: C.get(w.chip)! });
+  }
 
   return { points: new Set(P.values()), links: new Set(L.values()), springs: new Set(S.values()), gears: new Set(G.values()) };
 }

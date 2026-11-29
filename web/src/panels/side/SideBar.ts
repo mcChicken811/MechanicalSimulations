@@ -12,7 +12,7 @@ import type { SimulationSession } from '../../app/SimulationSession';
 import type { Viewport } from '../../app/Viewport';
 import type { Cue } from '../../audio/sound';
 import { clockText } from '../../background/background';
-import { bodyName, emptyDesign, gearLabel } from '../../mechanics/model';
+import { bodyName, chipLabel, emptyDesign, gearLabel } from '../../mechanics/model';
 import type { FrictionSettings } from '../../mechanics/simulate';
 import type { ConstrainTool } from '../../tools/ConstrainTool';
 import type { DimensionTool } from '../../tools/DimensionTool';
@@ -22,6 +22,7 @@ import type { InitialStateTool } from '../../tools/InitialStateTool';
 import type { JoinTool } from '../../tools/JoinTool';
 import type { ToolController } from '../../tools/ToolController';
 import type { ToolName } from '../../tools/types';
+import type { WireTool } from '../../tools/WireTool';
 import { autoHide, type AutoHide } from '../../ui/autohide';
 import { $ } from '../../ui/dom';
 import type { Messages } from '../../ui/messages';
@@ -52,6 +53,7 @@ export interface SideBarApp {
   readonly inspectorEl: HTMLDivElement;
   inspectorPanel: AutoHide | undefined;
   readonly joinTool: JoinTool;
+  readonly wireTool: WireTool;
   readonly messages: Messages;
   readonly pidPick: { gear: number } | null;
   readonly recordState: () => void;
@@ -177,6 +179,8 @@ export class SideBar {
       propeller: 'Click the centre, then the edge of a blade: the blades turn out of the page about an axis square to that line, and push along it (the arrow). In empty space it is a free body; start on a joint to mount it there. Give it a motor (O) to spin it.',
       lever: 'Click a motor (or a gear, which gets a motor) to give it a control lever; its control appears at the bottom right. Drag the control up or down to set the torque, even while it runs. Click the motor again to remove the lever.',
       join: 'Click two bodies (bars, racks or gears) to join them into one. Click the same pair again to separate them.',
+      chip: 'Click a bar, rack, gear, wheel, propeller or motor housing to put a chip on it (it moves with it, and has no mass), or empty space to put it on the ground. Then wire it with the Wire tool (T).',
+      wire: 'Click a chip, then what its wire goes to: a motor\'s housing (the chip drives it), a PID controller (the chip sets its target), or a joint, bar, rack, gear, wheel or propeller to sense. A wire snaps if the motion stretches it past its length.',
     };
   }
 
@@ -233,6 +237,8 @@ export class SideBar {
           ? `Now click what the PID controller on motor M${gearLabel(this.app.pidPick.gear)} should measure: a joint, bar, rack, gear, wheel or propeller (Esc to leave it without a sensor).`
           : this.app.constrainTool.active
           ? this.app.constrainTool.hint()
+          : this.app.toolCtl.tool === 'wire' && this.app.wireTool.from !== null
+          ? `Wiring chip ${chipLabel(this.app.wireTool.from)}: click a motor's housing, a PID controller, or a part to sense. Click the chip again, or press Esc, when done.`
           : this.app.toolCtl.tool === 'join' && this.app.joinTool.first
           ? `Now click the body to join to ${bodyName(this.app.doc.design, this.app.joinTool.first)} (or ${bodyName(this.app.doc.design, this.app.joinTool.first)} again to cancel).`
           : this.hints[this.app.toolCtl.tool]);

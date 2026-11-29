@@ -45,6 +45,8 @@ import { SelectTool } from './tools/SelectTool';
 import { DimensionTool } from './tools/DimensionTool';
 import { ToolController } from './tools/ToolController';
 import { PartTools } from './tools/PartTools';
+import { ChipTool } from './tools/ChipTool';
+import { WireTool } from './tools/WireTool';
 import { RunTool } from './tools/RunTool';
 import { BackgroundBlock } from './panels/side/BackgroundBlock';
 import { SimulationBlock } from './panels/side/SimulationBlock';
@@ -101,6 +103,15 @@ const inspectorView: Inspector = new Inspector({
   get inspectorEl() { return inspectorEl; },
   get levers() { return levers; },
   get locate() { return locate; },
+  get messages() { return messages; },
+  get startWiring() {
+    return (chip: number) => {
+      toolCtl.setTool('wire');
+      wireTool.from = chip;
+      sideBar.refreshControls();
+    };
+  },
+  get wireStretch() { return (id: number) => session.wires?.stretch(id) ?? NaN; },
   get pids() { return pids; },
   get selModel() { return selModel; },
   get session() { return session; },
@@ -185,8 +196,27 @@ const partTools: PartTools = new PartTools({
   get sfx() { return sfx; },
   get startSensorPick() { return pids.startPick.bind(pids); },
   get constrainTool() { return constrainTool; },
+  get messages() { return messages; },
+});
+const chipTool: ChipTool = new ChipTool({
+  get designChanged() { return designChanged; },
+  get doc() { return doc; },
+  get locate() { return locate; },
+  get selModel() { return selModel; },
+  get sfx() { return sfx; },
+});
+const wireTool: WireTool = new WireTool({
+  get designChanged() { return designChanged; },
+  get doc() { return doc; },
+  get locate() { return locate; },
+  get messages() { return messages; },
+  get refreshControls() { return sideBar.refreshControls.bind(sideBar); },
+  get selModel() { return selModel; },
+  get sfx() { return sfx; },
 });
 const toolCtl: ToolController = new ToolController({
+  get chipTool() { return chipTool; },
+  get wireTool() { return wireTool; },
   get runTool() { return runTool; },
   get partTools() { return partTools; },
   get bgEditor() { return bgBlock.bgEditor; },
@@ -536,6 +566,7 @@ const sideBar: SideBar = new SideBar({
   get inspectorEl() { return inspectorEl; },
   get inspectorPanel() { return inspectorView.panel; },
   set inspectorPanel(v) { inspectorView.panel = v; },
+  get wireTool() { return wireTool; },
   get joinTool() { return joinTool; },
   get messages() { return messages; },
   get pidPick() { return pids.picking; },
@@ -627,6 +658,7 @@ pids.sensorMenu.id = 'sensor-menu';
 pids.sensorMenu.className = 'panel';
 pids.sensorMenu.hidden = true;
 document.body.append(pids.sensorMenu);
+document.body.append(wireTool.menu);
 const levers: LeverDock = new LeverDock({
   get derivation() { return deriver.derivation; },
   get design() { return doc.design; },

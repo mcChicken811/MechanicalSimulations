@@ -1,6 +1,7 @@
 import type { DesignDocument } from '../app/DesignDocument';
 import type { SelectionModel } from '../app/SelectionModel';
-import { LEVER_TARGET_SCALE, nextLeverColor, pidTarget, propellerMotor } from '../mechanics/model';
+import { chipDriving, chipLabel, chipSettingPid, gearLabel, LEVER_TARGET_SCALE, nextLeverColor, pidTarget, propellerMotor } from '../mechanics/model';
+import type { Messages } from '../ui/messages';
 import type { Vec } from '../render/render';
 import type { Cue } from '../audio/sound';
 import type { ConstrainTool } from './ConstrainTool';
@@ -24,6 +25,7 @@ export interface PartToolsApp {
   readonly sfx: (c: Cue) => void;
   readonly startSensorPick: (gear: number) => void;
   readonly constrainTool: ConstrainTool;
+  readonly messages: Messages;
 }
 
 /** The one-click tools, one method each. */
@@ -64,6 +66,11 @@ export class PartTools {
     const onPid = this.app.locate.pid(w) ?? (onLever?.motor?.pid ? onLever : null);
     if (onPid?.motor?.pid) {
       const pc = onPid.motor.pid;
+      const chip = chipSettingPid(this.app.doc.design, onPid.id);
+      if (chip) {
+        this.app.messages.notify(`Chip ${chipLabel(chip.id)} sets this PID controller's target, so it takes no lever. Delete its wire first.`);
+        return;
+      }
       this.app.doc.pushUndo();
       this.app.sfx(pc.lever ? 'delete' : 'lever');
       if (pc.lever) {
@@ -79,6 +86,11 @@ export class PartTools {
     }
     const g = onLever ?? this.app.locate.propeller(w) ?? this.app.locate.housing(w) ?? ((pid !== null && this.app.doc.design.gears.find((x) => x.center === pid)) || this.app.locate.gear(w));
     if (!g) return;
+    const chip = chipDriving(this.app.doc.design, g.id);
+    if (chip && !g.motor?.lever) {
+      this.app.messages.notify(`Chip ${chipLabel(chip.id)} drives motor M${gearLabel(g.id)}, so it takes no lever. Delete its wire first.`);
+      return;
+    }
     this.app.doc.pushUndo();
     this.app.sfx(g.motor?.lever ? 'delete' : 'lever');
     if (g.motor?.lever) {
@@ -100,6 +112,11 @@ export class PartTools {
     const pid = this.app.locate.joint(w);
     const g = this.app.locate.pid(w) ?? this.app.locate.lever(w) ?? this.app.locate.propeller(w) ?? this.app.locate.housing(w) ?? ((pid !== null && this.app.doc.design.gears.find((x) => x.center === pid)) || this.app.locate.gear(w));
     if (!g) return;
+    const chip = chipDriving(this.app.doc.design, g.id);
+    if (chip && !g.motor?.pid) {
+      this.app.messages.notify(`Chip ${chipLabel(chip.id)} drives motor M${gearLabel(g.id)}, so it takes no PID controller. Delete its wire first, or wire the chip to a controller.`);
+      return;
+    }
     this.app.doc.pushUndo();
     if (g.motor?.pid) {
       this.app.sfx('delete');

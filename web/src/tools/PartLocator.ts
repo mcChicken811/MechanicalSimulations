@@ -8,7 +8,9 @@
 import type { DesignDocument } from '../app/DesignDocument';
 import type { SimulationSession } from '../app/SimulationSession';
 import type { Viewport } from '../app/Viewport';
-import { bodyName, type DGear, gearLabel, gearName, leverOf, motorHousingRadius, pointLabel, springLabel } from '../mechanics/model';
+import type { Pose } from '../mechanics/chips/anchors';
+import { bodyName, chipLabel, type DChip, type DGear, type DWire, gearLabel, gearName, leverOf, motorHousingRadius, pointLabel, springLabel, wireName } from '../mechanics/model';
+import { CHIP_SIZE, chipPlace, wireEnds, wirePoints } from '../render/parts/chip';
 import { leverGeometry, pidGeometry, segmentDistance, type Selection, toScreen, type Vec } from '../render/render';
 import type { InitialStateTool } from './InitialStateTool';
 
@@ -24,6 +26,14 @@ export interface PartLocatorApp {
 /** Positions of the parts now, and hit testing. */
 export class PartLocator {
   constructor(private readonly app: PartLocatorApp) {}
+
+  /** The pose parts are at now, for placing chips and wire ends. */
+  readonly pose: Pose = {
+    x: (id) => this.pos(id)[0],
+    y: (id) => this.pos(id)[1],
+    gearAngle: (id) => this.gearAngle(id),
+    motorAngle: (id) => this.motorAngle(id),
+  };
 
   pos(id: number): Vec {
     const s = this.app.session.positions.get(id);
@@ -125,6 +135,7 @@ export class PartLocator {
     const add = (s: Selection) => {
       if (!out.some((x) => x !== 'ground' && x.kind === s.kind && x.id === s.id)) out.push(s);
     };
+    this.chipsAt(w).forEach((c) => add({ kind: 'chip', id: c.id }));
     this.leversAt(w).forEach((g) => add({ kind: 'lever', id: g.id }));
     this.pidsAt(w).forEach((g) => add({ kind: 'pid', id: g.id }));
     this.app.doc.design.points
@@ -134,6 +145,7 @@ export class PartLocator {
       .forEach((x) => add({ kind: 'point', id: x.id }));
     this.segmentsAt(w, this.app.doc.design.links).forEach((id) => add({ kind: 'link', id }));
     this.segmentsAt(w, this.app.doc.design.springs).forEach((id) => add({ kind: 'spring', id }));
+    this.wiresAt(w).forEach((x) => add({ kind: 'wire', id: x.id }));
     [...this.propellersAt(w), ...this.gearsAt(w), ...this.housingsAt(w)].forEach((g) => add({ kind: 'gear', id: g.id }));
     if (this.app.doc.design.ground && this.app.groundDistance(w) < 8) out.push('ground');
     return out;
@@ -155,10 +167,59 @@ export class PartLocator {
         return `lever L${gearLabel(x.id)}`;
       case 'pid':
         return `the PID controller on motor M${gearLabel(x.id)}`;
+      case 'chip':
+        return `chip ${chipLabel(x.id)}`;
+      case 'wire': {
+        const wi = this.app.doc.design.wires?.find((y) => y.id === x.id);
+        return wi ? `wire ${wireName(this.app.doc.design, wi)}` : 'a wire';
+      }
     }
   }
 
+  /** The chips whose board contains w, topmost (last drawn) first. */
+  chipsAt(w: Vec): DChip[] {
+    const d = this.app.doc.design;
+    const v = this.app.viewport.view;
+    return (d.chips ?? [])
+      .filter((c) => {
+        const at = chipPlace(d, c, this.pose);
+        if (!at) return false;
+        const [p, q] = [toScreen(v, at), toScreen(v, w)];
+        return Math.abs(q[0] - p[0]) <= CHIP_SIZE.w / 2 + 3 && Math.abs(q[1] - p[1]) <= CHIP_SIZE.h / 2 + 4;
+      })
+      .reverse();
+  }
+
+  chip(w: Vec): DChip | null {
+    return this.chipsAt(w)[0] ?? null;
+  }
+
+  /** The wires whose drawn curve passes within a few pixels of w, nearest first. */
+  wiresAt(w: Vec): DWire[] {
+    const d = this.app.doc.design;
+    const v = this.app.viewport.view;
+    const q = toScreen(v, w);
+    return (d.wires ?? [])
+      .map((x) => {
+        const ends = wireEnds(d, x, this.pose);
+        if (!ends) return { x, dist: Infinity };
+        const pts = wirePoints(ends[0], ends[1], x.length).map((p) => toScreen(v, p));
+        let dist = Infinity;
+        for (let i = 1; i < pts.length; i++) dist = Math.min(dist, segmentDistance(q, pts[i - 1], pts[i]).d);
+        return { x, dist };
+      })
+      .filter((r) => r.dist < 6)
+      .sort((a, b) => a.dist - b.dist)
+      .map((r) => r.x);
+  }
+
+  wire(w: Vec): DWire | null {
+    return this.wiresAt(w)[0] ?? null;
+  }
+
   at(w: Vec): Selection | null {
+    const ch = this.chip(w); // small, and drawn over everything
+    if (ch) return { kind: 'chip', id: ch.id };
     const lv = this.lever(w); // small, and drawn on top
     if (lv) return { kind: 'lever', id: lv.id };
     const pc = this.pid(w);
@@ -169,6 +230,8 @@ export class PartLocator {
     if (l) return { kind: 'link', id: l.id };
     const sp = this.spring(w);
     if (sp) return { kind: 'spring', id: sp.id };
+    const wi = this.wire(w);
+    if (wi) return { kind: 'wire', id: wi.id };
     const g = this.propeller(w) ?? this.gear(w) ?? this.housing(w); // a motor's housing selects its gear (with the motor's settings)
     return g ? { kind: 'gear', id: g.id } : null;
   }

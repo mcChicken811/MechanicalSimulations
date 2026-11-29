@@ -181,6 +181,7 @@ export class FrameLoop {
       spinRate: (id: number) => this.app.simSpinRate(id) ?? 0,
       thrust: (id: number) => (this.app.session.sim ? (this.app.session.sim.thrust.get(id) ?? 0) : undefined),
       heat: this.app.session.sim ? this.app.session.heat : null,
+      wireStretch: (id: number) => this.app.session.wires?.stretch(id) ?? NaN,
       grab: grabScene,
       simulating: !!this.app.session.sim,
       labels: this.app.settings.labels,

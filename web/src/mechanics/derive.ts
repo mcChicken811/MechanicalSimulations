@@ -1020,15 +1020,17 @@ export function* deriveSteps(design: Design, opts: DeriveOptions): Generator<num
       warnings.push(gr.propeller ? `Propeller P${lab} is braked, so its motor cannot spin it.` : gr.locked ? `Gear g${lab} is locked, so its motor cannot turn it.` : `Motor M${lab} cannot turn gear g${lab}: the gear and the motor's housing are held together.`);
       continue;
     }
-    const tau = param(`tau${gr.id}`, `\\tau_{\\mathrm{g}${lab}}`, motorTorque(gr.motor), 'N·m');
+    const chipDriven = (design.wires ?? []).some((w) => w.to.kind === 'motor' && w.to.gear === gr.id);
+    const tau = param(`tau${gr.id}`, `\\tau_{\\mathrm{g}${lab}}`, motorTorque(gr.motor, chipDriven), 'N·m');
     let torque = tau;
     let b: string | null = null;
     if (gr.motor.noLoadRpm > 0) {
       // the torque falls linearly to zero at the no-load speed, reached turning the way τ pushes:
       // b = |τ| / Ω (a clockwise motor, τ < 0, runs free at ω = −Ω). With a lever, b = scale / Ω
-      // whatever its position, so the lever sets the free speed too, as voltage does in a DC motor.
+      // whatever its position, so the lever sets the free speed too, as voltage does in a DC motor;
+      // a chip's command works the same way, with its full throw the motor's torque.
       b = `bm${gr.id}`;
-      const full = gr.motor.lever ? Math.abs(gr.motor.lever.scale) : Math.abs(gr.motor.torque);
+      const full = gr.motor.lever && !chipDriven ? Math.abs(gr.motor.lever.scale) : Math.abs(gr.motor.torque);
       const bp = param(b, `b_{\\mathrm{g}${lab}}`, full / ((gr.motor.noLoadRpm * 2 * Math.PI) / 60), 'N·m·s');
       torque = torque.sub(bp.mul(timeDerivative(rel, qs, qds)));
     }

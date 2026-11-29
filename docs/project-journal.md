@@ -266,6 +266,12 @@ Each bug with its symptom, its cause and the fix.
 
 ### Saturday 29 November: chips and training
 
+**00:18 · Chips and wires (chips plan, phase C1)** → [docs/project-description.md](project-description.md#chips-and-wires), [docs/programmable-chips-plan.md](programmable-chips-plan.md)
+- The Chip tool (H) puts a massless chip on a bar, gear, wheel, propeller, motor housing or the ground; the Wire tool (T) runs wires from it to a motor (the chip drives it, in place of a lever), a PID controller (the chip sets its target) or a part to sense. One driver per motor and per controller. A chip-driven motor gives no torque until a program commands one, its falloff that of its full torque, as a lever's.
+- Wires hang with the sag of a cable of their length and tighten as their ends draw apart; while running, each is measured every step (`mechanics/chips/WireMonitor.ts`, no garbage) and snaps past its length for the rest of the run, with a message and the snap sound. Anchors (`mechanics/chips/anchors.ts`) are resolved once, then placed at any pose.
+- Chips go with their body: copied with it, deleted with it, moved to their piece when a bar breaks; saved in designs and projects, older designs opening with none. Inspector sections for chips (rate, wires) and wires (name, length, ends apart now). No programs yet.
+- Tests: 230 unit (8 new: anchors, a falling mass snapping its wire at the predicted 0.42 s, names, pruning, normalising, copying, breaking, a chip-driven motor's parameters), 49 in the browser (a chip on a bar wired to a joint, and its wire snapping).
+
 **00:04 · The web app moves into `web/`**
 - The repository now has one top-level folder per language, as the training plan needs: `web/` (the app: `src/`, `e2e/`, `dist/`, its package and settings), with `python/` and `cpp/` to come. Every `npm` command runs from `web/`, and the built app is `web/dist/index.html`. Nothing in the app changed: 222 unit tests and 48 browser tests pass from the new place.
 

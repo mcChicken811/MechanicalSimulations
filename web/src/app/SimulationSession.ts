@@ -7,8 +7,9 @@
  * @module
  */
 import { peak } from '../mechanics/beam';
+import { WireMonitor } from '../mechanics/chips/WireMonitor';
 import { breakBars, breakPoints, transferState } from '../mechanics/fracture';
-import { bodyName, cloneDesign, type Design, gearName, pointLabel } from '../mechanics/model';
+import { bodyName, chipLabel, cloneDesign, type Design, gearName, pointLabel, wireName } from '../mechanics/model';
 import { type ControllerSpec, type FrictionSettings, type GroundSettings, type Heat, type Integrator, INTEGRATORS, NumericSystem, Simulator } from '../mechanics/simulate';
 import { $ } from '../ui/dom';
 import type { Messages } from '../ui/messages';
@@ -59,6 +60,8 @@ export interface SimulationSessionApp {
 
 /** The simulation run, if any, and how it is stepped. */
 export class SimulationSession {
+  /** The wires of the run, watched every step for snapping; null with none. */
+  wires: WireMonitor | null = null;
   private readonly listeners: [SessionEvent, () => void][] = [];
   readonly stepping: { integrator: Integrator; h: number; tolerance: number };
   /** Simulated time owed to the clock (s): carried from frame to frame, so any step keeps real time. */
@@ -134,6 +137,7 @@ export class SimulationSession {
     this.app.resetHistory();
     this.app.recordState();
     this.sim.setControllers(this.app.controllerSpecs());
+    this.wires = this.app.design.wires?.length ? new WireMonitor(this.app.design, this.sim) : null;
     for (const c of this.sim.controllers)
       if (c.sign === 0) this.app.messages.notify(`${gearName(this.app.design, c.motor)}'s motor cannot move what its PID controller measures here, so the controller does nothing. Set its pushing direction to Forward or Reverse to drive it anyway.`);
     if (this.sim.ground && this.app.belowGround()) this.app.messages.notify('Some joints start below the ground, so it pushes them up.');
@@ -149,6 +153,7 @@ export class SimulationSession {
 
   stop() {
     this.sim = null;
+    this.wires = null;
     if (this.unbroken) {
       // the bars as drawn again (keeping what was edited while it ran)
       this.app.design = this.app.persistable();
@@ -195,6 +200,7 @@ export class SimulationSession {
     next.motorWork = this.sim.motorWork; // the energy budget carries on across a parameter change
     next.airWork = this.sim.airWork;
     next.setControllers(this.app.controllerSpecs(), this.sim.controllers);
+    this.wires?.rebind(this.app.design, next);
     // same topology (only parameters changed), so the heat carries over
     if (next.jointHeat.length === this.sim.jointHeat.length && next.meshHeat.length === this.sim.meshHeat.length) {
       next.jointHeat.set(this.sim.jointHeat);
@@ -202,6 +208,25 @@ export class SimulationSession {
       next.dissipated = this.sim.dissipated;
     }
     this.sim = next;
+  }
+
+  /** The solver could not take a step: stop, and say why. */
+  private stepFailed() {
+    this.running = false;
+    this.error = 'The solver hit a singular configuration (for example a fully stretched loop). Press Reset to edit.';
+    this.app.sfx('error');
+    this.app.refreshControls();
+  }
+
+  /** Wires that just snapped: say which, with the sound of it. */
+  private wiresSnapped(ids: readonly number[]) {
+    const d = this.app.design;
+    const names = ids.flatMap((id) => {
+      const w = d.wires?.find((x) => x.id === id);
+      return w ? [`${wireName(d, w)} of chip ${chipLabel(w.chip)}`] : [];
+    });
+    this.app.messages.notify(`Wire ${names.join(' and ')} snapped: stretched past ${ids.length === 1 ? 'its' : 'their'} length. Nothing passes along ${ids.length === 1 ? 'it' : 'them'} until Reset.`);
+    this.app.sfx('snap');
   }
 
   advance(seconds: number) {
@@ -220,11 +245,12 @@ export class SimulationSession {
     for (let i = 0; i < steps; i++) {
       if (this.app.trail.id >= 0) this.app.recordTrail(this.sim);
       if (!this.sim.step(h)) {
-        this.running = false;
-        this.error = 'The solver hit a singular configuration (for example a fully stretched loop). Press Reset to edit.';
-        this.app.sfx('error');
-        this.app.refreshControls();
+        this.stepFailed();
         break;
+      }
+      if (this.wires) {
+        const snapped = this.wires.check();
+        if (snapped.length) this.wiresSnapped(snapped);
       }
     }
     if (this.app.trail.id >= 0) this.app.recordTrail(this.sim);
@@ -325,6 +351,7 @@ export class SimulationSession {
       }
     }
     this.sim = next;
+    this.wires?.rebind(this.app.design, next);
     this.app.resetHistory();
     this.app.recordState();
     this.positions = this.sim.jointPositions();

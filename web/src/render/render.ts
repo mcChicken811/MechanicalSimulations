@@ -12,6 +12,7 @@ import { drawDimensions } from './dimensions';
 import { drawHeat } from './heat';
 import { propellerFrame, propellerMotorBox, propellerHub, propellerBlade } from './parts/propeller';
 import { drawRack, rackShape } from './parts/rack';
+import { type ChipStatus, drawChips } from './parts/chip';
 import { drawSensor } from './parts/controls';
 import { toothPhases, drawHousing, drawGears } from './parts/gear';
 import { drawBar, drawBeamShade, barPath } from './parts/bar';
@@ -38,7 +39,7 @@ export type Vec = [number, number];
 export const toScreen = (v: View, [x, y]: Vec): Vec => [v.ox + x * v.scale, v.oy - y * v.scale];
 export const toWorld = (v: View, [sx, sy]: Vec): Vec => [(sx - v.ox) / v.scale, (v.oy - sy) / v.scale];
 
-export type Selection = { kind: 'point'; id: number } | { kind: 'link'; id: number } | { kind: 'spring'; id: number } | { kind: 'gear'; id: number } | { kind: 'lever'; id: number } | { kind: 'pid'; id: number }; // a lever's and a PID controller's id is its motor's gear
+export type Selection = { kind: 'point'; id: number } | { kind: 'link'; id: number } | { kind: 'spring'; id: number } | { kind: 'gear'; id: number } | { kind: 'lever'; id: number } | { kind: 'pid'; id: number } | { kind: 'chip'; id: number } | { kind: 'wire'; id: number }; // a lever's and a PID controller's id is its motor's gear
 
 export interface Scene {
   design: Design;
@@ -57,6 +58,10 @@ export interface Scene {
   spinRate?: (id: number) => number;
   /** A propeller's thrust along its axis (N) while running, for its arrow. */
   thrust?: (id: number) => number | undefined;
+  /** A wire's distance over its length while running (Infinity once snapped); NaN or absent while editing. */
+  wireStretch?: (id: number) => number;
+  /** A chip's status light. */
+  chipStatus?: (id: number) => ChipStatus;
   /** Temperature rise (K) of joints and gear meshes from friction, while simulating. */
   heat?: Heat | null;
   grab: { at: Vec; to: Vec; force: Vec } | null;
@@ -113,10 +118,11 @@ export interface Scene {
   ink?: InkStyle | null;
 }
 
-const partsKey = { point: 'points', link: 'links', spring: 'springs', gear: 'gears', lever: 'gears', pid: 'gears' } as const;
+const partsKey = { point: 'points', link: 'links', spring: 'springs', gear: 'gears', lever: 'gears', pid: 'gears', chip: null, wire: null } as const; // chips and wires go with their bodies, never chosen in a group
 /** Whether a part is the selection or one of the parts chosen together. */
 export function isSelected(s: Scene, kind: Selection['kind'], id: number): boolean {
-  return (s.selection?.kind === kind && s.selection.id === id) || !!s.multi?.[partsKey[kind]].has(id);
+  const key = partsKey[kind];
+  return (s.selection?.kind === kind && s.selection.id === id) || (key !== null && !!s.multi?.[key].has(id));
 }
 
 /**
@@ -258,6 +264,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, w: number, h: number, v
   if (s.heat) drawHeat(rc, ctx, v, s, s.heat);
   for (const p of s.design.points) drawJoint(rc, ctx, v, s, p);
   for (const g of s.design.gears) if (g.motor?.pid?.sensor) drawSensor(ctx, v, s, g); // on top: its light shows
+  drawChips(ctx, v, s); // chips and their wires, over the machine
   if (s.dimensionDigits != null) drawDimensions(ctx, v, s, s.dimensionDigits);
   if (s.grab) drawGrab(ctx, v, s.grab);
   if (s.railPreview) drawRailPreview(ctx, w, h, v, s.railPreview);

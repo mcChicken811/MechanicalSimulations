@@ -82,7 +82,7 @@ export class DimensionTool {
       return;
     }
     const hit = this.app.locate.at(w);
-    if (!hit || hit.kind === 'lever' || hit.kind === 'pid') return;
+    if (!hit || hit.kind === 'lever' || hit.kind === 'pid' || hit.kind === 'chip' || hit.kind === 'wire') return;
     this.pressing = { target: { kind: hit.kind, id: hit.id }, downSp: sp, live: false };
   }
 

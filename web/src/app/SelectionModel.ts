@@ -28,7 +28,8 @@ export class SelectionModel {
 
   /** Whether a selected part is still in the design. */
   exists(s: Selection): boolean {
-    const list = { point: this.app.doc.design.points, link: this.app.doc.design.links, spring: this.app.doc.design.springs, gear: this.app.doc.design.gears, lever: this.app.doc.design.gears, pid: this.app.doc.design.gears }[s.kind];
+    const d = this.app.doc.design;
+    const list = { point: d.points, link: d.links, spring: d.springs, gear: d.gears, lever: d.gears, pid: d.gears, chip: d.chips ?? [], wire: d.wires ?? [] }[s.kind];
     return !!list?.some((x) => x.id === s.id);
   }
 }
