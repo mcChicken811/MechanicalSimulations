@@ -5,7 +5,8 @@
  * @module
  */
 import type { Inspector, InspectorApp } from './Inspector';
-import { bodyName, chipLabel, gearLabel, pointLabel, wireName, type DWire } from '../../mechanics/model';
+import { bodyName, chipLabel, type DProgram, gearLabel, pointLabel, wireName, type DWire } from '../../mechanics/model';
+import { policyDoc } from '../../programs/ChipProgram';
 import { esc } from '../../ui/dom';
 
 /** What a wire reaches, in words. */
@@ -26,6 +27,14 @@ export function stretchText(app: InspectorApp, w: DWire): string {
 
 /** A chip: its body, its program's rate, its wires. */
 export class ChipSection {
+  /** What a chip's program is, in words. */
+  private programText(p: DProgram | null): string {
+    if (!p) return '<span class="muted">none</span>';
+    const doc = policyDoc(p);
+    if (!doc) return esc(`${p.kind} program`);
+    return `policy <span class="muted">(${esc(doc.algorithm.toUpperCase())}${doc.trainedSteps !== undefined ? `, ${doc.trainedSteps.toLocaleString()} steps` : ''}${doc.evalReturn !== undefined ? `, evaluation return ${doc.evalReturn.toFixed(1)}` : ''}; observes ${doc.observations.length}, commands ${doc.actions.map((a) => esc(a.topic)).join(', ')})</span>`;
+  }
+
   constructor(
     private readonly app: InspectorApp,
     private readonly inspector: Inspector,
@@ -41,7 +50,7 @@ export class ChipSection {
     this.app.inspectorEl.innerHTML = `
       <h4>Chip ${chipLabel(id)} <span class="muted">(on ${esc(on)})</span></h4>
       <label class="field">Program rate (Hz)<input id="i-rate" type="number" min="1" max="1000" step="10" value="${c.rateHz}" ${disabled}></label>
-      <div class="field"><span>Program</span><span class="muted">${c.program ? esc(c.program.kind) : 'none yet'}</span></div>
+      <div class="field"><span>Program</span><span>${this.programText(c.program)} <button id="i-loadpolicy" title="Put a trained policy on this chip: choose its .json and .npz (a checkpoint of a training run)" ${disabled}>Load policy files…</button>${c.program ? ` <button id="i-noprogram" title="Take the program off this chip" ${disabled}>Remove</button>` : ''}</span></div>
       <div class="field"><span>Wires</span><span>${wires.length ? '' : '<span class="muted">none</span> '}<button id="i-wire" ${disabled}>Run a wire…</button></span></div>
       ${wires
         .map((w) => {
@@ -66,6 +75,12 @@ export class ChipSection {
       }),
     );
     this.app.inspectorEl.querySelector('#i-wire')?.addEventListener('click', () => this.app.startWiring(id));
+    this.app.inspectorEl.querySelector('#i-loadpolicy')?.addEventListener('click', () => void this.app.loadPolicyFiles(id));
+    this.app.inspectorEl.querySelector('#i-noprogram')?.addEventListener('click', () => {
+      this.app.doc.pushUndo();
+      c.program = null;
+      this.app.designChanged({ keepInspector: true });
+    });
     return true;
   }
 }

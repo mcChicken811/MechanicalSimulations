@@ -5,6 +5,8 @@
  * - `node dist/headless.mjs export <design or project .json | --example NAME> <out.llpkg> [--gravity m/s²] [--damping 1/s] [--step s] [--integrator NAME]`:
  *   package a design for training, as the app's Export package does.
  * - `node dist/headless.mjs serve`: the training engine, over standard input and output (EngineServer.ts).
+ * - `node dist/headless.mjs policy NAME.json NAME.npz '[[obs…], …]'`: a policy's commands for observations, as a chip computes
+ *   them (JSON on standard output), to check the app's evaluation against Python's.
  *
  * @module
  */
@@ -16,6 +18,7 @@ import { defaultFriction, type Integrator, INTEGRATORS } from '../mechanics/simu
 import { readFile as readDesignFile } from '../ui/files';
 import { presets } from '../ui/presets';
 import { serveFrames } from './EngineServer';
+import { PolicyNetwork } from '../programs/PolicyNetwork';
 
 /** The value after a flag, if given. */
 function flag(args: string[], name: string): string | undefined {
@@ -63,6 +66,16 @@ async function main() {
     for (const p of presets) process.stdout.write(`${p.name}\n`);
   } else if (cmd === 'export') {
     await exportPackage(args);
+  } else if (cmd === 'policy') {
+    const [json, npz, obs] = args;
+    const net = await PolicyNetwork.read(await readFile(json), await readFile(npz));
+    const rows = JSON.parse(obs) as number[][];
+    const out = rows.map((o) => {
+      const a = new Float64Array(net.doc.actions.length);
+      net.act(o, a);
+      return [...a];
+    });
+    process.stdout.write(`${JSON.stringify(out)}\n`);
   } else if (cmd === 'serve') {
     // standard output carries the protocol: anything logged goes to standard error
     console.log = console.info = console.warn = (...a: unknown[]) => process.stderr.write(`${a.join(' ')}\n`);

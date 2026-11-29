@@ -10,7 +10,7 @@ type Lab = {
     links: { id: number; a: number; b: number }[];
     gears: { id: number; center: number; radius: number; propeller?: unknown }[];
     springs: { id: number; a: number; b: number }[];
-    chips?: { id: number; on: { kind: string; id: number } | null }[];
+    chips?: { id: number; on: { kind: string; id: number } | null; program?: { kind: string } | null }[];
     wires?: { id: number; chip: number; length: number; to: { kind: string } }[];
   };
   sim: { q: Float64Array; qd: Float64Array } | null;
@@ -196,6 +196,9 @@ test('opening a training run and replaying a recorded episode', async ({ page })
     { name: 'run9/metrics.jsonl', data: enc.encode('{"step":4096,"time":1,"return":-250}\n{"step":8192,"time":2,"return":-120,"eval_return":5}\n') },
     { name: 'run9/episodes/index.json', data: enc.encode(JSON.stringify([{ kind: 'eval', number: 0, step: 4096, return: 5, length: 50, why: 'time', file: 'eval-00000.npz', frames: n }])) },
     { name: 'run9/episodes/eval-00000.npz', data: episode },
+    // a small policy, as a checkpoint: observes the bar's x, y and ω, commands the motor
+    { name: 'run9/checkpoints/best.json', data: enc.encode(JSON.stringify({ format: 'linkage-lab-policy', version: 1, chip: 0, manifestVersion: 1, package: pkg.fingerprint, rateHz: 50, algorithm: 'ppo', trainedSteps: 8192, evalReturn: 5, observations: ['x', 'y', 'omega'].map((field) => ({ topic: 'bar_1/state', field })), actions: [{ topic: 'motor_g1/command', low: -1, high: 1 }], network: { hidden: 1, sizes: [2], activation: 'tanh' }, normalisation: { clip: 10, epsilon: 1e-8 }, squash: 'clip' })) },
+    { name: 'run9/checkpoints/best.npz', data: writeNpz({ obs_mean: new Float64Array(3), obs_var: new Float64Array([1, 1, 1]), w0: { data: new Float64Array([0, 0, 1, 0, 0, -1]), shape: [2, 3] }, b0: new Float64Array(2), w_out: { data: new Float64Array([3, -3]), shape: [1, 2] }, b_out: new Float64Array([0.5]) }) },
   ]);
   const zipPath = test.info().outputPath('run9.zip');
   await writeFile(zipPath, zip);
@@ -215,6 +218,15 @@ test('opening a training run and replaying a recorded episode', async ({ page })
   expect(q![0]).toBeCloseTo(frames[n - 1].q[0], 9); // the last recorded frame
   await page.locator('#show-run').click();
   await expect(page.locator('#training-panel')).toBeVisible();
+  // the checkpoint onto the chip, and the policy driving the motor
+  await page.locator('[data-policy="best"]').click();
+  await expect(page.locator('#hint')).toContainText('Policy best is on chip C1');
+  expect(await lab(page, (l) => l.design.chips![0].program?.kind)).toBe('policy');
+  await page.keyboard.press('Space');
+  await page.waitForTimeout(600);
+  expect(await lab(page, (l) => l.simError)).toBeNull();
+  const omega = await lab(page, (l) => (l.sim ? l.sim.qd[0] : 0));
+  expect(Math.abs(omega)).toBeGreaterThan(0.05); // it swings, driven by the policy from rest
   expect(errors).toEqual([]);
 });
 

@@ -1,6 +1,6 @@
 /**
  * The page's side of the chips during a run: when a run with chips starts, it makes their
- * `ChipBank` (with the runtime for their programs, once there is one) and puts it in the run as
+ * `ChipBank` (with the runtime for their programs: trained policies, so far) and puts it in the run as
  * its step gate; it follows the run into new simulators; and it turns what happens to the chips
  * into messages, sounds and the chips' status lights.
  *
@@ -9,6 +9,8 @@
 import type { Cue } from '../audio/sound';
 import { ChipBank, type ChipEvent, type ChipStatus } from '../mechanics/chips/ChipBank';
 import type { ChipRuntime, CompiledProgram } from '../mechanics/chips/runtime';
+import { compileProgram } from '../programs/ChipProgram';
+import { PolicyRuntime } from '../programs/PolicyRuntime';
 import { chipLabel, type Design, wireName } from '../mechanics/model';
 import type { Messages } from '../ui/messages';
 import type { SimulationSession } from './SimulationSession';
@@ -25,8 +27,6 @@ export interface ChipSessionApp {
 export class ChipSession {
   /** The chips of the run in progress; null with no run, or no chips. */
   bank: ChipBank | null = null;
-  /** What runs the chips' programs; null until there is one (programs then don't run). */
-  runtime: ChipRuntime | null = null;
 
   constructor(private readonly app: ChipSessionApp) {
     app.session.on('started', () => this.start());
@@ -48,7 +48,9 @@ export class ChipSession {
     const d = this.app.design;
     const sim = this.app.session.sim;
     if (!sim || !d.chips?.length || this.app.session.replay) return; // (a replay runs no chips: it is a record)
-    this.bank = new ChipBank(d, sim, this.runtime, this.programs(d));
+    const programs = this.programs(d);
+    const runtime: ChipRuntime | null = programs.size ? new PolicyRuntime() : null;
+    this.bank = new ChipBank(d, sim, runtime, programs);
     this.bank.on((e) => this.shown(e));
     this.app.session.gate = this.bank;
   }
@@ -59,9 +61,15 @@ export class ChipSession {
     this.app.session.gate = null;
   }
 
-  /** The chips' programs, ready to run: none until there is a runtime for them. */
-  private programs(_d: Design): Map<number, CompiledProgram> {
-    return new Map();
+  /** The chips' programs a runtime can run (policies, so far; a Python program waits for chips phase C3). */
+  private programs(d: Design): Map<number, CompiledProgram> {
+    const out = new Map<number, CompiledProgram>();
+    for (const c of d.chips ?? []) {
+      const p = c.program && compileProgram(c.program);
+      if (p) out.set(c.id, p);
+      else if (c.program) this.app.messages.notify(`Chip ${chipLabel(c.id)}'s ${c.program.kind} program cannot run in this version (only trained policies can, so far).`);
+    }
+    return out;
   }
 
   /** What happened to the chips, shown on the page. */

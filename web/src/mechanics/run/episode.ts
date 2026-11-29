@@ -17,6 +17,9 @@ export interface EpisodeMeta {
   return: number;
   length: number;
   why: 'time' | 'ended' | 'failed' | string;
+  /** The parameters it was varied to, and its initial rates, by symbol (absent in runs before they were recorded). */
+  params?: Record<string, number>;
+  rates?: Record<string, number>;
 }
 
 /** One recorded frame, as History records it. */

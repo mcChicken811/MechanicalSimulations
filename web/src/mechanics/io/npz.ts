@@ -71,7 +71,7 @@ export function readNpy(bytes: Uint8Array): NdArray {
     .map((x) => x.trim())
     .filter(Boolean)
     .map(Number);
-  const body = bytes.slice(start + hlen); // a copy: aligned for the typed array
+  const body = new Uint8Array(bytes.subarray(start + hlen)); // a copy at offset 0, aligned for the typed array (a Node Buffer's slice is a view into a shared pool)
   const count = shape.reduce((a, b) => a * b, 1);
   if (descr === '<i8' || descr === '<u8') {
     const dvb = new DataView(body.buffer);

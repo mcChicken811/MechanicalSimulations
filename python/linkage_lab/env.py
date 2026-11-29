@@ -33,6 +33,8 @@ class Episode:
     total: float = 0.0
     length: int = 0
     why: str = ""  # "time", "ended" or "failed"
+    params: dict[str, float] = field(default_factory=dict)  # the parameters it was varied to (by symbol)
+    rates: dict[str, float] = field(default_factory=dict)  # the initial rates it started with (by coordinate)
     _since: int = 0  # steps since the last frame
     _acc: float = 0.0  # reward since the last frame
 
@@ -68,13 +70,17 @@ class LinkageVecEnv(VecEnv):
         self.on_finished: Callable[[float, int, str], None] | None = None  # every finished episode: return, length, why
         self.record_every = spec.record_every
         self.last: Blocks | None = None
+        self.started: list[tuple[dict[str, float], dict[str, float]]] = [({}, {})] * n  # each environment's episode: its parameters and initial rates
 
     # ---- what an environment starts with ----
 
-    def _draw(self, k: int) -> tuple[np.ndarray, np.ndarray]:
-        """Parameters and initial rates for k new episodes, uniform in the spec's ranges."""
+    def _draw(self, which: Sequence[int]) -> tuple[np.ndarray, np.ndarray]:
+        """Parameters and initial rates for new episodes in the environments `which`, uniform in the spec's ranges (and kept, to record)."""
+        k = len(which)
         params = np.array([[self.rng.uniform(lo, hi) for lo, hi in self.spec.randomise.values()] for _ in range(k)]).reshape(k, len(self.spec.randomise))
         rates = np.array([[self.rng.uniform(lo, hi) for lo, hi in self.spec.start_rates.values()] for _ in range(k)]).reshape(k, len(self.spec.start_rates))
+        for row, i in enumerate(which):
+            self.started[i] = (dict(zip(self.spec.randomise, params[row].tolist())), dict(zip(self.spec.start_rates, rates[row].tolist())))
         return params, rates
 
     def _obs(self, b: Blocks) -> np.ndarray:
@@ -88,7 +94,7 @@ class LinkageVecEnv(VecEnv):
     # ---- VecEnv ----
 
     def reset(self) -> np.ndarray:
-        b = self.engine.reset(range(self.num_envs), *self._draw(self.num_envs))
+        b = self.engine.reset(range(self.num_envs), *self._draw(range(self.num_envs)))
         self.steps[:] = 0
         self.returns[:] = 0
         self.last = b
@@ -121,7 +127,7 @@ class LinkageVecEnv(VecEnv):
             if self.on_finished:
                 self.on_finished(float(self.returns[i]), int(self.steps[i]), why)
         if len(finished):
-            nb = self.engine.reset(finished.tolist(), *self._draw(len(finished)))
+            nb = self.engine.reset(finished.tolist(), *self._draw(finished.tolist()))
             obs[finished] = self._obs(nb)
             self.episodes[finished] += 1
             self.steps[finished] = 0
@@ -137,7 +143,7 @@ class LinkageVecEnv(VecEnv):
         if self.record_every <= 0 or self.episodes[0] % self.record_every:
             self.recording = None
             return
-        self.recording = Episode("train", int(self.episodes[0]), self.total_steps)
+        self.recording = Episode("train", int(self.episodes[0]), self.total_steps, params=self.started[0][0], rates=self.started[0][1])
         self._frame(b.obs[row])
 
     def _frame(self, obs: np.ndarray) -> None:

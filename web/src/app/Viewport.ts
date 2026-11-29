@@ -5,6 +5,7 @@
  *
  * @module
  */
+import { anchorAt, chipAnchor, drawnPose } from '../mechanics/chips/anchors';
 import { groundHeight } from '../mechanics/model';
 import type { Vec, View } from '../render/render';
 import type { DesignDocument } from './DesignDocument';
@@ -60,6 +61,31 @@ export class Viewport {
 
   /** Fit the mechanism into the area between the toolbar and the equations panel. */
   /** Fit the mechanism in view, or the given box (an example's preferred view). */
+  /**
+   * Fit what the mechanism can reach: its joints and chips, and the circle each bar sweeps about a
+   * fixed joint at its end (a pendulum swung up, an arm raised), for a design opened to run.
+   */
+  fitReach() {
+    const d = this.app.doc.design;
+    const pts: Vec[] = d.points.map((p) => [p.x, p.y]);
+    const pose = drawnPose(d);
+    for (const c of d.chips ?? []) {
+      const an = chipAnchor(d, c);
+      if (an) pts.push(anchorAt(an, pose));
+    }
+    const at = new Map(d.points.map((p) => [p.id, p]));
+    for (const l of d.links) {
+      const [a, b] = [at.get(l.a), at.get(l.b)];
+      if (!a || !b) continue;
+      const L = Math.hypot(b.x - a.x, b.y - a.y);
+      for (const p of [a, b]) if (p.kind === 'fixed') pts.push([p.x - L, p.y - L], [p.x + L, p.y + L]);
+    }
+    if (!pts.length) return this.fit();
+    const xs = pts.map((p) => p[0]);
+    const ys = pts.map((p) => p[1]);
+    this.fit({ x: [Math.min(...xs), Math.max(...xs)], y: [Math.min(...ys), Math.max(...ys)] });
+  }
+
   fit(box?: { x: [number, number]; y: [number, number] }) {
     const left = 240;
     const right = this.W > 900 ? this.W - 530 : this.W - 20;

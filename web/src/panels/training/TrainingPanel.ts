@@ -12,11 +12,18 @@ import type { Messages } from '../../ui/messages';
 import { FolderRun, ZipRun } from '../../training/FileSource';
 import type { EpisodeEntry, MetricRow, RunRecord, RunSource } from '../../training/RunSource';
 import { drawLearningCurve } from './LearningCurve';
+import { unpackPackage } from '../../mechanics/run/package';
+import { checkEpisode } from '../../training/checkInBrowser';
+
+/** The checkpoint saved at a training step: its name. */
+const checkpointAt = (step: number) => String(step).padStart(9, '0');
 
 /** What the Training panel needs from the rest of the app. */
 export interface TrainingPanelApp {
   readonly messages: Messages;
   readonly sfx: (c: Cue) => void;
+  /** Put a run's checkpoint on its chip (opening the run's design if the drawing has no such chip). */
+  readonly loadPolicy: (source: RunSource, run: RunRecord, checkpoint: string) => Promise<void>;
   /** Replay a recorded episode of a run on the drawing. */
   readonly replayEpisode: (source: RunSource, run: RunRecord, entry: EpisodeEntry) => Promise<void>;
 }
@@ -74,6 +81,26 @@ export class TrainingPanel {
     this.el.hidden = true;
   }
 
+  /** Check in browser: this step's policy run in the app from the episode's start, against the record. */
+  private async check(entry: EpisodeEntry, button: HTMLButtonElement) {
+    const s = this.source!;
+    const name = checkpointAt(entry.step);
+    button.disabled = true;
+    button.textContent = 'Checking…';
+    try {
+      const [pkg, ep, json, npz] = await Promise.all([s.packageBytes().then(unpackPackage), s.episode(entry.file), s.file(`checkpoints/${name}.json`), s.file(`checkpoints/${name}.npz`)]);
+      if (!json || !npz) throw new Error(`the run has no checkpoint ${name}`);
+      const r = await checkEpisode(pkg, ep, this.run!.chip, json, npz);
+      const unit = r.largest < 1e-9 ? '' : ' (m or rad)';
+      this.app.messages.notify(`Checked ${entry.kind === 'eval' ? 'evaluation' : 'training'} episode ${entry.number + 1} at step ${entry.step.toLocaleString()} in the app, ${r.frames} frames: its coordinates part from the recorded run by at most ${r.largest.toExponential(2)}${unit}, at ${r.at.toFixed(2)} s; ${r.last.toExponential(2)} at the end.${ep.meta.params ? '' : ' (This run recorded no varied parameters: the check used the design as drawn.)'}`);
+    } catch (e) {
+      this.app.messages.notify(`That episode could not be checked: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      button.disabled = false;
+      button.textContent = 'Check';
+    }
+  }
+
   private render() {
     const run = this.run!;
     const spec = run.spec as { algorithm?: { name?: string; steps?: number }; episode?: { seconds?: number } };
@@ -88,14 +115,21 @@ export class TrainingPanel {
         this.episodes.length
           ? `<table><thead><tr><th>Episode</th><th>Step</th><th>Return</th><th>Length</th><th>Ended</th><th></th></tr></thead><tbody>${[...this.episodes]
               .reverse()
-              .map((e) => `<tr><td>${e.kind === 'eval' ? 'evaluation' : 'training'} ${e.number + 1}</td><td>${e.step.toLocaleString()}</td><td>${fmt(e.return)}</td><td>${e.length}</td><td>${esc(e.why)}</td><td><button data-replay="${esc(e.file)}" title="Replay it on the drawing: measure, graph and analyse it as a run">Replay</button></td></tr>`)
+              .map((e) => `<tr><td>${e.kind === 'eval' ? 'evaluation' : 'training'} ${e.number + 1}</td><td>${e.step.toLocaleString()}</td><td>${fmt(e.return)}</td><td>${e.length}</td><td>${esc(e.why)}</td><td><button data-replay="${esc(e.file)}" title="Replay it on the drawing: measure, graph and analyse it as a run">Replay</button>${e.kind === 'eval' && this.checkpoints.includes(checkpointAt(e.step)) ? ` <button data-check="${esc(e.file)}" title="Run this step's policy in the app from the episode's start, and see how far the two runs part">Check</button>` : ''}</td></tr>`)
               .join('')}</tbody></table>`
           : '<p class="muted">No recorded episodes yet.</p>'
       }</div>
-      <p class="muted">Checkpoints: ${this.checkpoints.map((c) => esc(c)).join(', ') || 'none yet'}.</p>`;
+      <div class="tp-checkpoints"><span class="muted">Checkpoints:</span> ${this.checkpoints.map((c) => `<button data-policy="${esc(c)}" title="Put this policy on chip C${run.chip + 1}, to watch it drive">${esc(c === 'best' ? 'best' : Number(c).toLocaleString())}</button>`).join(' ') || '<span class="muted">none yet</span>'}</div>`;
     drawLearningCurve(this.el.querySelector<HTMLCanvasElement>('#tp-curve')!, this.metrics);
     this.el.querySelector('#tp-close')!.addEventListener('click', () => this.close());
     this.el.querySelector('#tp-reload')!.addEventListener('click', () => void this.reload());
+    this.el.querySelectorAll<HTMLButtonElement>('[data-policy]').forEach((b) =>
+      b.addEventListener('click', () => {
+        this.close();
+        void this.app.loadPolicy(this.source!, this.run!, b.dataset.policy!);
+      }),
+    );
+    this.el.querySelectorAll<HTMLButtonElement>('[data-check]').forEach((b) => b.addEventListener('click', () => void this.check(this.episodes.find((e) => e.file === b.dataset.check)!, b)));
     this.el.querySelectorAll<HTMLButtonElement>('[data-replay]').forEach((b) =>
       b.addEventListener('click', () => {
         const entry = this.episodes.find((e) => e.file === b.dataset.replay)!;

@@ -1,6 +1,6 @@
 # Code structure
 
-How the web app's source in `web/src/` fits together: which modules exist, what each one is for, and how they depend on each other. It reflects the code as of 28 November 2026, after the refactoring described in [refactoring-proposal.md](refactoring-proposal.md): 132 modules (about 28,200 lines) plus 19 unit-test files and the browser smoke test; and the Python package in `python/`.
+How the web app's source in `web/src/` fits together: which modules exist, what each one is for, and how they depend on each other. It reflects the code as of 28 November 2026, after the refactoring described in [refactoring-proposal.md](refactoring-proposal.md): 136 modules (about 28,600 lines) plus 20 unit-test files and the browser smoke test; and the Python package in `python/`.
 
 The diagrams are written in Mermaid, which GitHub renders. In VS Code they need a Mermaid preview extension.
 
@@ -205,13 +205,13 @@ Sizes are lines of code.
 |---|---:|---|
 | `DesignDocument.ts` | 149 | The design as a document: kept in the browser, brought up to date when read (`normaliseDesign`), its undo history, whether it is saved, its title |
 | `SimulationSession.ts` | 389 | A run: start, play and pause, step in real time through its step gate (the chips' ticks), or replay a recorded episode in its place; rebuild on a setting change, break bars and carry on, stop; its events. The run's setup is its `RunCore` |
-| `ChipSession.ts` | 83 | The page's side of the chips: makes the run's `ChipBank` and puts it in as the step gate, follows rebuilds, shows what happens (snapped wires, errors) and the status lights |
+| `ChipSession.ts` | 91 | The page's side of the chips: compiles their programs (trained policies, so far), makes the run's `ChipBank` with a `PolicyRuntime` and puts it in as the step gate, follows rebuilds, shows what happens (snapped wires, errors) and the status lights |
 | `ReplayDriver.ts` | 57 | Replaying a recorded episode: the simulator set to the recorded state (between ticks, linearly, for drawing), each frame recorded as it passes |
 | `Deriver.ts` | 166 | The current derivation, worked out after each edit (or at once for Play), and typesetting it into the equations panel |
 | `History.ts` | 93 | The run's record, frame by frame, for graphs and the joint forces (a replay's frames recorded as they pass) |
 | `ForceAnalysis.ts` | 227 | Joint forces and loads at any recorded frame, their names and measures, the free-body diagram's arrows |
 | `BeamAnalysis.ts` | 310 | Internal forces and deflection along a bar, bars drawn bent, the beam colouring and its controls |
-| `Viewport.ts` | 88 | The view's scale and origin, the window's size, fitting and following |
+| `Viewport.ts` | 114 | The view's scale and origin, the window's size, fitting (or fitting what a mechanism can reach) and following |
 | `SelectionModel.ts` | 34 | The selected part, the hover, the parts chosen together, the clipboard |
 | `JointTrail.ts` | 66 | The selected joint's path while it runs |
 | `FrameLoop.ts` | 221 | The frame loop and the scene it draws |
@@ -324,6 +324,9 @@ Sizes are lines of code.
 | Module | Lines | Role |
 |---|---:|---|
 | `FakeRuntime.ts` | 59 | A runtime of TypeScript functions, answering at once or by promise, for tests |
+| `PolicyNetwork.ts` | 118 | A trained policy's NumPy form read and evaluated (normalise, dense layers, squash, scale), and bound to a chip's manifest |
+| `PolicyRuntime.ts` | 67 | Chips whose programs are policies: each tick, observations from the chip's readings, commands back, synchronously |
+| `ChipProgram.ts` | 47 | Programs as the design keeps them (files as base64) and as a runtime runs them; policy programs |
 
 ### `training/` and `panels/training/`: training runs in the app
 
@@ -331,7 +334,8 @@ Sizes are lines of code.
 |---|---:|---|
 | `training/RunSource.ts` | 118 | `RunSource`: a run's record (run.json, metrics, episodes, package, checkpoints), and `FileBackedRun`, the record read from a run's files |
 | `training/FileSource.ts` | 62 | `FolderRun` (a picked folder) and `ZipRun` (a zip of one) |
-| `panels/training/TrainingPanel.ts` | 107 | The Training panel: the run in brief, its learning curve, its episodes to replay, its checkpoints; the Training block's buttons |
+| `training/checkInBrowser.ts` | 56 | Check in browser: a checkpoint's policy run in the app from a recorded episode's start, and how far the two runs part |
+| `panels/training/TrainingPanel.ts` | 141 | The Training panel: the run in brief, its learning curve, its episodes to replay or check, its checkpoints to load onto the chip; the Training block's buttons |
 | `panels/training/LearningCurve.ts` | 97 | The learning curve on a canvas: training returns by step, evaluations as dots |
 
 ### `headless/`: the app without the page (Node)
@@ -340,7 +344,7 @@ Built into `web/dist/headless.mjs` by `npm run build` (`vite.headless.config.ts`
 
 | Module | Lines | Role |
 |---|---:|---|
-| `main.ts` | 79 | The command line: `examples`, `export` (a design, project or example to a `.llpkg`), `serve` (the engine) |
+| `main.ts` | 92 | The command line: `examples`, `export` (a design, project or example to a `.llpkg`), `serve` (the engine), `policy` (a policy's commands, to check against Python) |
 | `EngineServer.ts` | 218 | The training engine over a byte stream: frames, OPEN (checking the package's fingerprint by deriving again), RESET, STEP, STATE, CLOSE |
 | `HeadlessEnv.ts` | 134 | One training environment: a `RunCore` and its `ChipBank`, one chip driven by an agent; reset to the chip's first tick, step to its next |
 | `AgentRuntime.ts` | 46 | The chip's runtime whose program is an agent's actions: each tick waits on a promise the next action settles |
@@ -380,11 +384,11 @@ Built into `web/dist/headless.mjs` by `npm run build` (`vite.headless.config.ts`
 | `policy.py` | 133 | Exporting policies (NumPy form, `policy.json`, ONNX) and evaluating the NumPy form |
 | `cli.py` | 69 | `linkage-lab train`, `export`, `examples` |
 
-Its tests (`python/tests/`, pytest) cover the package header, specs and rewards, the engine (the same results split over one or several processes; parameters and rates at reset; its errors), the environment (scaling, endings, recording), policies (the NumPy form against ONNX), a short run of PPO and SAC writing its folder, and (marked slow) PPO learning to swing the pendulum up.
+Its tests (`python/tests/`, pytest) cover the package header, specs and rewards, the engine (the same results split over one or several processes; parameters and rates at reset; its errors), the environment (scaling, endings, recording), policies (the NumPy form against ONNX, and against the app's own evaluation), a short run of PPO and SAC writing its folder, and (marked slow) PPO learning to swing the pendulum up.
 
 ## main.ts
 
-`main.ts` (823 lines) makes the objects in an order where each one's constructor only uses what exists already; everything else is reached through getters, when it is first used. Most of its length is these getters, one per dependency, which keep each class's dependencies explicit. Its own functions coordinate several objects at once:
+`main.ts` (891 lines) makes the objects in an order where each one's constructor only uses what exists already; everything else is reached through getters, when it is first used. Most of its length is these getters, one per dependency, which keep each class's dependencies explicit. Its own functions coordinate several objects at once:
 
 - `designChanged`: after any edit, the design is marked unsaved, the ground gives way under what moved, the design is kept, the equations are derived again and the inspector redrawn.
 - `undo`, `openPreset` (an example), `togglePlay` (ending what editing was under way first).
@@ -393,7 +397,7 @@ Its tests (`python/tests/`, pytest) cover the package header, specs and rewards,
 
 ## Tests
 
-Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.spec.ts` (Playwright), opens every example and runs it, and works the inspector (every kind of part), the side bar learning when to hide, graphs, phase plots, a beam diagram, drawing, undo, pulling, the right-click list (every block's entries), the gallery, the drawing styles, a chip wired to a joint whose wire snaps, exporting a mechanism package, and opening a training run and replaying its episode, on the built page. It reaches the app through `window.linkageLab`, set at the end of `main.ts`.
+Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.spec.ts` (Playwright), opens every example and runs it, and works the inspector (every kind of part), the side bar learning when to hide, graphs, phase plots, a beam diagram, drawing, undo, pulling, the right-click list (every block's entries), the gallery, the drawing styles, a chip wired to a joint whose wire snaps, exporting a mechanism package, and opening a training run, replaying its episode and loading its checkpoint onto the chip, on the built page. It reaches the app through `window.linkageLab`, set at the end of `main.ts`.
 
 | Test | Lines | Covers |
 |---|---:|---|
@@ -407,6 +411,7 @@ Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.
 | `mechanics/run/package.test.ts` | 79 | Tables against the compiled functions, bit for bit, for every example; packages read back exactly; starting where the app starts; a changed file refused |
 | `headless/headless.test.ts` | 78 | An engine episode against the app's run of the same commands, bit for bit; frames split across chunks; a package from other physics refused |
 | `training/training.test.ts` | 61 | Recorded episodes read back and interpolated; runs from a zip: paths below the run's folder, a metrics line still being written, checkpoints |
+| `programs/policy.test.ts` | 89 | A policy's evaluation against the formula; binding to a chip; programs as attachments; a policy driving the chip, and a run checked against its own record parting by nothing |
 | `mechanics/integrators.test.ts` | 75 | Each integrator's order and energy behaviour |
 | `cas/poly.test.ts` | 57 | Symbolic algebra |
 | `background/weather.test.ts` | 159 | Weather spells, triggers, snow |

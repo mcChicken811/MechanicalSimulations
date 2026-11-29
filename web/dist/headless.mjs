@@ -3341,7 +3341,7 @@ function readNpy(bytes) {
 	const descr = /'descr':\s*'([^']+)'/.exec(header)?.[1] ?? "";
 	if (/'fortran_order':\s*True/.test(header)) throw new Error(".npy in Fortran order is not supported");
 	const shape = (/'shape':\s*\(([^)]*)\)/.exec(header)?.[1] ?? "").split(",").map((x) => x.trim()).filter(Boolean).map(Number);
-	const body = bytes.slice(start + hlen);
+	const body = new Uint8Array(bytes.subarray(start + hlen));
 	const count = shape.reduce((a, b) => a * b, 1);
 	if (descr === "<i8" || descr === "<u8") {
 		const dvb = new DataView(body.buffer);
@@ -8332,6 +8332,97 @@ async function serveFrames(chunks, write, server = new EngineServer()) {
 		}
 	}
 }
+// src/programs/PolicyNetwork.ts
+/** A policy, ready to evaluate. */
+var PolicyNetwork = class PolicyNetwork {
+	doc;
+	mean;
+	scale;
+	hidden;
+	out;
+	buffers;
+	constructor(doc, mean, scale, hidden, out, buffers) {
+		this.doc = doc;
+		this.mean = mean;
+		this.scale = scale;
+		this.hidden = hidden;
+		this.out = out;
+		this.buffers = buffers;
+	}
+	/** A policy from its policy.json and .npz bytes; throws saying what is wrong. */
+	static async read(json, npz) {
+		const doc = JSON.parse(new TextDecoder().decode(json));
+		if (doc.format !== "linkage-lab-policy") throw new Error("not a Linkage Lab policy (its .json)");
+		if (doc.version !== 1) throw new Error(`policy version ${doc.version}; this reads version 1`);
+		const { arrays } = await readNpz(npz);
+		const get = (k) => {
+			const a = arrays.get(k);
+			if (!a) throw new Error(`the policy's .npz has no ${k}`);
+			return a;
+		};
+		const layer = (w, b) => {
+			const W = get(w);
+			return {
+				w: Float64Array.from(W.data),
+				b: Float64Array.from(get(b).data),
+				outputs: W.shape[0],
+				inputs: W.shape[1]
+			};
+		};
+		const hidden = Array.from({ length: doc.network.hidden }, (_, i) => layer(`w${i}`, `b${i}`));
+		const out = layer("w_out", "b_out");
+		const mean = Float64Array.from(get("obs_mean").data);
+		const v = get("obs_var").data;
+		const scale = Float64Array.from(v, (x) => 1 / Math.sqrt(x + doc.normalisation.epsilon));
+		if (mean.length !== doc.observations.length || (hidden[0]?.inputs ?? out.inputs) !== mean.length || out.outputs !== doc.actions.length) throw new Error("the policy’s arrays do not fit what it says it observes and commands");
+		const widest = Math.max(mean.length, out.outputs, ...hidden.map((l) => l.outputs));
+		return new PolicyNetwork(doc, mean, scale, hidden, out, [new Float64Array(widest), new Float64Array(widest)]);
+	}
+	/** Commands (in their units) for observations (the policy's fields, in order), into `out`. */
+	act(obs, out) {
+		let [x, y] = this.buffers;
+		const { clip } = this.doc.normalisation;
+		for (let i = 0; i < this.mean.length; i++) x[i] = Math.max(-clip, Math.min(clip, (obs[i] - this.mean[i]) * this.scale[i]));
+		const relu = this.doc.network.activation === "relu";
+		for (const l of this.hidden) {
+			for (let o = 0; o < l.outputs; o++) {
+				let s = l.b[o];
+				for (let i = 0; i < l.inputs; i++) s += l.w[o * l.inputs + i] * x[i];
+				y[o] = relu ? Math.max(0, s) : Math.tanh(s);
+			}
+			[x, y] = [y, x];
+		}
+		const l = this.out;
+		for (let o = 0; o < l.outputs; o++) {
+			let s = l.b[o];
+			for (let i = 0; i < l.inputs; i++) s += l.w[o * l.inputs + i] * x[i];
+			const a = this.doc.squash === "tanh" ? Math.tanh(s) : Math.max(-1, Math.min(1, s));
+			const { low, high } = this.doc.actions[o];
+			out[o] = low + (a + 1) * .5 * (high - low);
+		}
+	}
+	/**
+	* How it plugs into a chip: per observation, the chip's read topic and field index; per action,
+	* the chip's write topic index. Throws saying what the chip lacks.
+	*/
+	bind(m) {
+		const reads = m.topics.filter((t) => t.dir === "in");
+		const writes = m.topics.filter((t) => t.dir === "out");
+		return {
+			obs: this.doc.observations.map((o) => {
+				const k = reads.findIndex((t) => t.name === o.topic);
+				const f = k >= 0 ? reads[k].fields.indexOf(o.field) : -1;
+				if (f < 0) throw new Error(`chip C${m.chip + 1} reads no ${o.topic} ${o.field}, which this policy observes`);
+				return [k, f];
+			}),
+			actions: this.doc.actions.map((a) => {
+				const k = writes.findIndex((t) => t.name === a.topic);
+				if (k < 0) throw new Error(`chip C${m.chip + 1} publishes no ${a.topic}, which this policy commands`);
+				return k;
+			})
+		};
+	}
+};
 // src/headless/main.ts
 /**
 * Linkage Lab without the page, in Node: built into `dist/headless.mjs` (`npm run build`).
@@ -8340,6 +8431,8 @@ async function serveFrames(chunks, write, server = new EngineServer()) {
 * - `node dist/headless.mjs export <design or project .json | --example NAME> <out.llpkg> [--gravity m/s²] [--damping 1/s] [--step s] [--integrator NAME]`:
 *   package a design for training, as the app's Export package does.
 * - `node dist/headless.mjs serve`: the training engine, over standard input and output (EngineServer.ts).
+* - `node dist/headless.mjs policy NAME.json NAME.npz '[[obs…], …]'`: a policy's commands for observations, as a chip computes
+*   them (JSON on standard output), to check the app's evaluation against Python's.
 *
 * @module
 */
@@ -8385,7 +8478,16 @@ async function main() {
 	const [cmd, ...args] = process.argv.slice(2);
 	if (cmd === "examples") for (const p of presets) process.stdout.write(`${p.name}\n`);
 	else if (cmd === "export") await exportPackage(args);
-	else if (cmd === "serve") {
+	else if (cmd === "policy") {
+		const [json, npz, obs] = args;
+		const net = await PolicyNetwork.read(await readFile(json), await readFile(npz));
+		const out = JSON.parse(obs).map((o) => {
+			const a = new Float64Array(net.doc.actions.length);
+			net.act(o, a);
+			return [...a];
+		});
+		process.stdout.write(`${JSON.stringify(out)}\n`);
+	} else if (cmd === "serve") {
 		console.log = console.info = console.warn = (...a) => process.stderr.write(`${a.join(" ")}\n`);
 		await serveFrames(process.stdin, (b) => process.stdout.write(b));
 	} else {

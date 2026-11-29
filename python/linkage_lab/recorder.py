@@ -119,7 +119,7 @@ class RunStore:
             "actions": np.array(ep.actions, dtype=dtype),
             "rewards": np.array(ep.rewards, dtype=dtype),
         }
-        meta = {"kind": ep.kind, "number": ep.number, "step": ep.steps, "return": ep.total, "length": ep.length, "why": ep.why}
+        meta = {"kind": ep.kind, "number": ep.number, "step": ep.steps, "return": ep.total, "length": ep.length, "why": ep.why, "params": ep.params, "rates": ep.rates}
         write_npz(self.folder / "episodes" / name, arrays, {"loads": [f["loads"] for f in fr], "meta": meta})
         entry = {**meta, "file": name, "frames": len(fr)}
         self.episodes.append(entry)

@@ -60,6 +60,8 @@ export interface InspectorApp {
   readonly session: SimulationSession;
   readonly settings: { gravity: boolean; labels: boolean; follow: boolean; damping: number; stiffness: number; speed: number; };
   readonly sfx: (c: Cue) => void;
+  /** Ask for a policy's files and put it on a chip. */
+  readonly loadPolicyFiles: (chip: number) => Promise<void>;
   /** Start running a wire from a chip (the Wire tool, with the chip chosen). */
   readonly startWiring: (chip: number) => void;
   /** A wire's stretch while running (Infinity once snapped; NaN while editing). */

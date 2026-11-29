@@ -131,6 +131,11 @@ Research conclusions, measurements, and things learned about the physics or the 
 
 Each bug with its symptom, its cause and the fix.
 
+**29 Nov · A policy's weights read as garbage in Node**
+- *Symptom:* the headless app's `policy` command gave NaN for a policy the browser evaluated correctly.
+- *Cause:* `readNpy` copied an array's bytes with `.slice()`, which copies a `Uint8Array` but returns a view of a Node `Buffer` (into a shared memory pool); the typed array was then made from the pool's start.
+- *Fix:* an explicit copy (`new Uint8Array(bytes.subarray(…))`). Found by the test comparing the app's evaluation with Python's.
+
 **28 Nov · The machine still teleported in Safari, more the faster it went**
 - *Cause:* each frame advanced the run by the gap between the browser's frame timestamps, and WebKit's wander by milliseconds while the frames appear evenly (see *Key findings*). A frame then moved the machine 10 % too far and the next 10 % too short, now and then 60 % too far; at speed that is a visible jump.
 - *Fix:* a frame clock (`app/FrameClock.ts`) learns the refresh period and gives each frame a whole number of periods (two after a skipped frame), closing 5 % of any gap to real time per frame so it never drifts; after a stall it jumps to real time, at most 50 ms a frame as before.
@@ -269,6 +274,12 @@ Each bug with its symptom, its cause and the fix.
 ## Change log
 
 ### Saturday 29 November: chips and training
+
+**01:12 · Trained policies on chips (training plan, phase T4)** → [docs/project-description.md](project-description.md#training-controllers), [docs/training-plan.md](training-plan.md#as-built-so-far)
+- A run's checkpoints, in the Training panel, go onto their chip as its program (a policy program: its `.json` and `.npz` kept as base64 attachments); a chip's inspector loads one from its two files too. Policies run in TypeScript (`programs/PolicyNetwork.ts`, `PolicyRuntime.ts`) rather than in Python on the chip as planned: a few dense layers need no interpreter, and run synchronously, offline. The headless app's `policy` command lets a Python test compare: they agree to 10⁻¹².
+- **Check in browser** runs a checkpoint's policy from an evaluation episode's recorded start and reports how far the two runs part; episodes now record the parameters they were varied to and their initial rates.
+- The run trained at 00:55, its best checkpoint on the chip: from hanging, the pendulum reaches upright in about 3 s and holds it to about 4.5 s, as its evaluation return (74 of 300) suggests. A run's design opened for a replay or a policy is fitted to what it can reach (`Viewport.fitReach`), so the swing and the chip are in view.
+- Tests: 251 unit (4 new: a policy against its formula, binding to a chip, programs as attachments, a policy driving the chip and a run checked against its own record parting by nothing), 52 in the browser (a checkpoint loaded onto the chip from the panel, driving it); 16 Python (the app's policy evaluation against Python's).
 
 **01:03 · Training runs in the app: the viewer and replays (training plan, phase T3)** → [docs/project-description.md](project-description.md#training-controllers)
 - The side panel's Training block opens a run folder (or a zip of one) in the Training panel: the run in brief, its learning curve (training returns by step, evaluations as dots), its recorded episodes and checkpoints; Reload reads a run still training. Runs are read through `RunSource` (`training/`), with `FolderRun` and `ZipRun` for now.

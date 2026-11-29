@@ -6,6 +6,10 @@
  *
  * @module
  */
+import { PolicyNetwork } from './programs/PolicyNetwork';
+import { policyProgram } from './programs/ChipProgram';
+import { manifestOf } from './mechanics/chips/topics';
+import { pickManyFiles } from './ui/files';
 import { TrainingPanel } from './panels/training/TrainingPanel';
 import type { EpisodeEntry, RunRecord, RunSource } from './training/RunSource';
 import { unpackPackage, buildPackage } from './mechanics/run/package';
@@ -32,7 +36,7 @@ import { ForceAnalysis } from './app/ForceAnalysis';
 import { BeamAnalysis, BEAM_Q } from './app/BeamAnalysis';
 import { CommandPalette } from './panels/CommandPalette';
 import { Deriver, errorText } from './app/Deriver';
-import { cloneDesign } from './mechanics/model';
+import { chipLabel, cloneDesign, type Design } from './mechanics/model';
 import { ChipSession } from './app/ChipSession';
 import { SimulationSession } from './app/SimulationSession';
 import { $, esc } from './ui/dom';
@@ -110,6 +114,7 @@ const inspectorView: Inspector = new Inspector({
   get inspectorEl() { return inspectorEl; },
   get levers() { return levers; },
   get locate() { return locate; },
+  get loadPolicyFiles() { return loadPolicyFiles; },
   get messages() { return messages; },
   get startWiring() {
     return (chip: number) => {
@@ -600,6 +605,7 @@ const trainingPanel: TrainingPanel = new TrainingPanel({
   get messages() { return messages; },
   get sfx() { return sfx; },
   get replayEpisode() { return replayEpisode; },
+  get loadPolicy() { return loadPolicy; },
 });
 document.body.append(trainingPanel.el);
 const galleryCtl: GalleryController = new GalleryController({
@@ -639,12 +645,74 @@ async function replayEpisode(source: RunSource, run: RunRecord, entry: EpisodeEn
     const label = `${entry.kind === 'eval' ? 'evaluation' : 'training'} episode ${entry.number + 1} at step ${entry.step.toLocaleString()}`;
     session.startReplay(new RunCore(design, der, pkg.settings), ep, label);
     sideBar.refreshControls();
-    viewport.fit();
+    viewport.fitReach();
     const same = buildPackage(design, pkg.settings, der).fingerprint === run.package;
     messages.notify(`Replaying ${label} of ${source.name}: return ${entry.return.toFixed(1)}. Pause and click a part to measure it; Reset ends the replay.${same ? '' : ' This version of the app derives the mechanism differently from the one it was trained with: the motion shown is the recorded one, but measurements may differ.'}`);
   } catch (e) {
     messages.notify(`That episode could not be replayed: ${errorText(e)}`);
   }
+}
+
+/**
+ * Put a trained policy on its chip: in the drawing if it has that chip with the topics the policy
+ * observes and commands, else in the run's own design (when it came from a run; Undo brings the
+ * drawing back). Then Play shows it driving.
+ */
+async function putPolicy(name: string, json: Uint8Array, npz: Uint8Array, from?: { source: RunSource; run: RunRecord }, chipId?: number) {
+  try {
+    const net = await PolicyNetwork.read(json, npz);
+    const target = chipId ?? net.doc.chip;
+    const fits = (d: Design) => {
+      const chip = d.chips?.find((c) => c.id === target);
+      if (!chip) return `the drawing has no chip C${target + 1}`;
+      try {
+        net.bind(manifestOf(d, chip));
+        return null;
+      } catch (e) {
+        return errorText(e);
+      }
+    };
+    let why = fits(doc.design);
+    session.stop();
+    if (why && from) {
+      const pkg = await unpackPackage(await from.source.packageBytes());
+      const design = normaliseDesign(cloneDesign(pkg.design));
+      if (!design) throw new Error('its run’s package holds no design');
+      doc.pushUndo();
+      doc.design = design;
+      doc.title = from.source.name;
+      viewport.fitReach();
+      why = fits(design);
+    } else doc.pushUndo();
+    if (why) throw new Error(why);
+    const chip = doc.design.chips!.find((c) => c.id === target)!;
+    chip.program = policyProgram(name, json, npz);
+    selModel.current = { kind: 'chip', id: chip.id };
+    selModel.multi = null;
+    designChanged();
+    const rate = chip.rateHz !== net.doc.rateHz ? ` It was trained at ${net.doc.rateHz} Hz; this chip runs at ${chip.rateHz} Hz.` : '';
+    messages.notify(`Policy ${name} is on chip ${chipLabel(chip.id)}: press Play to watch it drive.${rate}`);
+    sfx('chip');
+  } catch (e) {
+    messages.notify(`That policy could not be put on a chip: ${errorText(e)}`);
+  }
+}
+
+async function loadPolicy(source: RunSource, run: RunRecord, checkpoint: string) {
+  const [json, npz] = await Promise.all([source.file(`checkpoints/${checkpoint}.json`), source.file(`checkpoints/${checkpoint}.npz`)]);
+  if (!json || !npz) return messages.notify(`The run has no checkpoint ${checkpoint} (its .json and .npz).`);
+  await putPolicy(checkpoint, json, npz, { source, run });
+}
+
+/** Put a policy's files, chosen in the file dialog, on the chip whose inspector asked (if its topics fit the policy's). */
+async function loadPolicyFiles(chip: number) {
+  const files = await pickManyFiles('.json,.npz');
+  if (!files) return;
+  const json = files.find((f) => f.name.endsWith('.json'));
+  const npz = files.find((f) => f.name.endsWith('.npz'));
+  if (!json || !npz) return messages.notify('Choose both files of the policy: its .json and its .npz (Ctrl/⌘-click to choose two).');
+  const bytes = async (f: File) => new Uint8Array(await f.arrayBuffer());
+  await putPolicy(json.name.replace(/\.json$/, ''), await bytes(json), await bytes(npz), undefined, chip);
 }
 
 function openPreset(i: number) {
