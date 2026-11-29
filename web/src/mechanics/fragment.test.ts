@@ -123,4 +123,27 @@ describe('copy and paste', () => {
     expect(part.points.find((p) => p.id === 3)!.slide).toBeUndefined();
     expect(part.points.find((p) => p.id === 4)!.slide).toEqual({ on: null, angle: 30 });
   });
+
+  it('a chip on a copied body goes with it, wired to the copies of its parts; dimensions follow their parts', () => {
+    for (const ex of presets.filter((p) => (p.build().chips ?? []).some((c) => c.on))) {
+      const d = ex.build();
+      const bar = d.links[0];
+      d.dimensions = [{ kind: 'link', id: bar.id, offset: 0.1 }, { kind: 'point', id: d.points[0].id, dx: 0.1, dy: 0 }];
+      const before = { chips: d.chips!.length, wires: (d.wires ?? []).length, dims: d.dimensions!.length };
+      const copied = extractParts(d, allParts(d));
+      const pasted = pasteParts(d, copied, 1, 0);
+      const newChips = d.chips!.slice(before.chips);
+      expect(newChips.length).toBe(copied.chips!.length);
+      for (const c of newChips) expect(c.on === null || (c.on.kind === 'link' ? pasted.links : pasted.gears).has(c.on.id)).toBe(true);
+      for (const w of d.wires!.slice(before.wires)) {
+        expect(newChips.some((c) => c.id === w.chip)).toBe(true);
+        const end = w.to.kind === 'sensor' ? (w.to.body.kind === 'point' ? pasted.points : w.to.body.kind === 'link' ? pasted.links : pasted.gears).has(w.to.body.id) : pasted.gears.has(w.to.gear);
+        expect(end, `${ex.name}: wire ${w.id} reaches the pasted copy`).toBe(true);
+      }
+      expect(d.dimensions!.length).toBe(before.dims + 2);
+      expect(pasted.links.has(d.dimensions![before.dims].id)).toBe(true);
+      expect(pasted.points.has(d.dimensions![before.dims + 1].id)).toBe(true);
+    }
+  });
 });
+

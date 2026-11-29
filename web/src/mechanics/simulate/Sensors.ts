@@ -41,60 +41,71 @@ export class Sensors {
 
   /** A quantity at the prepared state, with rates qd; `unwrap` carries a bar's angle across ±180°. */
   read(s: SensorSpec, qd: ArrayLike<number>, unwrap: AngleUnwrap): SensorReading {
-    const { n, sys, pos, jac } = this.sim;
-    const row = (this.rowBuf ??= new Float64Array(n));
+    const row = (this.rowBuf ??= new Float64Array(this.sim.n));
     row.fill(0);
-    const out = this.out;
     const qn = s.quantity;
-    const axis: 0 | 1 = qn === 'x' || qn === 'vx' ? 0 : 1;
-    let value: number;
-    if (qn === 'spin') {
-      const pr = sys.derivation.propellers.find((x) => x.id === s.gear);
-      if (!pr || pr.spin < 0) return this.nothing();
-      row[pr.spin] = 1;
-      out.value = qd[pr.spin];
-      out.rate = null;
-      out.row = row;
-      return out;
-    }
-    if (qn === 'angle' || qn === 'omega') {
-      if (s.a !== undefined && s.b !== undefined) {
-        // a bar's direction θ = atan2(dy, dx), unwrapped: ∂θ = (dx ∂dy − dy ∂dx) / L²
-        const ia = sys.pointIndex.get(s.a);
-        const ib = sys.pointIndex.get(s.b);
-        if (ia === undefined || ib === undefined) return this.nothing();
-        const dx = pos[2 * ib] - pos[2 * ia];
-        const dy = pos[2 * ib + 1] - pos[2 * ia + 1];
-        const L2 = dx * dx + dy * dy || 1e-12;
-        for (let m = 0; m < n; m++) {
-          const ddx = jac[ib * 2 * n + m] - jac[ia * 2 * n + m];
-          const ddy = jac[ib * 2 * n + n + m] - jac[ia * 2 * n + n + m];
-          row[m] = (dx * ddy - dy * ddx) / L2;
-        }
-        const raw = Math.atan2(dy, dx);
-        const prev = unwrap.lastAngle;
-        value = prev === null ? raw : prev + Math.atan2(Math.sin(raw - prev), Math.cos(raw - prev));
-        unwrap.lastAngle = value;
-      } else {
-        // a gear's turn (a propeller's hub yaw), from its coordinate
-        const gi = sys.gearIds.indexOf(s.gear ?? -1);
-        const k = sys.gearCoord.get(s.gear ?? -1) ?? -1;
-        if (k >= 0) row[k] = 1;
-        value = (s.angle0 ?? 0) + (gi >= 0 ? this.gears![gi] : 0);
-      }
-    } else if (s.a !== undefined && s.b !== undefined) value = this.pointRow(s.a, axis, 0.5) + this.pointRow(s.b, axis, 0.5); // a bar's centre
-    else value = this.pointRow(s.point ?? s.center, axis, 1);
+    if (qn === 'spin') return this.spin(s, qd);
+    const value = qn === 'angle' || qn === 'omega' ? this.angle(s, unwrap) : this.position(s, qn === 'x' || qn === 'vx' ? 0 : 1);
+    return value === null ? this.nothing() : this.finish(value, QUANTITY_IS_RATE[qn], qd);
+  }
+
+  /** The value, or its rate row · q̇ for a rate, with the row. */
+  private finish(value: number, isRate: boolean, qd: ArrayLike<number>): SensorReading {
+    const row = this.rowBuf!;
     let rate = 0;
-    for (let m = 0; m < n; m++) rate += row[m] * qd[m];
+    for (let m = 0; m < this.sim.n; m++) rate += row[m] * qd[m];
+    const out = this.out;
     out.row = row;
-    if (QUANTITY_IS_RATE[qn]) {
-      out.value = rate;
-      out.rate = null;
-    } else {
-      out.value = value;
-      out.rate = rate;
-    }
+    [out.value, out.rate] = isRate ? [rate, null] : [value, rate];
     return out;
+  }
+
+  /** A propeller's blade spin rate, from its coordinate; null reading if it has none (braked). */
+  private spin(s: SensorSpec, qd: ArrayLike<number>): SensorReading {
+    const pr = this.sim.sys.derivation.propellers.find((x) => x.id === s.gear);
+    if (!pr || pr.spin < 0) return this.nothing();
+    const out = this.out;
+    this.rowBuf![pr.spin] = 1;
+    [out.value, out.rate, out.row] = [qd[pr.spin], null, this.rowBuf];
+    return out;
+  }
+
+  /** A bar's angle, or a gear's turn; null if the bar is not in the mechanism. */
+  private angle(s: SensorSpec, unwrap: AngleUnwrap): number | null {
+    if (s.a !== undefined && s.b !== undefined) return this.barAngle(s.a, s.b, unwrap);
+    // a gear's turn (a propeller's hub yaw), from its coordinate
+    const { sys } = this.sim;
+    const gi = sys.gearIds.indexOf(s.gear ?? -1);
+    const k = sys.gearCoord.get(s.gear ?? -1) ?? -1;
+    if (k >= 0) this.rowBuf![k] = 1;
+    return (s.angle0 ?? 0) + (gi >= 0 ? this.gears![gi] : 0);
+  }
+
+  /** A bar's direction θ = atan2(dy, dx), unwrapped: ∂θ = (dx ∂dy − dy ∂dx) / L². */
+  private barAngle(a: number, b: number, unwrap: AngleUnwrap): number | null {
+    const { n, sys, pos, jac } = this.sim;
+    const [ia, ib] = [sys.pointIndex.get(a), sys.pointIndex.get(b)];
+    if (ia === undefined || ib === undefined) return null;
+    const row = this.rowBuf!;
+    const dx = pos[2 * ib] - pos[2 * ia];
+    const dy = pos[2 * ib + 1] - pos[2 * ia + 1];
+    const L2 = dx * dx + dy * dy || 1e-12;
+    for (let m = 0; m < n; m++) {
+      const ddx = jac[ib * 2 * n + m] - jac[ia * 2 * n + m];
+      const ddy = jac[ib * 2 * n + n + m] - jac[ia * 2 * n + n + m];
+      row[m] = (dx * ddy - dy * ddx) / L2;
+    }
+    const raw = Math.atan2(dy, dx);
+    const prev = unwrap.lastAngle;
+    const value = prev === null ? raw : prev + Math.atan2(Math.sin(raw - prev), Math.cos(raw - prev));
+    unwrap.lastAngle = value;
+    return value;
+  }
+
+  /** A joint's coordinate, or a bar's centre's. */
+  private position(s: SensorSpec, axis: 0 | 1): number {
+    if (s.a !== undefined && s.b !== undefined) return this.pointRow(s.a, axis, 0.5) + this.pointRow(s.b, axis, 0.5);
+    return this.pointRow(s.point ?? s.center, axis, 1);
   }
 
   /** No reading: the part is not in the mechanism. */

@@ -124,13 +124,18 @@ export class ChipBank implements StepGate {
     if (snapped.length) this.snap(snapped);
     if (!this.runtime || !this.programs.size) return true;
     if (this.pending) return this.pending;
-    if (!this.loaded) {
-      const l = this.load();
-      if (l) return l;
-    }
-    let due: number[] | null = null;
-    for (const [id, t] of this.next) if (this.statusOf.get(id) === 'running' && sim.t + h / 2 >= t) (due ??= []).push(id);
-    if (!due) return true;
+    const loading = this.loaded ? null : this.load();
+    if (loading) return loading;
+    const due = [...this.next].filter(([id, t]) => this.statusOf.get(id) === 'running' && sim.t + h / 2 >= t).map(([id]) => id);
+    if (!due.length) return true;
+    const r = this.runtime.tick(this.inputsFor(due));
+    if (isPromise(r)) return this.awaitTick(r, due, h);
+    this.finish(r, due, h);
+    return true;
+  }
+
+  /** The due chips' readings, with the wires snapped and keys pressed since their last tick (then forgotten). */
+  private inputsFor(due: number[]): Map<number, TickInputs> {
     this.io.prepare();
     const inputs = new Map<number, TickInputs>();
     for (const id of due) {
@@ -139,12 +144,11 @@ export class ChipBank implements StepGate {
       this.snappedSince.delete(id);
       this.keysSince.delete(id);
     }
-    const ticked = due;
-    const r = this.runtime.tick(inputs);
-    if (!isPromise(r)) {
-      this.finish(r, ticked, h);
-      return true;
-    }
+    return inputs;
+  }
+
+  /** A tick answered later: applied when it comes, unless the run was reset or disposed meanwhile; a failure crashes the chips. */
+  private awaitTick(r: Promise<TickResult>, ticked: number[], h: number): Promise<void> {
     const epoch = this.epoch;
     const current = () => !this.disposed && epoch === this.epoch;
     this.pending = r.then(
@@ -181,33 +185,38 @@ export class ChipBank implements StepGate {
         ready();
         return null;
       }
-      this.loading = r.then(ready, (err: unknown) => {
-        this.loaded = true;
-        for (const c of chips) this.crash({ chip: c.id, message: `Its program could not be loaded: ${err instanceof Error ? err.message : String(err)}`, traceback: '' });
-      });
+      this.loading = r.then(ready, (err: unknown) => this.failedToLoad(chips, err));
       return this.loading;
     } catch (err) {
-      this.loaded = true;
-      for (const c of chips) this.crash({ chip: c.id, message: `Its program could not be loaded: ${err instanceof Error ? err.message : String(err)}`, traceback: '' });
+      this.failedToLoad(chips, err);
       return null;
     }
   }
 
+  private failedToLoad(chips: { id: number }[], err: unknown): void {
+    this.loaded = true;
+    for (const c of chips) this.crash({ chip: c.id, message: `Its program could not be loaded: ${err instanceof Error ? err.message : String(err)}`, traceback: '' });
+  }
+
   /** Apply what the chips said at a tick, and set their next ticks. */
   private finish(res: TickResult, ticked: readonly number[], h: number) {
-    for (const id of ticked) {
-      if (this.statusOf.get(id) !== 'running') continue;
+    for (const id of ticked.filter((x) => this.statusOf.get(x) === 'running')) {
       const out = res.outputs.get(id);
       if (out) this.io.apply(id, out, this.wires.snapped);
-      const chip = this.design.chips?.find((c) => c.id === id);
-      const period = Math.max(1, Math.round(1 / ((chip?.rateHz ?? 100) * h))) * h;
-      let t = this.next.get(id)! + period;
-      while (t <= this.sim.t + h / 2) t += period; // (a big step: no ticks queued up behind it)
-      this.next.set(id, t);
+      this.scheduleNext(id, h);
     }
     for (const log of res.logs) this.emit({ kind: 'log', log });
     for (const graph of res.graphs ?? []) this.emit({ kind: 'graph', graph });
     for (const e of res.errors) this.crash(e);
+  }
+
+  /** A chip's next tick: a whole number of steps on at its rate, after now (a big step queues none up behind it). */
+  private scheduleNext(id: number, h: number): void {
+    const chip = this.design.chips?.find((c) => c.id === id);
+    const period = Math.max(1, Math.round(1 / ((chip?.rateHz ?? 100) * h))) * h;
+    let t = this.next.get(id)! + period;
+    while (t <= this.sim.t + h / 2) t += period;
+    this.next.set(id, t);
   }
 
   /** A chip's program stopped with an error: what it drives is cut off. */

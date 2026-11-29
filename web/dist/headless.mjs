@@ -3518,15 +3518,18 @@ var DESCR = {
 	"|u1": [Uint8Array, 1],
 	"|b1": [Uint8Array, 1]
 };
+/** Each typed array's `.npy` type (a Uint8Array, and anything else, '|u1'). */
+var DESCR_OF = [
+	[Float64Array, "<f8"],
+	[Float32Array, "<f4"],
+	[Int32Array, "<i4"],
+	[Uint32Array, "<u4"],
+	[Int16Array, "<i2"],
+	[Uint16Array, "<u2"],
+	[Int8Array, "|i1"]
+];
 function descrOf(a) {
-	if (a instanceof Float64Array) return "<f8";
-	if (a instanceof Float32Array) return "<f4";
-	if (a instanceof Int32Array) return "<i4";
-	if (a instanceof Uint32Array) return "<u4";
-	if (a instanceof Int16Array) return "<i2";
-	if (a instanceof Uint16Array) return "<u2";
-	if (a instanceof Int8Array) return "|i1";
-	return "|u1";
+	return DESCR_OF.find(([Ctor]) => a instanceof Ctor)?.[1] ?? "|u1";
 }
 var text = new TextEncoder();
 var untext = new TextDecoder();
@@ -3555,24 +3558,13 @@ function writeNpy(data, shape = [data.length]) {
 }
 /** An array from `.npy` bytes. */
 function readNpy(bytes) {
-	if (bytes[0] !== 147 || untext.decode(bytes.subarray(1, 6)) !== "NUMPY") throw new Error("not a .npy array");
-	const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-	const [hlen, start] = bytes[6] === 1 ? [dv.getUint16(8, true), 10] : [dv.getUint32(8, true), 12];
-	const header = untext.decode(bytes.subarray(start, start + hlen));
-	const descr = /'descr':\s*'([^']+)'/.exec(header)?.[1] ?? "";
-	if (/'fortran_order':\s*True/.test(header)) throw new Error(".npy in Fortran order is not supported");
-	const shape = (/'shape':\s*\(([^)]*)\)/.exec(header)?.[1] ?? "").split(",").map((x) => x.trim()).filter(Boolean).map(Number);
-	const body = new Uint8Array(bytes.subarray(start + hlen));
+	const { descr, shape, start } = npyHeader(bytes);
+	const body = new Uint8Array(bytes.subarray(start));
 	const count = shape.reduce((a, b) => a * b, 1);
-	if (descr === "<i8" || descr === "<u8") {
-		const dvb = new DataView(body.buffer);
-		const data = new Float64Array(count);
-		for (let i = 0; i < count; i++) data[i] = Number(descr === "<i8" ? dvb.getBigInt64(8 * i, true) : dvb.getBigUint64(8 * i, true));
-		return {
-			data,
-			shape
-		};
-	}
+	if (descr === "<i8" || descr === "<u8") return {
+		data: int64s(body, count, descr === "<i8"),
+		shape
+	};
 	const kind = DESCR[descr];
 	if (!kind) throw new Error(`.npy of type ${descr} is not supported`);
 	const [Ctor, size] = kind;
@@ -3580,6 +3572,26 @@ function readNpy(bytes) {
 		data: new Ctor(body.buffer.slice(0, count * size)),
 		shape
 	};
+}
+/** A `.npy` file's element type, shape, and where its data starts. */
+function npyHeader(bytes) {
+	if (bytes[0] !== 147 || untext.decode(bytes.subarray(1, 6)) !== "NUMPY") throw new Error("not a .npy array");
+	const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+	const [hlen, start] = bytes[6] === 1 ? [dv.getUint16(8, true), 10] : [dv.getUint32(8, true), 12];
+	const header = untext.decode(bytes.subarray(start, start + hlen));
+	if (/'fortran_order':\s*True/.test(header)) throw new Error(".npy in Fortran order is not supported");
+	return {
+		descr: /'descr':\s*'([^']+)'/.exec(header)?.[1] ?? "",
+		shape: (/'shape':\s*\(([^)]*)\)/.exec(header)?.[1] ?? "").split(",").map((x) => x.trim()).filter(Boolean).map(Number),
+		start: start + hlen
+	};
+}
+/** 64-bit integers (signed or not) as doubles. */
+function int64s(body, count, signed) {
+	const dvb = new DataView(body.buffer);
+	const data = new Float64Array(count);
+	for (let i = 0; i < count; i++) data[i] = Number(signed ? dvb.getBigInt64(8 * i, true) : dvb.getBigUint64(8 * i, true));
+	return data;
 }
 var CRC_TABLE = (() => {
 	const t = /* @__PURE__ */ new Uint32Array(256);
@@ -3769,168 +3781,153 @@ function controllerSpecs(d) {
 		}];
 	});
 }
-// src/mechanics/derive.ts
+// src/mechanics/derive/Topology.ts
 /**
-* Automatic derivation of the equations of motion of a planar linkage.
-*
-* 1. Choose generalized coordinates from a spanning forest of the joint graph:
-*    each tree bar gets its absolute angle θ, and each component that is not
-*    pinned to the ground gets the free coordinate(s) of one root joint.
-* 2. Express every joint position r_P(q) symbolically.
-* 3. Kinetic energy of a uniform bar with end velocities v_A, v_B is
-*    T = m/6 (v_A·v_A + v_A·v_B + v_B·v_B); joint masses add ½ m v².
-*    Potential energy is gravitational.
-* 4. Lagrange's equations in mass-matrix form, with q and q̇ independent:
-*    M = ∂²L/∂q̇²,  f = ∂L/∂q − (∂²L/∂q̇∂q) q̇,   M q̈ = f + Q + Φ_qᵀ λ.
-* 5. Bars that close a loop, and locked axes on joints reached through the
-*    tree, become holonomic constraints Φ(q) = 0 (Lagrange multipliers).
-* 6. Springs add V = ½ k (ℓ − ℓ₀)² with ℓ = √D, D = Δx² + Δy². The square root is
-*    outside the trig-polynomial algebra, so D and ½ ∂D/∂q are kept symbolic and
-*    the exact generalized force −∂V/∂q = −k (1 − ℓ₀/ℓ) · ½ ∂D/∂q is evaluated
-*    numerically from them.
-* 7. A gear is a rigid disk with its own rotation φ (a coordinate unless the gear is
-*    locked). Its centre and pins sit at r_c + Rot(φ)(u, v), so bars attach to it like
-*    to any joint; it adds ½ m v_c² + ½ (½ m R²) φ̇² to T and m g y_c to V. A joint that is
-*    reached twice through gears closes a loop: r_P(q) = r_P'(q), two constraints.
-* 8. Two gears in mesh add N_a(φ_a − θ_c) + N_b(φ_b − θ_c) = C, θ_c being the direction of
-*    the line of centres (constant, a carrier bar, or a common gear). A carrier bar whose
-*    angle is not a coordinate gets an explicit angle θ and r_b − r_a = L(cos θ, sin θ).
-* 9. A rack is a bar with teeth; its pitch line runs through its two joints. A gear meshing
-*    with it rolls on that line: with e the rack direction, n = k × e, ξ = (r_c − r_a)·e and
-*    s = ±1 the side the gear is on, rolling without slip gives ξ + s R (φ − θ_rack) = C, and
-*    the centre stays at (r_c − r_a)·n = s R. The second constraint is dropped when the rest
-*    of the mechanism already enforces it (a rack on rails meshing with a pinion on an axle).
-* 11. Bodies joined into one (bars, racks, gears, joined directly or through others) are
-*    placed as a single rigid body: one rotation coordinate for the whole group (the first
-*    bar's angle θ, or the first gear's φ), and every joint of the group at
-*    r = r_origin + Rot(θ)(u, v), the offsets taken from the drawing. So a group needs at most
-*    three coordinates and no constraints of its own; its other bars turn at θ plus a constant
-*    and its gears with θ.
-* 13. A joint pinned onto a bar keeps its drawn place in the bar's frame, r_P − r_A = Rot(θ)(u, v)
-*    (two constraints); a joint on a rail fixed to a body stays on that line as the body moves,
-*    (r_P − r_A) · n(θ) = d with n the rail's normal turning with the body (one constraint). A
-*    ground rail at any angle gives n · (r_P − r_0) = 0, or, for a joint that seeds a floating
-*    part, a single coordinate s along the rail.
-* 12. A motor is a body of its own: a housing (a disk turning by ψ about the gear's axle),
-*    mounted on the ground, free, or joined to other bodies. It turns the gear by τ and its own
-*    housing back by −τ: with the relative angle ρ = φ − ψ, the generalized force is
-*    Q = (τ − b ρ̇) ∂ρ/∂q, b = τ/Ω making the torque fall to zero at the no-load speed Ω.
-* 14. A propeller is a 3D rigid body kept to the plane: its hub has the gear's coordinates
-*    (x, y of the centre and the yaw θ in the plane) and its blades spin by φ about the spin
-*    axis, which lies in the plane (Euler angles θ then φ). Its angular velocity in body axes
-*    (spin axis, blade 1, third axis) is ω = (φ̇, θ̇ sin φ, θ̇ cos φ), so the 3D rigid-body energy
-*    with z and the tilt out of the plane left out is
-*    T = ½ m (ẋ² + ẏ²) + ½ (I₁ φ̇² + I₂ θ̇² sin² φ + I₃ θ̇² cos² φ).
-*    A motor on it turns φ (its housing is the hub); the air's thrust, drag and torque are
-*    generalized forces worked out in the simulator each step.
+* The parts of a design the derivation uses, and how they connect: bars and springs between joints
+* that exist, gears with the joints on them, joins between bodies, and the joints that take part.
 *
 * @module
 */
-function deriveEquations(design, opts) {
-	const steps = deriveSteps(design, opts);
-	for (;;) {
-		const r = steps.next();
-		if (r.done) return r.value;
-	}
+/** A ground rail's direction in radians, folded to [0, π), or null if the joint has none (or its rail is on a body). */
+function groundRail(p) {
+	const r = railOf(p);
+	if (!r || r.on) return null;
+	return (r.angle % 180 + 180) % 180 * (Math.PI / 180);
 }
-/**
-* The derivation as a generator: it yields its progress (0 → 1) between pieces of work, so the
-* app can run it a slice at a time and show a progress bar, and returns the Derivation.
-*/
-function* deriveSteps(design, opts) {
-	const warnings = [];
-	const pointById = new Map(design.points.map((p) => [p.id, p]));
-	const links = design.links.filter((l) => l.a !== l.b && pointById.has(l.a) && pointById.has(l.b));
-	const springs = (design.springs ?? []).filter((s) => s.a !== s.b && pointById.has(s.a) && pointById.has(s.b));
-	const gears = (design.gears ?? []).filter((gr) => pointById.has(gr.center));
-	const gearById = new Map(gears.map((gr) => [gr.id, gr]));
+/** Whether a rail direction (rad) is the axis direction `target`. */
+var isAxis = (a, target) => Math.abs(a - target) < 1e-9;
+var push = (m, k, v) => m.set(k, [...m.get(k) ?? [], v]);
+var Topology = class {
+	design;
+	pointById;
+	/** Bars between two different joints that exist. */
+	links;
+	linkById;
+	springs;
+	/** Gears whose centre exists: rigid bodies made of a centre joint plus the joints pinned onto them. */
+	gears;
+	gearById;
+	joins;
+	/** Each gear's joints: its centre first, then the joints pinned onto it. */
+	gearJoints;
+	/** The gears each joint belongs to. */
+	gearsAt = /* @__PURE__ */ new Map();
+	/** Joints on a bar or a gear. */
+	bodyIds;
+	/** Joints that take part, by id: on a body or a spring, or carrying a mass. */
+	active;
+	/** The bars at each joint. */
+	adjacency = /* @__PURE__ */ new Map();
+	/** Motor housings (not a propeller's, which is its hub) by their gear's centre. */
+	housingsAt = /* @__PURE__ */ new Map();
+	constructor(design) {
+		this.design = design;
+		const pointById = this.pointById = new Map(design.points.map((p) => [p.id, p]));
+		const valid = (s) => s.a !== s.b && pointById.has(s.a) && pointById.has(s.b);
+		this.links = design.links.filter(valid);
+		this.linkById = new Map(this.links.map((l) => [l.id, l]));
+		this.springs = (design.springs ?? []).filter(valid);
+		this.gears = (design.gears ?? []).filter((gr) => pointById.has(gr.center));
+		this.gearById = new Map(this.gears.map((gr) => [gr.id, gr]));
+		this.joins = (design.joins ?? []).map((j) => ({
+			id: j.id,
+			a: this.asBody(j.a),
+			b: this.asBody(j.b)
+		}));
+		this.gearJoints = this.jointsOnGears();
+		this.bodyIds = /* @__PURE__ */ new Set([...this.links.flatMap((l) => [l.a, l.b]), ...this.gearsAt.keys()]);
+		this.active = this.activeJoints();
+		for (const l of this.links) for (const end of [l.a, l.b]) push(this.adjacency, end, l);
+		for (const gr of this.gears) if (gr.motor && !gr.propeller) push(this.housingsAt, gr.center, gr);
+	}
+	/** Each gear's joints (its centre, then the joints pinned onto it), and each joint's gears into gearsAt. */
+	jointsOnGears() {
+		const joints = new Map(this.gears.map((gr) => [gr.id, [gr.center]]));
+		for (const p of this.design.points) if (this.pinnedOnGear(p)) joints.get(p.gear).push(p.id);
+		for (const [gid, ids] of joints) for (const id of ids) push(this.gearsAt, id, gid);
+		return joints;
+	}
+	/** Joints on a body or a spring, or carrying a mass (a particle even with nothing attached), by id. */
+	activeJoints() {
+		const ids = /* @__PURE__ */ new Set([
+			...this.bodyIds,
+			...this.springs.flatMap((s) => [s.a, s.b]),
+			...this.design.points.filter((p) => p.mass > 0).map((p) => p.id)
+		]);
+		return this.design.points.filter((p) => ids.has(p.id)).sort((a, b) => a.id - b.id);
+	}
+	/** A joint pinned onto a gear other than as its centre. */
+	pinnedOnGear(p) {
+		const gr = p.gear === void 0 ? void 0 : this.gearById.get(p.gear);
+		return !!gr && gr.center !== p.id;
+	}
+	/** A propeller's motor housing is its hub: joining the motor joins the propeller. */
+	asBody(r) {
+		return r.kind === "motor" && this.gearById.get(r.id)?.propeller ? {
+			kind: "gear",
+			id: r.id
+		} : r;
+	}
 	/** Whether a gear's own frame cannot turn: a locked gear, or a propeller whose motor is mounted on the ground (its hub). */
-	const hubFixed = (gr) => gr.propeller ? !!gr.motor && gr.motor.mounted !== false : gr.locked;
-	const asBody = (r) => r.kind === "motor" && gearById.get(r.id)?.propeller ? {
-		kind: "gear",
-		id: r.id
-	} : r;
-	const joins = (design.joins ?? []).map((j) => ({
-		id: j.id,
-		a: asBody(j.a),
-		b: asBody(j.b)
-	}));
-	const gearJoints = new Map(gears.map((gr) => [gr.id, [gr.center]]));
-	for (const p of design.points) if (p.gear !== void 0 && gearById.has(p.gear) && gearById.get(p.gear).center !== p.id) gearJoints.get(p.gear).push(p.id);
-	const gearsAt = /* @__PURE__ */ new Map();
-	for (const [gid, ids] of gearJoints) for (const id of ids) gearsAt.set(id, [...gearsAt.get(id) ?? [], gid]);
-	const bodyIds = /* @__PURE__ */ new Set([...links.flatMap((l) => [l.a, l.b]), ...gearsAt.keys()]);
-	const activeIds = /* @__PURE__ */ new Set([
-		...bodyIds,
-		...springs.flatMap((s) => [s.a, s.b]),
-		...design.points.filter((p) => p.mass > 0).map((p) => p.id)
-	]);
-	const active = design.points.filter((p) => activeIds.has(p.id)).sort((a, b) => a.id - b.id);
-	const adjacency = /* @__PURE__ */ new Map();
-	for (const l of links) for (const end of [l.a, l.b]) {
-		if (!adjacency.has(end)) adjacency.set(end, []);
-		adjacency.get(end).push(l);
+	hubFixed(gr) {
+		return gr.propeller ? !!gr.motor && gr.motor.mounted !== false : !!gr.locked;
 	}
-	const params = [];
-	const param = (sym, latex, value, unit) => {
-		defineSymbol(sym, latex, "param");
-		if (!params.some((q) => q.sym === sym)) params.push({
-			sym,
-			latex,
-			value,
-			unit
-		});
-		return Poly.sym(sym);
-	};
-	const linkMass = /* @__PURE__ */ new Map();
-	const linkLen = /* @__PURE__ */ new Map();
-	for (const l of links) {
-		const a = pointById.get(l.a);
-		const b = pointById.get(l.b);
-		const lab = linkLabel(l.id);
-		linkMass.set(l.id, param(`m${l.id}`, `m_{${lab}}`, Math.max(l.mass, 1e-6), "kg"));
-		linkLen.set(l.id, param(`L${l.id}`, `L_{${lab}}`, Math.hypot(b.x - a.x, b.y - a.y), "m"));
+	/** Whether a body of a join exists: a bar, a gear, or a gear's motor. */
+	exists(r) {
+		if (r.kind === "link") return this.linkById.has(r.id);
+		if (r.kind === "gear") return this.gearById.has(r.id);
+		return !!this.gearById.get(r.id)?.motor;
 	}
-	const pointMass = /* @__PURE__ */ new Map();
-	for (const p of active) if (p.mass > 0) pointMass.set(p.id, param(`mp${p.id}`, `m_{${pointLabel(p.id)}}`, p.mass, "kg"));
-	const g = opts.gravity !== 0 ? param("g", "g", opts.gravity, "m/s²") : null;
-	const anchorX = (p) => param(`X${p.id}`, `X_{${pointLabel(p.id)}}`, p.x, "m");
-	const anchorY = (p) => param(`Y${p.id}`, `Y_{${pointLabel(p.id)}}`, p.y, "m");
-	const gearMass = /* @__PURE__ */ new Map();
-	const gearRadius = /* @__PURE__ */ new Map();
-	const gearTeeth = /* @__PURE__ */ new Map();
-	const housingMass = /* @__PURE__ */ new Map();
-	const housingInertia = /* @__PURE__ */ new Map();
-	for (const gr of gears) {
-		if (!gr.motor || gr.propeller) continue;
-		const lab = gearLabel(gr.id);
-		const m = Math.max(gr.motor.mass ?? .5, 1e-6);
-		housingMass.set(gr.id, param(`mm${gr.id}`, `m_{\\mathrm{M}${lab}}`, m, "kg"));
-		housingInertia.set(gr.id, param(`Im${gr.id}`, `I_{\\mathrm{M}${lab}}`, .5 * m * motorHousingRadius(gr) ** 2, "kg·m²"));
+};
+// src/mechanics/derive/Placement.ts
+/**
+* The generalized coordinates and every joint's position in them: placed from the ground (and
+* from a seed joint of each floating part) through bars, gears and joined groups, a spanning forest
+* of the joint graph. A joint reached a second way closes a loop: a constraint. Afterwards it says
+* how any body is turned and where it is (bodyFrame), for the constraints added later.
+*
+* @module
+*/
+/** Rot(θ)(u, v), given cos θ and sin θ. */
+var rotate = (cos, sin, [u, v]) => [u.mul(cos).sub(v.mul(sin)), u.mul(sin).add(v.mul(cos))];
+/** cos θ and sin θ of a coordinate, or of no turn. */
+var cosSin = (sym) => sym ? [Poly.cos([[sym, 1]]), Poly.sin([[sym, 1]])] : [Poly.const(1), Poly.zero];
+var Placement = class {
+	top;
+	par;
+	groups;
+	warnings;
+	coords = [];
+	positions = /* @__PURE__ */ new Map();
+	constraints = [];
+	/** Bars whose absolute angle is a coordinate, and that coordinate's symbol. */
+	barAngle = /* @__PURE__ */ new Map();
+	/** Rotation of every placed gear (Poly.zero when locked). */
+	gearAngle = /* @__PURE__ */ new Map();
+	/** The coordinate symbol a gear's frame turns with (its own φ, or its group's), null if it cannot turn. */
+	gearSym = /* @__PURE__ */ new Map();
+	/** Rotation ψ of each motor housing since the drawing, by its gear's id, and the symbol it turns with. */
+	housingAngle = /* @__PURE__ */ new Map();
+	housingSym = /* @__PURE__ */ new Map();
+	/** Bars of a group other than its reference bar: their angle is the group's coordinate plus `off`. */
+	groupBar = /* @__PURE__ */ new Map();
+	groupPlaced = /* @__PURE__ */ new Set();
+	queue = [];
+	visitedLink = /* @__PURE__ */ new Set();
+	constructor(top, par, groups, warnings) {
+		this.top = top;
+		this.par = par;
+		this.groups = groups;
+		this.warnings = warnings;
 	}
-	for (const gr of gears) {
-		const lab = gearLabel(gr.id);
-		gearMass.set(gr.id, param(`mg${gr.id}`, `m_{\\mathrm{g}${lab}}`, Math.max(gr.mass, 1e-6), "kg"));
-		gearRadius.set(gr.id, param(`R${gr.id}`, `R_{${lab}}`, gr.radius, "m"));
-		gearTeeth.set(gr.id, param(`N${gr.id}`, `N_{${lab}}`, gr.teeth, "teeth"));
-	}
-	/** Offset (u, v) of a joint from its gear's centre, in the gear's frame at φ = 0. */
-	const pinOffset = (gid, pid) => {
-		const c = pointById.get(gearById.get(gid).center);
-		if (pid === c.id) return [Poly.zero, Poly.zero];
-		const p = pointById.get(pid);
-		const lab = pointLabel(pid);
-		return [param(`u${pid}`, `u_{${lab}}`, p.x - c.x, "m"), param(`v${pid}`, `v_{${lab}}`, p.y - c.y, "m")];
-	};
-	const coords = [];
-	const coord = (sym, base, sub, kind, initial) => {
-		const vel = `${sym}_d`;
+	/** A new coordinate, as a symbol. */
+	coord(sym, base, sub, kind, initial) {
 		const latex = `${base}_{${sub}}`;
 		defineSymbol(sym, latex, "coord");
-		defineSymbol(vel, `\\dot{${base}}_{${sub}}`, "vel");
-		coords.push({
+		defineSymbol(`${sym}_d`, `\\dot{${base}}_{${sub}}`, "vel");
+		this.coords.push({
 			sym,
-			vel,
+			vel: `${sym}_d`,
 			latex,
 			base,
 			sub,
@@ -3938,199 +3935,227 @@ function* deriveSteps(design, opts) {
 			initial
 		});
 		return Poly.sym(sym);
-	};
-	const positions = /* @__PURE__ */ new Map();
-	const constraints = [];
-	const queue = [];
-	const visitedLink = /* @__PURE__ */ new Set();
-	/** Bars whose absolute angle is a coordinate, and that coordinate's symbol. */
-	const barAngle = /* @__PURE__ */ new Map();
-	/** Rotation of every placed gear (Poly.zero when locked). */
-	const gearAngle = /* @__PURE__ */ new Map();
-	/** The coordinate symbol a gear's frame turns with (its own φ, or its group's), null if it cannot turn. */
-	const gearSym = /* @__PURE__ */ new Map();
-	/** Rotation ψ of each motor housing since the drawing, by its gear's id, and the symbol it turns with. */
-	const housingAngle = /* @__PURE__ */ new Map();
-	const housingSym = /* @__PURE__ */ new Map();
-	const linkById = new Map(links.map((l) => [l.id, l]));
-	const bodyKey = (r) => `${r.kind}:${r.id}`;
-	const parent = /* @__PURE__ */ new Map();
-	const find = (k) => {
-		const p = parent.get(k) ?? k;
-		if (p === k) return k;
-		const root = find(p);
-		parent.set(k, root);
-		return root;
-	};
-	const exists = (r) => r.kind === "link" ? linkById.has(r.id) : r.kind === "gear" ? gearById.has(r.id) : !!gearById.get(r.id)?.motor;
-	for (const j of joins) if (!sameBody(j.a, j.b) && exists(j.a) && exists(j.b)) parent.set(find(bodyKey(j.a)), find(bodyKey(j.b)));
-	const members = /* @__PURE__ */ new Map();
-	for (const j of joins) for (const r of [j.a, j.b]) if (exists(r)) {
-		const root = find(bodyKey(r));
-		const list = members.get(root) ?? [];
-		if (!list.some((x) => sameBody(x, r))) list.push(r);
-		members.set(root, list);
 	}
-	const groups = [];
-	/** Group index of a bar or gear in a group. */
-	const groupOfBody = /* @__PURE__ */ new Map();
-	for (const list of members.values()) {
-		if (list.length < 2) continue;
-		const bars = list.filter((r) => r.kind === "link").map((r) => linkById.get(r.id));
-		const gs = list.filter((r) => r.kind === "gear").map((r) => gearById.get(r.id));
-		const hs = list.filter((r) => r.kind === "motor").map((r) => gearById.get(r.id));
-		const joints = [.../* @__PURE__ */ new Set([
-			...bars.flatMap((l) => [l.a, l.b]),
-			...gs.flatMap((g) => gearJoints.get(g.id)),
-			...hs.map((g) => g.center)
-		])];
-		for (const r of list) groupOfBody.set(bodyKey(r), groups.length);
-		groups.push({
-			bars,
-			gears: gs,
-			housings: hs,
-			joints
+	/** Places every joint: from the ground first, then from a seed of each floating part. */
+	placeAll() {
+		this.placeAnchors();
+		this.propagate();
+		for (let unplaced = this.unplaced(); unplaced.length; unplaced = this.unplaced()) {
+			const seed = unplaced.find((p) => groundRail(p) !== null) ?? unplaced[0];
+			this.positions.set(seed.id, this.seedPosition(seed));
+			this.queue.push(seed.id);
+			this.propagate();
+		}
+	}
+	unplaced() {
+		return this.top.active.filter((p) => !this.positions.has(p.id));
+	}
+	placeAnchors() {
+		for (const p of this.top.active) if (p.kind === "fixed") {
+			this.positions.set(p.id, [this.par.anchorX(p), this.par.anchorY(p)]);
+			this.queue.push(p.id);
+		} else if (!this.top.bodyIds.has(p.id) && p.mass <= 0) {
+			this.positions.set(p.id, [this.par.anchorX(p), this.par.anchorY(p)]);
+			this.warnings.push(`Joint ${pointLabel(p.id)} has no mass and no bars, so it is held in place as a spring anchor.`);
+		}
+	}
+	/** A floating part's seed joint: free (x, y), or one coordinate along its ground rail. */
+	seedPosition(seed) {
+		const lab = pointLabel(seed.id);
+		const a = groundRail(seed);
+		const x = () => this.coord(`x${seed.id}`, "x", lab, "x", seed.x);
+		const y = () => this.coord(`y${seed.id}`, "y", lab, "y", seed.y);
+		if (a === null) return [x(), y()];
+		if (isAxis(a, Math.PI / 2)) return [this.par.anchorX(seed), y()];
+		if (isAxis(a, 0)) return [x(), this.par.anchorY(seed)];
+		const s = this.coord(`s${seed.id}`, "s", lab, "s", 0);
+		return [this.par.anchorX(seed).add(s.scale(Math.cos(a))), this.par.anchorY(seed).add(s.scale(Math.sin(a)))];
+	}
+	/** Places what the queued joints carry, breadth first. */
+	propagate() {
+		while (this.queue.length) {
+			const pid = this.queue.shift();
+			this.placeBodiesAt(pid);
+			for (const l of this.top.adjacency.get(pid) ?? []) this.followBar(l, pid);
+		}
+	}
+	/** The groups, gears and motor housings at a placed joint, if not placed yet. */
+	placeBodiesAt(pid) {
+		for (const gi of this.groups.groupsAt.get(pid) ?? []) if (!this.groupPlaced.has(gi)) this.placeGroup(gi, pid);
+		for (const gid of this.top.gearsAt.get(pid) ?? []) if (!this.gearAngle.has(gid)) this.placeGear(gid, pid);
+		for (const gr of this.top.housingsAt.get(pid) ?? []) if (!this.housingAngle.has(gr.id)) this.placeHousing(gr);
+	}
+	/** A bar from a placed joint: a tree bar places its other end, a loop bar becomes a constraint. */
+	followBar(l, pid) {
+		if (this.visitedLink.has(l.id)) return;
+		this.visitedLink.add(l.id);
+		const otherId = l.a === pid ? l.b : l.a;
+		if (this.positions.has(otherId)) this.closeLoop(l, pid, otherId);
+		else this.treeBar(l, pid, otherId);
+	}
+	/** A tree bar: its absolute angle, measured from end a towards end b, is a coordinate. */
+	treeBar(l, pid, otherId) {
+		const [a, b] = [this.top.pointById.get(l.a), this.top.pointById.get(l.b)];
+		const th = `th${l.id}`;
+		this.coord(th, "\\theta", linkLabel(l.id), "angle", Math.atan2(b.y - a.y, b.x - a.x));
+		this.barAngle.set(l.id, th);
+		const L = this.par.linkLen.get(l.id);
+		const s = l.a === pid ? 1 : -1;
+		const [px, py] = this.positions.get(pid);
+		const pos = [px.add(L.mul(Poly.cos([[th, 1]])).scale(s)), py.add(L.mul(Poly.sin([[th, 1]])).scale(s))];
+		this.positions.set(otherId, pos);
+		this.lockConstraints(this.top.pointById.get(otherId), pos, `reached through bar ${linkLabel(l.id)}`);
+		this.queue.push(otherId);
+	}
+	/** Both ends of a bar already placed: the bar closes a loop, so its length is a constraint. */
+	closeLoop(l, pid, otherId) {
+		const [px, py] = this.positions.get(pid);
+		const [ox, oy] = this.positions.get(otherId);
+		const [dx, dy] = [ox.sub(px), oy.sub(py)];
+		const L = this.par.linkLen.get(l.id);
+		this.constraints.push({
+			phi: dx.mul(dx).add(dy.mul(dy)).sub(L.mul(L)),
+			reason: `bar ${linkLabel(l.id)} closes a loop: |r_${pointLabel(otherId)} − r_${pointLabel(pid)}| = L_${linkLabel(l.id)}`,
+			loop: {
+				dx,
+				dy,
+				L,
+				bar: l.id
+			}
 		});
 	}
-	const groupsAt = /* @__PURE__ */ new Map();
-	groups.forEach((g, gi) => g.joints.forEach((pid) => groupsAt.set(pid, [...groupsAt.get(pid) ?? [], gi])));
-	const groupPlaced = /* @__PURE__ */ new Set();
-	/** Bars of a group other than its reference bar: their angle is the group's coordinate plus `off`. */
-	const groupBar = /* @__PURE__ */ new Map();
-	for (const p of active) if (p.kind === "fixed") {
-		positions.set(p.id, [anchorX(p), anchorY(p)]);
-		queue.push(p.id);
-	} else if (!bodyIds.has(p.id) && p.mass <= 0) {
-		positions.set(p.id, [anchorX(p), anchorY(p)]);
-		warnings.push(`Joint ${pointLabel(p.id)} has no mass and no bars, so it is held in place as a spring anchor.`);
-	}
-	/** A ground rail's direction in radians, folded to [0, π), or null if the joint has none. */
-	const groundRail = (p) => {
-		const r = railOf(p);
-		if (!r || r.on) return null;
-		return (r.angle % 180 + 180) % 180 * (Math.PI / 180);
-	};
-	const isAxis = (a, target) => Math.abs(a - target) < 1e-9;
-	const lockConstraints = (p, [x, y], via) => {
+	/** A joint placed through a body is held as its own kind requires: fixed, or on a ground rail. */
+	lockConstraints(p, [x, y], via) {
 		const lab = pointLabel(p.id);
+		const [ax, ay] = [() => x.sub(this.par.anchorX(p)), () => y.sub(this.par.anchorY(p))];
 		if (p.kind === "fixed") {
-			constraints.push({
-				phi: x.sub(anchorX(p)),
+			this.constraints.push({
+				phi: ax(),
 				reason: `joint ${lab}: x locked (${via})`
-			});
-			constraints.push({
-				phi: y.sub(anchorY(p)),
+			}, {
+				phi: ay(),
 				reason: `joint ${lab}: y locked (${via})`
 			});
 			return;
 		}
 		const a = groundRail(p);
 		if (a === null) return;
-		if (isAxis(a, Math.PI / 2)) constraints.push({
-			phi: x.sub(anchorX(p)),
+		if (isAxis(a, Math.PI / 2)) this.constraints.push({
+			phi: ax(),
 			reason: `joint ${lab}: x locked, on a vertical rail (${via})`
 		});
-		else if (isAxis(a, 0)) constraints.push({
-			phi: y.sub(anchorY(p)),
+		else if (isAxis(a, 0)) this.constraints.push({
+			phi: ay(),
 			reason: `joint ${lab}: y locked, on a horizontal rail (${via})`
 		});
-		else {
-			const phi = x.sub(anchorX(p)).scale(-Math.sin(a)).add(y.sub(anchorY(p)).scale(Math.cos(a)));
-			constraints.push({
-				phi,
-				reason: `joint ${lab}: slides on a ground rail at ${(a * 180 / Math.PI).toFixed(1)}° (${via})`
-			});
+		else this.constraints.push({
+			phi: ax().scale(-Math.sin(a)).add(ay().scale(Math.cos(a))),
+			reason: `joint ${lab}: slides on a ground rail at ${(a * 180 / Math.PI).toFixed(1)}° (${via})`
+		});
+	}
+	/** A joint of a body placed at `pos`: placed if new, else the body closes a loop (two constraints). */
+	reach(pid, pos, on) {
+		const known = this.positions.get(pid);
+		if (!known) {
+			this.positions.set(pid, pos);
+			this.lockConstraints(this.top.pointById.get(pid), pos, `on ${on}`);
+			this.queue.push(pid);
+			return;
 		}
-	};
-	/** Place a whole gear from one of its joints that is already placed. */
-	const placeGear = (gid, fromPid) => {
-		const gr = gearById.get(gid);
-		const lab = gearLabel(gid);
-		let cos = Poly.const(1);
-		let sin = Poly.zero;
-		let phi = Poly.zero;
-		const fixed = hubFixed(gr);
-		if (!fixed) {
-			const sym = `ph${gid}`;
-			phi = gr.propeller ? coord(sym, "\\theta", `P${lab}`, "angle", 0) : coord(sym, "\\varphi", lab, "angle", 0);
-			cos = Poly.cos([[sym, 1]]);
-			sin = Poly.sin([[sym, 1]]);
-		}
-		gearAngle.set(gid, phi);
-		gearSym.set(gid, fixed ? null : `ph${gid}`);
-		const rot = ([u, v]) => [u.mul(cos).sub(v.mul(sin)), u.mul(sin).add(v.mul(cos))];
-		const [fx, fy] = positions.get(fromPid);
-		const [fu, fv] = rot(pinOffset(gid, fromPid));
-		const cx = fx.sub(fu);
-		const cy = fy.sub(fv);
-		for (const pid of gearJoints.get(gid)) {
+		const why = `joint ${pointLabel(pid)} on ${on} closes a loop`;
+		this.constraints.push({
+			phi: pos[0].sub(known[0]),
+			reason: `${why} (x)`
+		}, {
+			phi: pos[1].sub(known[1]),
+			reason: `${why} (y)`
+		});
+	}
+	/** A gear's own turn φ (a propeller's hub turns by θ in the plane; its blades' spin is φ). */
+	gearCoordinate(gr) {
+		const lab = gearLabel(gr.id);
+		return gr.propeller ? this.coord(`ph${gr.id}`, "\\theta", `P${lab}`, "angle", 0) : this.coord(`ph${gr.id}`, "\\varphi", lab, "angle", 0);
+	}
+	/** Places a whole gear from one of its joints that is already placed. */
+	placeGear(gid, fromPid) {
+		const gr = this.top.gearById.get(gid);
+		const fixed = this.top.hubFixed(gr);
+		const sym = fixed ? null : `ph${gid}`;
+		this.gearAngle.set(gid, fixed ? Poly.zero : this.gearCoordinate(gr));
+		this.gearSym.set(gid, sym);
+		const [cos, sin] = cosSin(sym);
+		const [fx, fy] = this.positions.get(fromPid);
+		const [fu, fv] = rotate(cos, sin, this.par.pinOffset(gid, fromPid));
+		const [cx, cy] = [fx.sub(fu), fy.sub(fv)];
+		for (const pid of this.top.gearJoints.get(gid)) {
 			if (pid === fromPid) continue;
-			const [ou, ov] = rot(pinOffset(gid, pid));
-			const pos = [cx.add(ou), cy.add(ov)];
-			const p = pointById.get(pid);
-			if (!positions.has(pid)) {
-				positions.set(pid, pos);
-				lockConstraints(p, pos, `on gear ${lab}`);
-				queue.push(pid);
-			} else {
-				const [ex, ey] = positions.get(pid);
-				const why = `joint ${pointLabel(pid)} on gear ${lab} closes a loop`;
-				constraints.push({
-					phi: pos[0].sub(ex),
-					reason: `${why} (x)`
-				}, {
-					phi: pos[1].sub(ey),
-					reason: `${why} (y)`
-				});
-			}
+			const [ou, ov] = rotate(cos, sin, this.par.pinOffset(gid, pid));
+			this.reach(pid, [cx.add(ou), cy.add(ov)], `gear ${gearLabel(gid)}`);
 		}
-	};
-	/**
-	* Place a whole group of joined bodies from one of its joints that is already placed: one
-	* rotation coordinate (its first bar's angle, or its first gear's φ; none if it holds a locked
-	* gear), and every joint at r_origin + Rot(θ)(u, v) with (u, v) from the drawing.
-	*/
-	const placeGroup = (gi, fromPid) => {
-		groupPlaced.add(gi);
-		const G = groups[gi];
+	}
+	/** A group's frame: its first bar's direction (drawn at th0), or its first gear's; turning by a coordinate unless it holds a locked gear. */
+	groupFrame(G) {
 		const locked = G.gears.some((g) => g.locked && !g.propeller);
 		const ref = G.bars[0];
 		const refDisk = G.gears[0] ?? G.housings[0];
-		const origin = ref ? ref.a : refDisk.center;
-		const o = pointById.get(origin);
-		let sym = null;
-		let th0 = 0;
-		if (ref) {
-			const b = pointById.get(ref.b);
-			th0 = Math.atan2(b.y - o.y, b.x - o.x);
-		}
-		if (!locked) {
-			if (ref) {
-				sym = `th${ref.id}`;
-				coord(sym, "\\theta", linkLabel(ref.id), "angle", th0);
-				barAngle.set(ref.id, sym);
-			} else if (G.gears.length) {
-				sym = `ph${G.gears[0].id}`;
-				if (G.gears[0].propeller) coord(sym, "\\theta", `P${gearLabel(G.gears[0].id)}`, "angle", 0);
-				else coord(sym, "\\varphi", gearLabel(G.gears[0].id), "angle", 0);
-			} else {
-				sym = `ms${refDisk.id}`;
-				coord(sym, "\\psi", gearLabel(refDisk.id), "angle", 0);
-			}
-		}
-		const [cos, sin] = sym ? [Poly.cos([[sym, 1]]), Poly.sin([[sym, 1]])] : [Poly.const(Math.cos(th0)), Poly.const(Math.sin(th0))];
-		const offset = (pid) => {
-			if (pid === origin) return [Poly.zero, Poly.zero];
-			if (ref && pid === ref.b) return [linkLen.get(ref.id), Poly.zero];
-			const p = pointById.get(pid);
-			const [dx, dy] = [p.x - o.x, p.y - o.y];
-			const [u, v] = [Math.cos(th0) * dx + Math.sin(th0) * dy, -Math.sin(th0) * dx + Math.cos(th0) * dy];
-			const lab = pointLabel(pid);
-			return [Math.abs(u) < 1e-12 ? Poly.zero : param(`gu${pid}`, `u_{${lab}}`, u, "m"), Math.abs(v) < 1e-12 ? Poly.zero : param(`gv${pid}`, `v_{${lab}}`, v, "m")];
+		const origin = this.top.pointById.get(ref ? ref.a : refDisk.center);
+		const end = ref && this.top.pointById.get(ref.b);
+		const th0 = end ? Math.atan2(end.y - origin.y, end.x - origin.x) : 0;
+		if (locked) return {
+			ref,
+			origin,
+			th0,
+			sym: null
 		};
-		const rot = ([u, v]) => [u.mul(cos).sub(v.mul(sin)), u.mul(sin).add(v.mul(cos))];
-		const [fx, fy] = positions.get(fromPid);
-		const [fu, fv] = rot(offset(fromPid));
+		if (ref) {
+			this.coord(`th${ref.id}`, "\\theta", linkLabel(ref.id), "angle", th0);
+			this.barAngle.set(ref.id, `th${ref.id}`);
+			return {
+				ref,
+				origin,
+				th0,
+				sym: `th${ref.id}`
+			};
+		}
+		if (G.gears.length) {
+			this.gearCoordinate(G.gears[0]);
+			return {
+				ref,
+				origin,
+				th0,
+				sym: `ph${G.gears[0].id}`
+			};
+		}
+		this.coord(`ms${refDisk.id}`, "\\psi", gearLabel(refDisk.id), "angle", 0);
+		return {
+			ref,
+			origin,
+			th0,
+			sym: `ms${refDisk.id}`
+		};
+	}
+	/** A joint's place (u, v) in a group's frame, from the drawing. */
+	groupOffset(f, pid) {
+		if (pid === f.origin.id) return [Poly.zero, Poly.zero];
+		if (f.ref && pid === f.ref.b) return [this.par.linkLen.get(f.ref.id), Poly.zero];
+		const p = this.top.pointById.get(pid);
+		const [dx, dy] = [p.x - f.origin.x, p.y - f.origin.y];
+		const [c, s] = [Math.cos(f.th0), Math.sin(f.th0)];
+		const lab = pointLabel(pid);
+		return [this.par.constant(`gu${pid}`, `u_{${lab}}`, c * dx + s * dy, "m"), this.par.constant(`gv${pid}`, `v_{${lab}}`, -s * dx + c * dy, "m")];
+	}
+	/**
+	* Places a whole group of joined bodies from one of its joints that is already placed: one
+	* rotation coordinate (its first bar's angle, or its first gear's φ; none if it holds a locked
+	* gear), and every joint at r_origin + Rot(θ)(u, v) with (u, v) from the drawing.
+	*/
+	placeGroup(gi, fromPid) {
+		this.groupPlaced.add(gi);
+		const G = this.groups.list[gi];
+		const f = this.groupFrame(G);
+		const [cos, sin] = f.sym ? cosSin(f.sym) : [Poly.const(Math.cos(f.th0)), Poly.const(Math.sin(f.th0))];
+		const [fx, fy] = this.positions.get(fromPid);
+		const [fu, fv] = rotate(cos, sin, this.groupOffset(f, fromPid));
 		const [ox, oy] = [fx.sub(fu), fy.sub(fv)];
 		const name = `the joined ${[
 			...G.bars.map((l) => `bar ${linkLabel(l.id)}`),
@@ -4139,193 +4164,175 @@ function* deriveSteps(design, opts) {
 		].join(", ")}`;
 		for (const pid of G.joints) {
 			if (pid === fromPid) continue;
-			const [du, dv] = rot(offset(pid));
-			const pos = [ox.add(du), oy.add(dv)];
-			if (!positions.has(pid)) {
-				positions.set(pid, pos);
-				lockConstraints(pointById.get(pid), pos, `on ${name}`);
-				queue.push(pid);
-			} else {
-				const [ex, ey] = positions.get(pid);
-				const why = `joint ${pointLabel(pid)} on ${name} closes a loop`;
-				constraints.push({
-					phi: pos[0].sub(ex),
-					reason: `${why} (x)`
-				}, {
-					phi: pos[1].sub(ey),
-					reason: `${why} (y)`
-				});
-			}
+			const [du, dv] = rotate(cos, sin, this.groupOffset(f, pid));
+			this.reach(pid, [ox.add(du), oy.add(dv)], name);
 		}
+		this.turnWithGroup(G, f);
+	}
+	/** A group's other bars turn at its angle plus a constant; its gears and housings with it. */
+	turnWithGroup(G, f) {
 		for (const l of G.bars) {
-			visitedLink.add(l.id);
-			if (l === ref) continue;
-			const [a, b] = [pointById.get(l.a), pointById.get(l.b)];
-			groupBar.set(l.id, {
-				sym,
-				off: Math.atan2(b.y - a.y, b.x - a.x) - (sym ? th0 : 0)
+			this.visitedLink.add(l.id);
+			if (l === f.ref) continue;
+			const [a, b] = [this.top.pointById.get(l.a), this.top.pointById.get(l.b)];
+			this.groupBar.set(l.id, {
+				sym: f.sym,
+				off: Math.atan2(b.y - a.y, b.x - a.x) - (f.sym ? f.th0 : 0)
 			});
 		}
+		const turn = f.sym ? f.ref ? Poly.sym(f.sym).sub(Poly.const(f.th0)) : Poly.sym(f.sym) : Poly.zero;
 		for (const g of G.gears) {
-			gearAngle.set(g.id, sym ? ref ? Poly.sym(sym).sub(Poly.const(th0)) : Poly.sym(sym) : Poly.zero);
-			gearSym.set(g.id, sym);
+			this.gearAngle.set(g.id, turn);
+			this.gearSym.set(g.id, f.sym);
 		}
 		for (const g of G.housings) {
-			housingAngle.set(g.id, sym ? ref ? Poly.sym(sym).sub(Poly.const(th0)) : Poly.sym(sym) : Poly.zero);
-			housingSym.set(g.id, sym);
+			this.housingAngle.set(g.id, turn);
+			this.housingSym.set(g.id, f.sym);
 		}
-	};
+	}
 	/** A motor housing on its own: mounted on the ground (no coordinate), or free to turn by ψ. */
-	const placeHousing = (gr) => {
+	placeHousing(gr) {
 		if (gr.motor.mounted !== false) {
-			housingAngle.set(gr.id, Poly.zero);
-			housingSym.set(gr.id, null);
+			this.housingAngle.set(gr.id, Poly.zero);
+			this.housingSym.set(gr.id, null);
 			return;
 		}
-		const sym = `ms${gr.id}`;
-		housingAngle.set(gr.id, coord(sym, "\\psi", gearLabel(gr.id), "angle", 0));
-		housingSym.set(gr.id, sym);
-	};
-	const housingsAt = /* @__PURE__ */ new Map();
-	for (const gr of gears) if (gr.motor && !gr.propeller) housingsAt.set(gr.center, [...housingsAt.get(gr.center) ?? [], gr]);
-	const propagate = () => {
-		while (queue.length) {
-			const pid = queue.shift();
-			for (const gi of groupsAt.get(pid) ?? []) if (!groupPlaced.has(gi)) placeGroup(gi, pid);
-			for (const gid of gearsAt.get(pid) ?? []) if (!gearAngle.has(gid)) placeGear(gid, pid);
-			for (const gr of housingsAt.get(pid) ?? []) if (!housingAngle.has(gr.id)) placeHousing(gr);
-			const [px, py] = positions.get(pid);
-			for (const l of adjacency.get(pid) ?? []) {
-				if (visitedLink.has(l.id)) continue;
-				visitedLink.add(l.id);
-				const otherId = l.a === pid ? l.b : l.a;
-				const other = pointById.get(otherId);
-				if (!positions.has(otherId)) {
-					const a = pointById.get(l.a);
-					const b = pointById.get(l.b);
-					const th = `th${l.id}`;
-					coord(th, "\\theta", linkLabel(l.id), "angle", Math.atan2(b.y - a.y, b.x - a.x));
-					barAngle.set(l.id, th);
-					const L = linkLen.get(l.id);
-					const s = l.a === pid ? 1 : -1;
-					const pos = [px.add(L.mul(Poly.cos([[th, 1]])).scale(s)), py.add(L.mul(Poly.sin([[th, 1]])).scale(s))];
-					positions.set(otherId, pos);
-					lockConstraints(other, pos, `reached through bar ${linkLabel(l.id)}`);
-					queue.push(otherId);
-				} else {
-					const [ox, oy] = positions.get(otherId);
-					const dx = ox.sub(px);
-					const dy = oy.sub(py);
-					const L = linkLen.get(l.id);
-					constraints.push({
-						phi: dx.mul(dx).add(dy.mul(dy)).sub(L.mul(L)),
-						reason: `bar ${linkLabel(l.id)} closes a loop: |r_${pointLabel(otherId)} − r_${pointLabel(pid)}| = L_${linkLabel(l.id)}`,
-						loop: {
-							dx,
-							dy,
-							L,
-							bar: l.id
-						}
-					});
-				}
-			}
-		}
-	};
-	propagate();
-	for (;;) {
-		const unplaced = active.filter((p) => !positions.has(p.id));
-		if (unplaced.length === 0) break;
-		const seed = unplaced.find((p) => groundRail(p) !== null) ?? unplaced[0];
-		const lab = pointLabel(seed.id);
-		const a = groundRail(seed);
-		let x;
-		let y;
-		if (a === null) [x, y] = [coord(`x${seed.id}`, "x", lab, "x", seed.x), coord(`y${seed.id}`, "y", lab, "y", seed.y)];
-		else if (isAxis(a, Math.PI / 2)) [x, y] = [anchorX(seed), coord(`y${seed.id}`, "y", lab, "y", seed.y)];
-		else if (isAxis(a, 0)) [x, y] = [coord(`x${seed.id}`, "x", lab, "x", seed.x), anchorY(seed)];
-		else {
-			const s = coord(`s${seed.id}`, "s", lab, "s", 0);
-			[x, y] = [anchorX(seed).add(s.scale(Math.cos(a))), anchorY(seed).add(s.scale(Math.sin(a)))];
-		}
-		positions.set(seed.id, [x, y]);
-		queue.push(seed.id);
-		propagate();
+		this.housingAngle.set(gr.id, this.coord(`ms${gr.id}`, "\\psi", gearLabel(gr.id), "angle", 0));
+		this.housingSym.set(gr.id, `ms${gr.id}`);
 	}
-	const spinSym = /* @__PURE__ */ new Map();
-	for (const gr of gears) if (gr.propeller && gearAngle.has(gr.id) && !gr.locked) {
-		spinSym.set(gr.id, `sp${gr.id}`);
-		coord(`sp${gr.id}`, "\\varphi", `P${gearLabel(gr.id)}`, "angle", 0);
+	/** Whether an expression changes with the coordinates. */
+	movable(e) {
+		return this.coords.some((c) => e.dependsOn(c.sym));
 	}
-	const movable = (e) => coords.some((c) => e.dependsOn(c.sym));
-	const relative = (l) => {
-		const [ax, ay] = positions.get(l.a);
-		const [bx, by] = positions.get(l.b);
+	/** r_b − r_a of a bar. */
+	relative(l) {
+		const [ax, ay] = this.positions.get(l.a);
+		const [bx, by] = this.positions.get(l.b);
 		return [bx.sub(ax), by.sub(ay)];
-	};
+	}
+	/** The coordinates' and parameters' values as drawn. */
+	initialEnv() {
+		const env = {};
+		for (const c of this.coords) env[c.sym] = c.initial;
+		for (const p of this.par.list) env[p.sym] = p.value;
+		return env;
+	}
 	/** The absolute angle of a bar (direction a → b) as an expression in the coordinates. */
-	const angleOf = (l) => {
-		const known = barAngle.get(l.id);
+	angleOf(l) {
+		const known = this.barAngle.get(l.id);
 		if (known) return Poly.sym(known);
-		const inGroup = groupBar.get(l.id);
+		const inGroup = this.groupBar.get(l.id);
 		if (inGroup) return inGroup.sym ? Poly.sym(inGroup.sym).add(Poly.const(inGroup.off)) : Poly.const(inGroup.off);
-		const [dx, dy] = relative(l);
-		if (!movable(dx) && !movable(dy)) return Poly.zero;
-		const a = pointById.get(l.a);
-		const b = pointById.get(l.b);
+		const [dx, dy] = this.relative(l);
+		if (!this.movable(dx) && !this.movable(dy)) return Poly.zero;
+		return this.explicitAngle(l, dx, dy);
+	}
+	/** A loop-closing bar's angle made explicit, replacing |Δr| = L by Δr = L(cos θ, sin θ). */
+	explicitAngle(l, dx, dy) {
+		const [a, b] = [this.top.pointById.get(l.a), this.top.pointById.get(l.b)];
 		const th = `th${l.id}`;
-		const thP = coord(th, "\\theta", linkLabel(l.id), "angle", Math.atan2(b.y - a.y, b.x - a.x));
-		barAngle.set(l.id, th);
-		const L = linkLen.get(l.id);
-		const idx = constraints.findIndex((c) => c.loop?.bar === l.id);
+		const thP = this.coord(th, "\\theta", linkLabel(l.id), "angle", Math.atan2(b.y - a.y, b.x - a.x));
+		this.barAngle.set(l.id, th);
+		const L = this.par.linkLen.get(l.id);
+		const idx = this.constraints.findIndex((c) => c.loop?.bar === l.id);
 		const why = `bar ${linkLabel(l.id)} closes a loop; its angle θ_${linkLabel(l.id)} is explicit because a gear uses it`;
-		constraints.splice(idx < 0 ? constraints.length : idx, idx < 0 ? 0 : 1, {
+		const xy = [{
 			phi: dx.sub(L.mul(Poly.cos([[th, 1]]))),
 			reason: `${why} (x)`
 		}, {
 			phi: dy.sub(L.mul(Poly.sin([[th, 1]]))),
 			reason: `${why} (y)`
-		});
+		}];
+		if (idx < 0) this.constraints.push(...xy);
+		else this.constraints.splice(idx, 1, ...xy);
 		return thP;
-	};
-	const initialEnv = () => {
-		const env = {};
-		for (const c of coords) env[c.sym] = c.initial;
-		for (const p of params) env[p.sym] = p.value;
-		return env;
-	};
-	const meshParts = [];
-	for (const mesh of design.meshes ?? []) {
-		const ga = gearById.get(mesh.a);
-		const gb = gearById.get(mesh.b);
+	}
+	/** A body's angle (and its coordinate symbol, null if it cannot turn) and reference point; null if it is not placed. */
+	bodyFrame(ref) {
+		if (ref.kind === "link") {
+			const l = this.top.links.find((x) => x.id === ref.id);
+			return l ? this.barFrame(l) : null;
+		}
+		const gr = this.top.gearById.get(ref.id);
+		const [angles, syms] = ref.kind === "motor" ? [this.housingAngle, this.housingSym] : [this.gearAngle, this.gearSym];
+		if (!gr || !angles.has(gr.id)) return null;
+		return this.turning(syms.get(gr.id) ?? null, gr.center);
+	}
+	turning(sym, at) {
+		return {
+			angle: sym ? Poly.sym(sym) : Poly.zero,
+			sym,
+			at: this.positions.get(at)
+		};
+	}
+	barFrame(l) {
+		const inGroup = this.groupBar.get(l.id);
+		if (inGroup) return this.turning(inGroup.sym, l.a);
+		return {
+			angle: this.angleOf(l),
+			sym: this.barAngle.get(l.id) ?? null,
+			at: this.positions.get(l.a)
+		};
+	}
+};
+// src/mechanics/derive/Couplings.ts
+/**
+* The constraints added once every joint is placed: gears in mesh, gears on racks, joints pinned to
+* or sliding on a body; and the slider end stops' travel. (Joined bodies need none: each join makes
+* a group, placed as one rigid body; see Groups.)
+*
+* @module
+*/
+/** "Gear g1 …" from "gear g1 …". */
+var capital$1 = (s) => `${s[0].toUpperCase()}${s.slice(1)}`;
+var Couplings = class {
+	top;
+	par;
+	place;
+	warnings;
+	meshParts = [];
+	/** Joints attached to a body, with their description (for the warning if all its constraints are dropped). */
+	attachNames = /* @__PURE__ */ new Map();
+	constructor(top, par, place, warnings) {
+		this.top = top;
+		this.par = par;
+		this.place = place;
+		this.warnings = warnings;
+	}
+	get constraints() {
+		return this.place.constraints;
+	}
+	/** The blades' spin φ of each propeller placed, about its axis in the plane, unless braked; by gear id. */
+	propellerSpins() {
+		const spins = /* @__PURE__ */ new Map();
+		for (const gr of this.top.gears) if (gr.propeller && this.place.gearAngle.has(gr.id) && !gr.locked) {
+			spins.set(gr.id, `sp${gr.id}`);
+			this.place.coord(`sp${gr.id}`, "\\varphi", `P${gearLabel(gr.id)}`, "angle", 0);
+		}
+		return spins;
+	}
+	meshGears() {
+		for (const mesh of this.top.design.meshes ?? []) {
+			const [ga, gb] = [this.top.gearById.get(mesh.a), this.top.gearById.get(mesh.b)];
+			if (ga && gb && ga !== gb && this.place.gearAngle.has(ga.id) && this.place.gearAngle.has(gb.id)) this.meshGear(mesh, ga, gb);
+		}
+	}
+	meshGear(mesh, ga, gb) {
 		const lab = `${gearLabel(mesh.a)}–${gearLabel(mesh.b)}`;
-		if (!ga || !gb || ga === gb || !gearAngle.has(ga.id) || !gearAngle.has(gb.id)) continue;
 		if (ga.wheel || gb.wheel) {
-			warnings.push(`Gears ${lab}: a wheel has no teeth, so it cannot mesh; the mesh was ignored.`);
-			continue;
+			this.warnings.push(`Gears ${lab}: a wheel has no teeth, so it cannot mesh; the mesh was ignored.`);
+			return;
 		}
-		const [rax, ray] = positions.get(ga.center);
-		const [rbx, rby] = positions.get(gb.center);
-		let tc = null;
-		if (!movable(rbx.sub(rax)) && !movable(rby.sub(ray))) tc = Poly.zero;
-		else {
-			const carrier = links.find((l) => l.a === ga.center && l.b === gb.center || l.a === gb.center && l.b === ga.center);
-			if (carrier) tc = angleOf(carrier);
-			else {
-				const common = [...gearJoints].find(([, ids]) => ids.includes(ga.center) && ids.includes(gb.center));
-				if (common) tc = gearAngle.get(common[0]);
-			}
-		}
+		const tc = this.centreLine(ga, gb);
 		if (!tc) {
-			warnings.push(`Gears ${lab}: their centres can move apart, so they would not stay in mesh. Join the centres with a bar; the mesh was ignored.`);
-			continue;
+			this.warnings.push(`Gears ${lab}: their centres can move apart, so they would not stay in mesh. Join the centres with a bar; the mesh was ignored.`);
+			return;
 		}
-		const Na = gearTeeth.get(ga.id);
-		const Nb = gearTeeth.get(gb.id);
-		const ta = gearAngle.get(ga.id);
-		const tb = gearAngle.get(gb.id);
+		const [Na, Nb] = [this.par.gearTeeth.get(ga.id), this.par.gearTeeth.get(gb.id)];
+		const [ta, tb] = [this.place.gearAngle.get(ga.id), this.place.gearAngle.get(gb.id)];
 		const expr = Na.mul(ta.sub(tc)).add(Nb.mul(tb.sub(tc)));
-		const C = param(`Cm${mesh.id}`, `C_{${gearLabel(mesh.a)}${gearLabel(mesh.b)}}`, expr.evaluate(initialEnv()), "rad");
-		constraints.push({
+		const C = this.par.param(`Cm${mesh.id}`, `C_{${gearLabel(mesh.a)}${gearLabel(mesh.b)}}`, expr.evaluate(this.place.initialEnv()), "rad");
+		this.constraints.push({
 			phi: expr.sub(C),
 			reason: `gears ${lab} mesh (${ga.teeth} : ${gb.teeth} teeth)`,
 			gear: {
@@ -4337,71 +4344,69 @@ function* deriveSteps(design, opts) {
 				C
 			}
 		});
-		meshParts.push({
+		this.meshParts.push({
 			id: mesh.id,
 			kind: "gear",
 			a: ga.id,
 			b: gb.id,
-			v: gearRadius.get(ga.id).mul(ta.sub(tc))
+			v: this.par.gearRadius.get(ga.id).mul(ta.sub(tc))
 		});
 	}
-	for (const rm of design.rackMeshes ?? []) {
-		const gr = gearById.get(rm.gear);
-		const rack = links.find((l) => l.id === rm.rack && l.rack);
-		if (!gr || !rack || !gearAngle.has(gr.id)) continue;
+	/**
+	* θ_c, the direction of the line of centres, which must keep its length for the gears to stay
+	* in mesh: constant, a carrier bar's angle, or a common gear's; null if the centres can part.
+	*/
+	centreLine(ga, gb) {
+		const [rax, ray] = this.place.positions.get(ga.center);
+		const [rbx, rby] = this.place.positions.get(gb.center);
+		if (!this.place.movable(rbx.sub(rax)) && !this.place.movable(rby.sub(ray))) return Poly.zero;
+		const ends = (l) => l.a === ga.center && l.b === gb.center || l.a === gb.center && l.b === ga.center;
+		const carrier = this.top.links.find(ends);
+		if (carrier) return this.place.angleOf(carrier);
+		const common = [...this.top.gearJoints].find(([, ids]) => ids.includes(ga.center) && ids.includes(gb.center));
+		return common ? this.place.gearAngle.get(common[0]) : null;
+	}
+	meshRacks() {
+		for (const rm of this.top.design.rackMeshes ?? []) {
+			const gr = this.top.gearById.get(rm.gear);
+			const rack = this.top.links.find((l) => l.id === rm.rack && l.rack);
+			if (gr && rack && this.place.gearAngle.has(gr.id)) this.meshRack(rm, gr, rack);
+		}
+	}
+	meshRack(rm, gr, rack) {
+		const [gl, rl] = [gearLabel(gr.id), linkLabel(rack.id)];
 		if (gr.wheel) {
-			warnings.push(`Wheel w${gearLabel(gr.id)} has no teeth, so it cannot mesh with rack ${linkLabel(rack.id)}; the mesh was ignored.`);
-			continue;
+			this.warnings.push(`Wheel w${gl} has no teeth, so it cannot mesh with rack ${rl}; the mesh was ignored.`);
+			return;
 		}
-		const gl = gearLabel(gr.id);
-		const rl = linkLabel(rack.id);
 		const lab = `gear g${gl} and rack ${rl}`;
-		const [dx, dy] = relative(rack);
-		let ex;
-		let ey;
-		let th = Poly.zero;
-		if (!movable(dx) && !movable(dy)) {
-			const a = pointById.get(rack.a);
-			const b = pointById.get(rack.b);
-			const L0 = Math.hypot(b.x - a.x, b.y - a.y);
-			ex = Poly.const((b.x - a.x) / L0);
-			ey = Poly.const((b.y - a.y) / L0);
-		} else {
-			th = angleOf(rack);
-			const inGroup = groupBar.get(rack.id);
-			const sym = barAngle.get(rack.id) ?? inGroup?.sym ?? null;
-			const off = inGroup?.off ?? 0;
-			const [c, sn] = sym ? [Poly.cos([[sym, 1]]), Poly.sin([[sym, 1]])] : [Poly.const(1), Poly.zero];
-			ex = c.scale(Math.cos(off)).sub(sn.scale(Math.sin(off)));
-			ey = sn.scale(Math.cos(off)).add(c.scale(Math.sin(off)));
-		}
-		const [ax, ay] = positions.get(rack.a);
-		const [cx, cy] = positions.get(gr.center);
-		const rx = cx.sub(ax);
-		const ry = cy.sub(ay);
+		const { th, e: [ex, ey] } = this.rackDirection(rack);
+		const [ax, ay] = this.place.positions.get(rack.a);
+		const [cx, cy] = this.place.positions.get(gr.center);
+		const [rx, ry] = [cx.sub(ax), cy.sub(ay)];
 		const xi = rx.mul(ex).add(ry.mul(ey));
 		const h = ry.mul(ex).sub(rx.mul(ey));
-		const h0 = h.evaluate(initialEnv());
+		const h0 = h.evaluate(this.place.initialEnv());
 		if (Math.abs(h0) < 1e-9) {
-			warnings.push(`${lab[0].toUpperCase()}${lab.slice(1)}: the gear centre lies on the rack's pitch line, so they cannot mesh. The mesh was ignored.`);
-			continue;
+			this.warnings.push(`${capital$1(lab)}: the gear centre lies on the rack's pitch line, so they cannot mesh. The mesh was ignored.`);
+			return;
 		}
 		const side = h0 > 0 ? 1 : -1;
-		const R = gearRadius.get(gr.id);
-		if (movable(h)) {
-			const target = Math.abs(Math.abs(h0) - gr.radius) < 1e-6 ? R.scale(side) : param(`hr${rm.id}`, `h_{${gl},${rl}}`, h0, "m");
-			constraints.push({
+		const R = this.par.gearRadius.get(gr.id);
+		if (this.place.movable(h)) {
+			const target = Math.abs(Math.abs(h0) - gr.radius) < 1e-6 ? R.scale(side) : this.par.param(`hr${rm.id}`, `h_{${gl},${rl}}`, h0, "m");
+			this.constraints.push({
 				phi: h.sub(target),
 				reason: `${lab}: the gear centre keeps its distance from the rack's pitch line`,
 				rackDistance: true,
 				rackMesh: rm.id
 			});
 		}
-		const rel = gearAngle.get(gr.id).sub(th);
+		const rel = this.place.gearAngle.get(gr.id).sub(th);
 		const sR = R.scale(side);
 		const expr = xi.add(sR.mul(rel));
-		const C = param(`Cr${rm.id}`, `C_{${gl},${rl}}`, expr.evaluate(initialEnv()), "m");
-		constraints.push({
+		const C = this.par.param(`Cr${rm.id}`, `C_{${gl},${rl}}`, expr.evaluate(this.place.initialEnv()), "m");
+		this.constraints.push({
 			phi: expr.sub(C),
 			reason: `${lab} mesh: the pitch circle rolls along the rack without slipping`,
 			rack: {
@@ -4411,7 +4416,7 @@ function* deriveSteps(design, opts) {
 				C
 			}
 		});
-		meshParts.push({
+		this.meshParts.push({
 			id: rm.id,
 			kind: "rack",
 			a: gr.id,
@@ -4419,428 +4424,661 @@ function* deriveSteps(design, opts) {
 			v: R.mul(rel)
 		});
 	}
-	/** A body's angle (and its coordinate symbol, null if it cannot turn) and reference point. */
-	const bodyFrame = (ref) => {
-		if (ref.kind === "link") {
-			const l = links.find((x) => x.id === ref.id);
-			if (!l) return null;
-			const inGroup = groupBar.get(l.id);
-			if (inGroup) return {
-				angle: inGroup.sym ? Poly.sym(inGroup.sym) : Poly.zero,
-				sym: inGroup.sym,
-				at: positions.get(l.a)
-			};
+	/** A rack's direction e and angle θ_rack (zero when the rack cannot turn: it is then absorbed in C). */
+	rackDirection(rack) {
+		const [dx, dy] = this.place.relative(rack);
+		if (!this.place.movable(dx) && !this.place.movable(dy)) {
+			const [a, b] = [this.top.pointById.get(rack.a), this.top.pointById.get(rack.b)];
+			const L0 = Math.hypot(b.x - a.x, b.y - a.y);
 			return {
-				angle: angleOf(l),
-				sym: barAngle.get(l.id) ?? null,
-				at: positions.get(l.a)
+				th: Poly.zero,
+				e: [Poly.const((b.x - a.x) / L0), Poly.const((b.y - a.y) / L0)]
 			};
 		}
-		const gr = gearById.get(ref.id);
-		if (ref.kind === "motor") {
-			if (!gr || !housingAngle.has(gr.id)) return null;
-			const hs = housingSym.get(gr.id) ?? null;
-			return {
-				angle: hs ? Poly.sym(hs) : Poly.zero,
-				sym: hs,
-				at: positions.get(gr.center)
-			};
-		}
-		if (!gr || !gearAngle.has(gr.id)) return null;
-		const sym = gearSym.get(gr.id) ?? null;
+		const th = this.place.angleOf(rack);
+		const inGroup = this.place.groupBar.get(rack.id);
+		const sym = this.place.barAngle.get(rack.id) ?? inGroup?.sym ?? null;
+		const off = inGroup?.off ?? 0;
+		const [c, sn] = cosSin(sym);
 		return {
-			angle: sym ? Poly.sym(sym) : Poly.zero,
-			sym,
-			at: positions.get(gr.center)
+			th,
+			e: [c.scale(Math.cos(off)).sub(sn.scale(Math.sin(off))), sn.scale(Math.cos(off)).add(c.scale(Math.sin(off)))]
 		};
-	};
-	const joinNames = /* @__PURE__ */ new Map();
-	for (const j of joins) {
-		if (sameBody(j.a, j.b)) continue;
-		const [ga, gb] = [groupOfBody.get(bodyKey(j.a)), groupOfBody.get(bodyKey(j.b))];
-		if (ga !== void 0 && ga === gb && groupPlaced.has(ga)) continue;
-		const A = bodyFrame(j.a);
-		const B = bodyFrame(j.b);
-		if (!A || !B) continue;
-		const lab = `${bodyName(design, j.a)} and ${bodyName(design, j.b)}`;
-		joinNames.set(j.id, lab);
-		const env = initialEnv();
-		const cos = A.sym ? Poly.cos([[A.sym, 1]]) : Poly.const(1);
-		const sin = A.sym ? Poly.sin([[A.sym, 1]]) : Poly.zero;
-		const dx = B.at[0].sub(A.at[0]);
-		const dy = B.at[1].sub(A.at[1]);
-		const [c0, s0, dx0, dy0] = [
-			cos,
-			sin,
-			dx,
-			dy
-		].map((e) => e.evaluate(env));
-		const constant = (sym, latex, value, unit) => Math.abs(value) < 1e-12 ? Poly.zero : param(sym, latex, value, unit);
-		const u = constant(`ju${j.id}`, `u_{\\mathrm{J}${j.id + 1}}`, c0 * dx0 + s0 * dy0, "m");
-		const v = constant(`jv${j.id}`, `v_{\\mathrm{J}${j.id + 1}}`, -s0 * dx0 + c0 * dy0, "m");
-		const rel = B.angle.sub(A.angle);
-		const alpha = constant(`ja${j.id}`, `\\alpha_{\\mathrm{J}${j.id + 1}}`, rel.evaluate(env), "rad");
-		const moving = [
-			[rel.sub(alpha), "they turn together"],
-			[dx.sub(u.mul(cos)).add(v.mul(sin)), "x"],
-			[dy.sub(u.mul(sin)).sub(v.mul(cos)), "y"]
-		].filter(([phi]) => movable(phi));
-		if (!moving.length) {
-			warnings.push(`${lab[0].toUpperCase()}${lab.slice(1)} cannot move, so joining them has no effect.`);
-			continue;
-		}
-		for (const [phi, what] of moving) constraints.push({
-			phi,
-			reason: `${lab} are one body (${what})`,
-			joined: j.id
-		});
 	}
-	const attachNames = /* @__PURE__ */ new Map();
-	for (const p of active) {
-		const rail = railOf(p);
-		const ref = p.pin ?? (rail?.on ? rail.on : null);
-		if (!ref || !positions.has(p.id)) continue;
-		const B = bodyFrame(ref);
-		if (!B) continue;
+	attachJoints() {
+		for (const p of this.top.active) {
+			const rail = railOf(p);
+			const ref = p.pin ?? (rail?.on ? rail.on : null);
+			const B = ref && this.place.positions.has(p.id) ? this.place.bodyFrame(ref) : null;
+			if (B) this.attach(p, bodyName(this.top.design, ref), B);
+		}
+	}
+	attach(p, body, B) {
 		const lab = `joint ${pointLabel(p.id)}`;
-		const body = bodyName(design, ref);
-		const env = initialEnv();
-		const cos = B.sym ? Poly.cos([[B.sym, 1]]) : Poly.const(1);
-		const sin = B.sym ? Poly.sin([[B.sym, 1]]) : Poly.zero;
-		const [px, py] = positions.get(p.id);
-		const dx = px.sub(B.at[0]);
-		const dy = py.sub(B.at[1]);
-		const constant = (sym, latex, value, unit) => Math.abs(value) < 1e-12 ? Poly.zero : param(sym, latex, value, unit);
-		const parts = [];
-		if (p.pin) {
-			attachNames.set(p.id, `${lab} is pinned to ${body}`);
-			const [c0, s0, dx0, dy0] = [
-				cos,
-				sin,
-				dx,
-				dy
-			].map((e) => e.evaluate(env));
-			const u = constant(`pu${p.id}`, `u_{${pointLabel(p.id)}}`, c0 * dx0 + s0 * dy0, "m");
-			const v = constant(`pv${p.id}`, `v_{${pointLabel(p.id)}}`, -s0 * dx0 + c0 * dy0, "m");
-			parts.push([dx.sub(u.mul(cos)).add(v.mul(sin)), `${lab} is pinned to ${body} (x)`]);
-			parts.push([dy.sub(u.mul(sin)).sub(v.mul(cos)), `${lab} is pinned to ${body} (y)`]);
-		} else if (rail) {
-			attachNames.set(p.id, `${lab} slides on ${body}`);
-			const a = rail.angle * Math.PI / 180;
-			const th0 = B.angle.evaluate(env);
-			const [n0x, n0y] = [-Math.sin(a), Math.cos(a)];
-			const [rc, rs] = [Math.cos(th0), Math.sin(th0)];
-			const nx = cos.scale(rc * n0x + rs * n0y).sub(sin.scale(-rs * n0x + rc * n0y));
-			const ny = sin.scale(rc * n0x + rs * n0y).add(cos.scale(-rs * n0x + rc * n0y));
-			const along = dx.mul(nx).add(dy.mul(ny));
-			const d = constant(`pd${p.id}`, `d_{${pointLabel(p.id)}}`, along.evaluate(env), "m");
-			parts.push([along.sub(d), `${lab} slides on a rail on ${body}`]);
-		}
-		const moving = parts.filter(([phi]) => movable(phi));
-		if (!moving.length) {
-			warnings.push(`${lab[0].toUpperCase()}${lab.slice(1)} and ${body} cannot move, so the constraint has no effect.`);
-			continue;
-		}
-		for (const [phi, reason] of moving) constraints.push({
+		const [px, py] = this.place.positions.get(p.id);
+		const d = [px.sub(B.at[0]), py.sub(B.at[1])];
+		const moving = (p.pin ? this.pinned(p, lab, body, B, d) : this.onRail(p, lab, body, B, d)).filter(([phi]) => this.place.movable(phi));
+		if (!moving.length) this.warnings.push(`${capital$1(lab)} and ${body} cannot move, so the constraint has no effect.`);
+		for (const [phi, reason] of moving) this.constraints.push({
 			phi,
 			reason,
 			attached: p.id
 		});
 	}
-	const qs = coords.map((c) => c.sym);
-	/** The coordinate a gear turns with, one for one (its own φ, or its group's angle); −1 if none. */
-	const gearCoordOf = (gid) => {
-		const a = gearAngle.get(gid);
-		if (!a) return -1;
-		const deps = qs.filter((q) => a.dependsOn(q));
-		return deps.length === 1 && a.diff(deps[0]).constantValue() === 1 ? qs.indexOf(deps[0]) : -1;
-	};
-	const sliderStops = [];
-	for (const p of active) {
-		const rail = railOf(p);
-		const range = p.slide?.range;
-		if (!rail || !range || range.min === null && range.max === null || !positions.has(p.id)) continue;
-		const a = rail.angle * Math.PI / 180;
-		const [px, py] = positions.get(p.id);
-		let s;
-		if (!rail.on) s = px.sub(anchorX(p)).scale(Math.cos(a)).add(py.sub(anchorY(p)).scale(Math.sin(a)));
-		else {
-			const B = bodyFrame(rail.on);
-			if (!B) continue;
-			const env0 = initialEnv();
-			const cos = B.sym ? Poly.cos([[B.sym, 1]]) : Poly.const(1);
-			const sin = B.sym ? Poly.sin([[B.sym, 1]]) : Poly.zero;
-			const th0 = B.angle.evaluate(env0);
-			const [mx, my] = [Math.cos(th0) * Math.cos(a) + Math.sin(th0) * Math.sin(a), -Math.sin(th0) * Math.cos(a) + Math.cos(th0) * Math.sin(a)];
-			const tx = cos.scale(mx).sub(sin.scale(my));
-			const ty = sin.scale(mx).add(cos.scale(my));
-			s = px.sub(B.at[0]).mul(tx).add(py.sub(B.at[1]).mul(ty));
-			s = s.sub(Poly.const(s.evaluate(env0)));
-		}
-		if (!qs.some((q) => s.dependsOn(q))) continue;
-		s = trigSimplify(s);
-		sliderStops.push({
-			joint: p.id,
-			s,
-			grad: qs.map((q) => trigSimplify(s.diff(q))),
-			min: range.min,
-			max: range.max,
-			restitution: range.restitution
-		});
-	}
-	const qsDepend = (e) => qs.some((q) => e.dependsOn(q));
-	const qds = coords.map((c) => c.vel);
-	const velocity = ([x, y]) => [timeDerivative(x, qs, qds), timeDerivative(y, qs, qds)];
-	const dot = (u, v) => u[0].mul(v[0]).add(u[1].mul(v[1]));
-	yield .05;
-	const bodies = links.length + gears.length + pointMass.size;
-	let bodiesDone = 0;
-	const bodyDone = () => .05 + .2 * ++bodiesDone / bodies;
-	let T = Poly.zero;
-	let V = Poly.zero;
-	for (const l of links) {
-		yield bodyDone();
-		const ra = positions.get(l.a);
-		const rb = positions.get(l.b);
-		const va = velocity(ra);
-		const vb = velocity(rb);
-		const m = linkMass.get(l.id);
-		T = T.add(m.scale(1 / 6).mul(dot(va, va).add(dot(va, vb)).add(dot(vb, vb))));
-		if (g) V = V.add(m.mul(g).scale(.5).mul(ra[1].add(rb[1])));
-	}
-	for (const gr of gears) {
-		yield bodyDone();
-		if (!gearAngle.has(gr.id)) continue;
-		const rc = positions.get(gr.center);
-		const vc = velocity(rc);
-		const m = gearMass.get(gr.id);
-		const R = gearRadius.get(gr.id);
-		T = T.add(m.scale(.5).mul(dot(vc, vc)));
-		if (gr.propeller) {
-			const lab = gearLabel(gr.id);
-			const { I1, I2, I3 } = propellerInertia(gr);
-			const w = timeDerivative(gearAngle.get(gr.id), qs, qds);
-			const sp = spinSym.get(gr.id);
-			if (sp) T = T.add(param(`Ia${gr.id}`, `I_{1,\\mathrm{P}${lab}}`, I1, "kg·m²").mul(Poly.sym(`${sp}_d`)).mul(Poly.sym(`${sp}_d`)).scale(.5));
-			if (!w.isZero()) {
-				if (Math.abs(I2 - I3) < 1e-15 * Math.max(I3, 1e-300) || !sp) T = T.add(param(`Ic${gr.id}`, `I_{3,\\mathrm{P}${lab}}`, I3, "kg·m²").mul(w).mul(w).scale(.5));
-				else {
-					const [sn, cs] = [Poly.sin([[sp, 1]]), Poly.cos([[sp, 1]])];
-					const yaw = param(`Ib${gr.id}`, `I_{2,\\mathrm{P}${lab}}`, I2, "kg·m²").mul(sn).mul(sn).add(param(`Ic${gr.id}`, `I_{3,\\mathrm{P}${lab}}`, I3, "kg·m²").mul(cs).mul(cs));
-					T = T.add(yaw.mul(w).mul(w).scale(.5));
-				}
-			}
-			if (gr.motor) {
-				const mm = param(`mm${gr.id}`, `m_{\\mathrm{M}${lab}}`, Math.max(gr.motor.mass ?? .5, 1e-6), "kg");
-				T = T.add(mm.scale(.5).mul(dot(vc, vc)));
-				if (g) V = V.add(mm.mul(g).mul(rc[1]));
-			}
-		} else if (!gr.locked) {
-			const w = timeDerivative(gearAngle.get(gr.id), qs, qds);
-			T = T.add(m.mul(R).mul(R).mul(w).mul(w).scale(.25));
-		}
-		if (g) V = V.add(m.mul(g).mul(rc[1]));
-	}
-	for (const gr of gears) {
-		if (!gr.motor || !housingAngle.has(gr.id)) continue;
-		const rc = positions.get(gr.center);
-		const vc = velocity(rc);
-		const m = housingMass.get(gr.id);
-		T = T.add(m.scale(.5).mul(dot(vc, vc)));
-		const w = timeDerivative(housingAngle.get(gr.id), qs, qds);
-		if (!w.isZero()) T = T.add(housingInertia.get(gr.id).mul(w).mul(w).scale(.5));
-		if (g) V = V.add(m.mul(g).mul(rc[1]));
-	}
-	for (const [pid, m] of pointMass) {
-		yield bodyDone();
-		const r = positions.get(pid);
-		const v = velocity(r);
-		T = T.add(m.scale(.5).mul(dot(v, v)));
-		if (g) V = V.add(m.mul(g).mul(r[1]));
-	}
-	T = trigSimplify(T);
-	yield .3;
-	V = Poly.fromTerms([...trigSimplify(V).terms.values()].filter((t) => qsDepend(Poly.fromTerms([t]))));
-	const springTerms = [];
-	for (const [si, s] of springs.entries()) {
-		yield .3 + .05 * si / springs.length;
-		const lab = springLabel(s.id);
-		const k = `k${s.id}`;
-		const rest = `l0${s.id}`;
-		param(k, `k_{${lab}}`, Math.max(s.k, 0), "N/m");
-		param(rest, `\\ell_{0,${lab}}`, Math.max(s.rest, 0), "m");
-		const [ax, ay] = positions.get(s.a);
-		const [bx, by] = positions.get(s.b);
-		const dx = bx.sub(ax);
-		const dy = by.sub(ay);
-		const D = trigSimplify(dx.mul(dx).add(dy.mul(dy)));
-		if (!qsDepend(D)) {
-			warnings.push(`Spring k${lab} joins two joints that cannot move relative to each other, so it has no effect.`);
-			continue;
-		}
-		const grad = qs.map((q) => trigSimplify(D.diff(q).scale(.5)));
-		springTerms.push({
-			id: s.id,
-			k,
-			rest,
-			kLatex: `k_{${lab}}`,
-			lLatex: `\\ell_{${lab}}`,
-			restLatex: `\\ell_{0,${lab}}`,
+	/** A joint pinned to a body keeps its drawn place in the body's frame: r_P − r_A = Rot(θ)(u, v). */
+	pinned(p, lab, body, B, [dx, dy]) {
+		this.attachNames.set(p.id, `${lab} is pinned to ${body}`);
+		const [cos, sin] = cosSin(B.sym);
+		const [c0, s0, dx0, dy0] = [
+			cos,
+			sin,
 			dx,
-			dy,
-			D,
-			grad,
-			tensionOnly: !!s.tensionOnly
-		});
+			dy
+		].map((e) => e.evaluate(this.place.initialEnv()));
+		const u = this.par.constant(`pu${p.id}`, `u_{${pointLabel(p.id)}}`, c0 * dx0 + s0 * dy0, "m");
+		const v = this.par.constant(`pv${p.id}`, `v_{${pointLabel(p.id)}}`, -s0 * dx0 + c0 * dy0, "m");
+		return [[dx.sub(u.mul(cos)).add(v.mul(sin)), `${lab} is pinned to ${body} (x)`], [dy.sub(u.mul(sin)).sub(v.mul(cos)), `${lab} is pinned to ${body} (y)`]];
 	}
-	const L = T.sub(V);
-	const n = coords.length;
-	const p = qds.map((qd) => L.diff(qd));
-	const M = [];
-	const f = [];
-	for (let i = 0; i < n; i++) {
-		yield .35 + .5 * i / n;
-		M.push(qds.map((qd) => trigSimplify(p[i].diff(qd))));
-		let fi = L.diff(qs[i]);
-		for (let j = 0; j < n; j++) if (p[i].dependsOn(qs[j])) fi = fi.sub(p[i].diff(qs[j]).mul(Poly.sym(qds[j])));
-		f.push(trigSimplify(fi));
+	/** A joint on a rail fixed to a body stays on that line as the body turns: (r_P − r_A) · n(θ) = d. */
+	onRail(p, lab, body, B, [dx, dy]) {
+		const rail = railOf(p);
+		if (!rail) return [];
+		this.attachNames.set(p.id, `${lab} slides on ${body}`);
+		const env = this.place.initialEnv();
+		const [cos, sin] = cosSin(B.sym);
+		const a = rail.angle * Math.PI / 180;
+		const th0 = B.angle.evaluate(env);
+		const [n0x, n0y] = [-Math.sin(a), Math.cos(a)];
+		const [rc, rs] = [Math.cos(th0), Math.sin(th0)];
+		const nx = cos.scale(rc * n0x + rs * n0y).sub(sin.scale(-rs * n0x + rc * n0y));
+		const ny = sin.scale(rc * n0x + rs * n0y).add(cos.scale(-rs * n0x + rc * n0y));
+		const along = dx.mul(nx).add(dy.mul(ny));
+		const d = this.par.constant(`pd${p.id}`, `d_{${pointLabel(p.id)}}`, along.evaluate(env), "m");
+		return [[along.sub(d), `${lab} slides on a rail on ${body}`]];
 	}
-	const motors = [];
-	for (const gr of gears) {
-		if (!gr.motor || !gearAngle.has(gr.id) || !gr.propeller && !housingAngle.has(gr.id)) continue;
+	/**
+	* Each slider with a range: its travel s = (r_P − r_A) · t(θ) − s₀ along the rail, t the rail's
+	* direction turning with the body (fixed for a ground rail, r_A then the drawn position), zero
+	* where it was drawn; with its gradient.
+	*/
+	sliderStops(qs) {
+		const stops = [];
+		for (const p of this.top.active) {
+			const range = p.slide?.range;
+			if (!railOf(p) || !range || range.min === null && range.max === null || !this.place.positions.has(p.id)) continue;
+			const travel = this.travel(p);
+			if (!travel || !qs.some((q) => travel.dependsOn(q))) continue;
+			const s = trigSimplify(travel);
+			stops.push({
+				joint: p.id,
+				s,
+				grad: qs.map((q) => trigSimplify(s.diff(q))),
+				min: range.min,
+				max: range.max,
+				restitution: range.restitution
+			});
+		}
+		return stops;
+	}
+	/** A slider's travel along its rail from where it was drawn; null if the body its rail is on is not placed. */
+	travel(p) {
+		const rail = railOf(p);
+		const a = rail.angle * Math.PI / 180;
+		const [px, py] = this.place.positions.get(p.id);
+		if (!rail.on) return px.sub(this.par.anchorX(p)).scale(Math.cos(a)).add(py.sub(this.par.anchorY(p)).scale(Math.sin(a)));
+		const B = this.place.bodyFrame(rail.on);
+		if (!B) return null;
+		const env0 = this.place.initialEnv();
+		const [cos, sin] = cosSin(B.sym);
+		const th0 = B.angle.evaluate(env0);
+		const [mx, my] = [Math.cos(th0) * Math.cos(a) + Math.sin(th0) * Math.sin(a), -Math.sin(th0) * Math.cos(a) + Math.cos(th0) * Math.sin(a)];
+		const [tx, ty] = [cos.scale(mx).sub(sin.scale(my)), sin.scale(mx).add(cos.scale(my))];
+		const s = px.sub(B.at[0]).mul(tx).add(py.sub(B.at[1]).mul(ty));
+		return s.sub(Poly.const(s.evaluate(env0)));
+	}
+};
+// src/mechanics/derive/Equations.ts
+/**
+* From the placed mechanism to its equations of motion: the kinetic and potential energies body by
+* body, the springs, Lagrange's equations in mass-matrix form, the motors' generalized forces, and
+* the constraints kept (independent ones) with their Jacobian Φ_q and γ. Generators: they yield
+* their progress (0 → 1) between pieces of work.
+*
+* @module
+*/
+var dot = (u, v) => u[0].mul(v[0]).add(u[1].mul(v[1]));
+var capital = (s) => `${s[0].toUpperCase()}${s.slice(1)}`;
+var Equations = class {
+	top;
+	par;
+	place;
+	spins;
+	warnings;
+	T = Poly.zero;
+	V = Poly.zero;
+	springs = [];
+	M = [];
+	f = [];
+	motors = [];
+	phiQ = [];
+	gamma = [];
+	/** The constraints kept: those that move, the optional ones only if independent of the rest. */
+	kept = [];
+	qs;
+	qds;
+	constructor(top, par, place, spins, warnings) {
+		this.top = top;
+		this.par = par;
+		this.place = place;
+		this.spins = spins;
+		this.warnings = warnings;
+		this.qs = place.coords.map((c) => c.sym);
+		this.qds = place.coords.map((c) => c.vel);
+	}
+	velocity([x, y]) {
+		return [timeDerivative(x, this.qs, this.qds), timeDerivative(y, this.qs, this.qds)];
+	}
+	rate(angle) {
+		return timeDerivative(angle, this.qs, this.qds);
+	}
+	dependsOnQ(e) {
+		return this.qs.some((q) => e.dependsOn(q));
+	}
+	/** T and V, body by body. */
+	*energies() {
+		yield .05;
+		const { links, gears } = this.top;
+		const bodies = links.length + gears.length + this.par.pointMass.size;
+		let done = 0;
+		const bodyDone = () => .05 + .2 * ++done / bodies;
+		for (const l of links) {
+			yield bodyDone();
+			this.bar(l);
+		}
+		for (const gr of gears) {
+			yield bodyDone();
+			if (this.place.gearAngle.has(gr.id)) this.gear(gr);
+		}
+		for (const gr of gears) if (gr.motor && this.place.housingAngle.has(gr.id)) this.housing(gr);
+		for (const [pid, m] of this.par.pointMass) {
+			yield bodyDone();
+			this.particle(pid, m);
+		}
+		this.T = trigSimplify(this.T);
+		yield .3;
+		this.V = Poly.fromTerms([...trigSimplify(this.V).terms.values()].filter((t) => this.dependsOnQ(Poly.fromTerms([t]))));
+	}
+	/** A uniform bar: T = m/6 (v_a·v_a + v_a·v_b + v_b·v_b), its weight at its middle. */
+	bar(l) {
+		const [ra, rb] = [this.place.positions.get(l.a), this.place.positions.get(l.b)];
+		const [va, vb] = [this.velocity(ra), this.velocity(rb)];
+		const m = this.par.linkMass.get(l.id);
+		const g = this.par.g;
+		this.T = this.T.add(m.scale(1 / 6).mul(dot(va, va).add(dot(va, vb)).add(dot(vb, vb))));
+		if (g) this.V = this.V.add(m.mul(g).scale(.5).mul(ra[1].add(rb[1])));
+	}
+	/** m g y of a mass at height y, if there is gravity. */
+	weigh(m, y) {
+		if (this.par.g) this.V = this.V.add(m.mul(this.par.g).mul(y));
+	}
+	/** A gear: ½ m v_c², and ½ I φ̇² with I = ½ m R² (a propeller: its 3D body's), and its weight. */
+	gear(gr) {
+		const rc = this.place.positions.get(gr.center);
+		const vc = this.velocity(rc);
+		const m = this.par.gearMass.get(gr.id);
+		const R = this.par.gearRadius.get(gr.id);
+		this.T = this.T.add(m.scale(.5).mul(dot(vc, vc)));
+		if (gr.propeller) this.propeller(gr, rc, vc);
+		else if (!gr.locked) {
+			const w = this.rate(this.place.gearAngle.get(gr.id));
+			this.T = this.T.add(m.mul(R).mul(R).mul(w).mul(w).scale(.25));
+		}
+		this.weigh(m, rc[1]);
+	}
+	/** A propeller, a 3D rigid body in the plane: ½ (I₁ φ̇² + I₂ θ̇² sin² φ + I₃ θ̇² cos² φ), its motor riding on the hub. */
+	propeller(gr, rc, vc) {
 		const lab = gearLabel(gr.id);
-		const sp = spinSym.get(gr.id);
-		const rel = gr.propeller ? sp ? Poly.sym(sp) : Poly.zero : gearAngle.get(gr.id).sub(housingAngle.get(gr.id));
-		const terms = qs.map((q, i) => ({
-			coord: i,
-			k: rel.diff(q).constantValue() ?? 0
-		})).filter((t) => t.k !== 0);
-		if (!terms.length) {
-			warnings.push(gr.propeller ? `Propeller P${lab} is braked, so its motor cannot spin it.` : gr.locked ? `Gear g${lab} is locked, so its motor cannot turn it.` : `Motor M${lab} cannot turn gear g${lab}: the gear and the motor's housing are held together.`);
-			continue;
+		const { I1, I2, I3 } = propellerInertia(gr);
+		const w = this.rate(this.place.gearAngle.get(gr.id));
+		const sp = this.spins.get(gr.id);
+		if (sp) this.T = this.T.add(this.par.param(`Ia${gr.id}`, `I_{1,\\mathrm{P}${lab}}`, I1, "kg·m²").mul(Poly.sym(`${sp}_d`)).mul(Poly.sym(`${sp}_d`)).scale(.5));
+		if (!w.isZero()) this.T = this.T.add(this.yawInertia(gr, I2, I3, sp).mul(w).mul(w).scale(.5));
+		if (gr.motor) {
+			const mm = this.par.param(`mm${gr.id}`, `m_{\\mathrm{M}${lab}}`, Math.max(gr.motor.mass ?? .5, 1e-6), "kg");
+			this.T = this.T.add(mm.scale(.5).mul(dot(vc, vc)));
+			this.weigh(mm, rc[1]);
 		}
-		const chipDriven = (design.wires ?? []).some((w) => w.to.kind === "motor" && w.to.gear === gr.id);
-		let torque = param(`tau${gr.id}`, `\\tau_{\\mathrm{g}${lab}}`, motorTorque(gr.motor, chipDriven), "N·m");
+	}
+	/** The propeller's moment about the axis out of the plane: I₃ for three or more blades (or blades that do not spin), else I₂ sin² φ + I₃ cos² φ. */
+	yawInertia(gr, I2, I3, sp) {
+		const lab = gearLabel(gr.id);
+		const i3 = () => this.par.param(`Ic${gr.id}`, `I_{3,\\mathrm{P}${lab}}`, I3, "kg·m²");
+		if (Math.abs(I2 - I3) < 1e-15 * Math.max(I3, 1e-300) || !sp) return i3();
+		const [sn, cs] = [Poly.sin([[sp, 1]]), Poly.cos([[sp, 1]])];
+		return this.par.param(`Ib${gr.id}`, `I_{2,\\mathrm{P}${lab}}`, I2, "kg·m²").mul(sn).mul(sn).add(i3().mul(cs).mul(cs));
+	}
+	/** A motor housing: ½ m v² of the axle, ½ I ψ̇² of its turn, and its weight. */
+	housing(gr) {
+		const rc = this.place.positions.get(gr.center);
+		const vc = this.velocity(rc);
+		const m = this.par.housingMass.get(gr.id);
+		this.T = this.T.add(m.scale(.5).mul(dot(vc, vc)));
+		const w = this.rate(this.place.housingAngle.get(gr.id));
+		if (!w.isZero()) this.T = this.T.add(this.par.housingInertia.get(gr.id).mul(w).mul(w).scale(.5));
+		this.weigh(m, rc[1]);
+	}
+	particle(pid, m) {
+		const r = this.place.positions.get(pid);
+		const v = this.velocity(r);
+		this.T = this.T.add(m.scale(.5).mul(dot(v, v)));
+		this.weigh(m, r[1]);
+	}
+	/** Each spring's ℓ² = D and ½ ∂D/∂q (its force is worked out numerically from them). */
+	*springTerms() {
+		const springs = this.top.springs;
+		for (const [si, s] of springs.entries()) {
+			yield .3 + .05 * si / springs.length;
+			const lab = springLabel(s.id);
+			const [k, rest] = [`k${s.id}`, `l0${s.id}`];
+			this.par.param(k, `k_{${lab}}`, Math.max(s.k, 0), "N/m");
+			this.par.param(rest, `\\ell_{0,${lab}}`, Math.max(s.rest, 0), "m");
+			const [ax, ay] = this.place.positions.get(s.a);
+			const [bx, by] = this.place.positions.get(s.b);
+			const [dx, dy] = [bx.sub(ax), by.sub(ay)];
+			const D = trigSimplify(dx.mul(dx).add(dy.mul(dy)));
+			if (!this.dependsOnQ(D)) {
+				this.warnings.push(`Spring k${lab} joins two joints that cannot move relative to each other, so it has no effect.`);
+				continue;
+			}
+			const grad = this.qs.map((q) => trigSimplify(D.diff(q).scale(.5)));
+			this.springs.push({
+				id: s.id,
+				k,
+				rest,
+				kLatex: `k_{${lab}}`,
+				lLatex: `\\ell_{${lab}}`,
+				restLatex: `\\ell_{0,${lab}}`,
+				dx,
+				dy,
+				D,
+				grad,
+				tensionOnly: !!s.tensionOnly
+			});
+		}
+	}
+	/** M = ∂²L/∂q̇², f = ∂L/∂q − (∂²L/∂q̇∂q) q̇. */
+	*lagrange() {
+		const { qs, qds } = this;
+		const L = this.T.sub(this.V);
+		const n = qs.length;
+		const p = qds.map((qd) => L.diff(qd));
+		for (let i = 0; i < n; i++) {
+			yield .35 + .5 * i / n;
+			this.M.push(qds.map((qd) => trigSimplify(p[i].diff(qd))));
+			let fi = L.diff(qs[i]);
+			for (let j = 0; j < n; j++) if (p[i].dependsOn(qs[j])) fi = fi.sub(p[i].diff(qs[j]).mul(Poly.sym(qds[j])));
+			this.f.push(trigSimplify(fi));
+		}
+	}
+	/** τ on the gear, −τ on the housing: Q = (τ − b ρ̇) ∂ρ/∂q with ρ = φ − ψ, the gear's turn in the housing. */
+	addMotors() {
+		for (const gr of this.top.gears) {
+			if (!gr.motor || !this.place.gearAngle.has(gr.id) || !gr.propeller && !this.place.housingAngle.has(gr.id)) continue;
+			const rel = this.motorTurn(gr);
+			const terms = this.qs.map((q, i) => ({
+				coord: i,
+				k: rel.diff(q).constantValue() ?? 0
+			})).filter((t) => t.k !== 0);
+			if (!terms.length) this.warnings.push(this.stuckMotor(gr));
+			else this.addMotor(gr, rel, terms);
+		}
+	}
+	/** ρ, what the motor turns: a propeller's motor spins its blades relative to the hub it is part of (ρ = φ_spin). */
+	motorTurn(gr) {
+		if (!gr.propeller) return this.place.gearAngle.get(gr.id).sub(this.place.housingAngle.get(gr.id));
+		const sp = this.spins.get(gr.id);
+		return sp ? Poly.sym(sp) : Poly.zero;
+	}
+	stuckMotor(gr) {
+		const lab = gearLabel(gr.id);
+		if (gr.propeller) return `Propeller P${lab} is braked, so its motor cannot spin it.`;
+		if (gr.locked) return `Gear g${lab} is locked, so its motor cannot turn it.`;
+		return `Motor M${lab} cannot turn gear g${lab}: the gear and the motor's housing are held together.`;
+	}
+	addMotor(gr, rel, terms) {
+		const motor = gr.motor;
+		const lab = gearLabel(gr.id);
+		const chipDriven = (this.top.design.wires ?? []).some((w) => w.to.kind === "motor" && w.to.gear === gr.id);
+		let torque = this.par.param(`tau${gr.id}`, `\\tau_{\\mathrm{g}${lab}}`, motorTorque(motor, chipDriven), "N·m");
 		let b = null;
-		if (gr.motor.noLoadRpm > 0) {
+		if (motor.noLoadRpm > 0) {
 			b = `bm${gr.id}`;
-			const full = gr.motor.lever && !chipDriven ? Math.abs(gr.motor.lever.scale) : Math.abs(gr.motor.torque);
-			const bp = param(b, `b_{\\mathrm{g}${lab}}`, full / (gr.motor.noLoadRpm * 2 * Math.PI / 60), "N·m·s");
-			torque = torque.sub(bp.mul(timeDerivative(rel, qs, qds)));
+			const full = motor.lever && !chipDriven ? Math.abs(motor.lever.scale) : Math.abs(motor.torque);
+			const bp = this.par.param(b, `b_{\\mathrm{g}${lab}}`, full / (motor.noLoadRpm * 2 * Math.PI / 60), "N·m·s");
+			torque = torque.sub(bp.mul(this.rate(rel)));
 		}
-		for (const { coord: i, k } of terms) f[i] = f[i].add(torque.scale(k));
-		motors.push({
+		for (const { coord: i, k } of terms) this.f[i] = this.f[i].add(torque.scale(k));
+		this.motors.push({
 			id: gr.id,
 			terms,
 			tau: `tau${gr.id}`,
 			b
 		});
 	}
-	const movableKept = [];
-	for (const c of constraints) {
-		const phi = trigSimplify(c.phi);
-		if (qs.some((q) => phi.dependsOn(q))) movableKept.push({
-			...c,
-			phi
-		});
-		else if (!links.find((l) => l.id === c.loop?.bar)?.rack) warnings.push(`${c.reason}: it cannot move, so the constraint was dropped`);
-	}
-	const env0 = initialEnv();
-	const basis = [];
-	const independent = (phi) => {
-		const r = qs.map((q) => phi.diff(q).evaluate(env0));
-		const norm0 = Math.hypot(...r);
-		if (norm0 < 1e-12) return false;
-		for (const b of basis) {
-			const d = r.reduce((s, x, i) => s + x * b[i], 0);
-			for (let i = 0; i < r.length; i++) r[i] -= d * b[i];
+	/**
+	* The constraints kept: those that move (a still one is dropped, with a warning), and the
+	* optional ones (a rack's distance, attachments, often enforced already) only if their
+	* gradient at the start is independent of the others', since a redundant constraint would make
+	* the equations singular. Then Φ_q and γ of each.
+	*/
+	*keepConstraints(attachNames) {
+		const moving = this.movingConstraints();
+		const independent = this.independence();
+		const optional = (c) => !!c.rackDistance || c.attached !== void 0;
+		for (const c of moving) if (!optional(c)) independent(c.phi);
+		this.kept = moving.filter((c) => !optional(c) || independent(c.phi));
+		const dropped = (id) => moving.some((c) => c.attached === id) && !this.kept.some((c) => c.attached === id);
+		for (const [id, lab] of attachNames) if (dropped(id)) this.warnings.push(`${capital(lab)}, but it already moves that way, so the constraint was dropped.`);
+		for (const [k, c] of this.kept.entries()) {
+			yield .85 + .15 * k / this.kept.length;
+			this.addRow(c);
 		}
-		const norm = Math.hypot(...r);
-		if (norm < 1e-8 * norm0) return false;
-		basis.push(r.map((x) => x / norm));
-		return true;
-	};
-	const optional = (c) => c.rackDistance || c.joined !== void 0 || c.attached !== void 0;
-	for (const c of movableKept) if (!optional(c)) independent(c.phi);
-	const kept = movableKept.filter((c) => {
-		if (!optional(c)) return true;
-		if (independent(c.phi)) return true;
-		return false;
-	});
-	for (const [id, lab] of attachNames) if (movableKept.some((c) => c.attached === id) && !kept.some((c) => c.attached === id)) warnings.push(`${lab[0].toUpperCase()}${lab.slice(1)}, but it already moves that way, so the constraint was dropped.`);
-	for (const [id, lab] of joinNames) if (movableKept.some((c) => c.joined === id) && !kept.some((c) => c.joined === id)) warnings.push(`${lab[0].toUpperCase()}${lab.slice(1)} already move as one body, so joining them adds nothing.`);
-	const phiQ = [];
-	const gamma = [];
-	for (const [k, c] of kept.entries()) {
-		yield .85 + .15 * k / kept.length;
-		const row = qs.map((q) => trigSimplify(c.phi.diff(q)));
-		let phiDot = Poly.zero;
-		row.forEach((d, j) => phiDot = phiDot.add(d.mul(Poly.sym(qds[j]))));
-		phiQ.push(row);
-		gamma.push(trigSimplify(timeDerivative(phiDot, qs, qds).scale(-1)));
 	}
+	movingConstraints() {
+		const moving = [];
+		for (const c of this.place.constraints) {
+			const phi = trigSimplify(c.phi);
+			if (this.dependsOnQ(phi)) moving.push({
+				...c,
+				phi
+			});
+			else if (!this.top.links.find((l) => l.id === c.loop?.bar)?.rack) this.warnings.push(`${c.reason}: it cannot move, so the constraint was dropped`);
+		}
+		return moving;
+	}
+	/** A test of whether a constraint's gradient at the start is independent of those passed before (Gram–Schmidt). */
+	independence() {
+		const env0 = this.place.initialEnv();
+		const basis = [];
+		return (phi) => {
+			const r = this.qs.map((q) => phi.diff(q).evaluate(env0));
+			const norm0 = Math.hypot(...r);
+			if (norm0 < 1e-12) return false;
+			for (const b of basis) {
+				const d = r.reduce((s, x, i) => s + x * b[i], 0);
+				for (let i = 0; i < r.length; i++) r[i] -= d * b[i];
+			}
+			const norm = Math.hypot(...r);
+			if (norm < 1e-8 * norm0) return false;
+			basis.push(r.map((x) => x / norm));
+			return true;
+		};
+	}
+	/** Φ_q's row and γ = −(Φ_q q̇)_q q̇ of a constraint. */
+	addRow(c) {
+		const row = this.qs.map((q) => trigSimplify(c.phi.diff(q)));
+		let phiDot = Poly.zero;
+		row.forEach((d, j) => phiDot = phiDot.add(d.mul(Poly.sym(this.qds[j]))));
+		this.phiQ.push(row);
+		this.gamma.push(trigSimplify(timeDerivative(phiDot, this.qs, this.qds).scale(-1)));
+	}
+};
+// src/mechanics/derive/Groups.ts
+/**
+* Bodies joined into one (bars, gears, motor housings, joined directly or through others): each
+* group is placed as a single rigid body.
+*
+* @module
+*/
+var bodyKey = (r) => `${r.kind}:${r.id}`;
+var Groups = class {
+	top;
+	list = [];
+	/** Group index of a bar, gear or housing in a group, by bodyKey. */
+	groupOfBody = /* @__PURE__ */ new Map();
+	/** The groups each joint is on. */
+	groupsAt = /* @__PURE__ */ new Map();
+	parent = /* @__PURE__ */ new Map();
+	constructor(top) {
+		this.top = top;
+		for (const j of top.joins) if (!sameBody(j.a, j.b) && top.exists(j.a) && top.exists(j.b)) this.parent.set(this.find(bodyKey(j.a)), this.find(bodyKey(j.b)));
+		for (const list of this.members().values()) if (list.length >= 2) this.add(list);
+		this.list.forEach((g, gi) => g.joints.forEach((pid) => this.groupsAt.set(pid, [...this.groupsAt.get(pid) ?? [], gi])));
+	}
+	/** The root of a body's set (union-find, with path compression). */
+	find(k) {
+		const p = this.parent.get(k) ?? k;
+		if (p === k) return k;
+		const root = this.find(p);
+		this.parent.set(k, root);
+		return root;
+	}
+	/** The joined bodies, each once, by their set's root. */
+	members() {
+		const members = /* @__PURE__ */ new Map();
+		for (const r of this.top.joins.flatMap((j) => [j.a, j.b]).filter((r) => this.top.exists(r))) {
+			const root = this.find(bodyKey(r));
+			const list = members.get(root) ?? [];
+			if (!list.some((x) => sameBody(x, r))) list.push(r);
+			members.set(root, list);
+		}
+		return members;
+	}
+	add(list) {
+		const { linkById, gearById, gearJoints } = this.top;
+		const of = (kind) => list.filter((r) => r.kind === kind);
+		const bars = of("link").map((r) => linkById.get(r.id));
+		const gears = of("gear").map((r) => gearById.get(r.id));
+		const housings = of("motor").map((r) => gearById.get(r.id));
+		const joints = [.../* @__PURE__ */ new Set([
+			...bars.flatMap((l) => [l.a, l.b]),
+			...gears.flatMap((g) => gearJoints.get(g.id)),
+			...housings.map((g) => g.center)
+		])];
+		for (const r of list) this.groupOfBody.set(bodyKey(r), this.list.length);
+		this.list.push({
+			bars,
+			gears,
+			housings,
+			joints
+		});
+	}
+};
+// src/mechanics/derive/Parameters.ts
+/**
+* The derivation's parameters: every mass, length, radius and constant of the mechanism as a
+* symbol with its value, defined once each, in the order the equations meet them.
+*
+* @module
+*/
+var Parameters = class {
+	top;
+	list = [];
+	linkMass = /* @__PURE__ */ new Map();
+	linkLen = /* @__PURE__ */ new Map();
+	pointMass = /* @__PURE__ */ new Map();
+	gearMass = /* @__PURE__ */ new Map();
+	gearRadius = /* @__PURE__ */ new Map();
+	gearTeeth = /* @__PURE__ */ new Map();
+	/** Motor housings' mass and moment of inertia (a disk of the housing's radius), by gear id. */
+	housingMass = /* @__PURE__ */ new Map();
+	housingInertia = /* @__PURE__ */ new Map();
+	/** Gravity, or null when it is off. */
+	g;
+	constructor(top, gravity) {
+		this.top = top;
+		for (const l of top.links) {
+			const [a, b] = [top.pointById.get(l.a), top.pointById.get(l.b)];
+			const lab = linkLabel(l.id);
+			this.linkMass.set(l.id, this.param(`m${l.id}`, `m_{${lab}}`, Math.max(l.mass, 1e-6), "kg"));
+			this.linkLen.set(l.id, this.param(`L${l.id}`, `L_{${lab}}`, Math.hypot(b.x - a.x, b.y - a.y), "m"));
+		}
+		for (const p of top.active) if (p.mass > 0) this.pointMass.set(p.id, this.param(`mp${p.id}`, `m_{${pointLabel(p.id)}}`, p.mass, "kg"));
+		this.g = gravity !== 0 ? this.param("g", "g", gravity, "m/s²") : null;
+		for (const gr of top.gears) {
+			if (!gr.motor || gr.propeller) continue;
+			const lab = gearLabel(gr.id);
+			const m = Math.max(gr.motor.mass ?? .5, 1e-6);
+			this.housingMass.set(gr.id, this.param(`mm${gr.id}`, `m_{\\mathrm{M}${lab}}`, m, "kg"));
+			this.housingInertia.set(gr.id, this.param(`Im${gr.id}`, `I_{\\mathrm{M}${lab}}`, .5 * m * motorHousingRadius(gr) ** 2, "kg·m²"));
+		}
+		for (const gr of top.gears) {
+			const lab = gearLabel(gr.id);
+			this.gearMass.set(gr.id, this.param(`mg${gr.id}`, `m_{\\mathrm{g}${lab}}`, Math.max(gr.mass, 1e-6), "kg"));
+			this.gearRadius.set(gr.id, this.param(`R${gr.id}`, `R_{${lab}}`, gr.radius, "m"));
+			this.gearTeeth.set(gr.id, this.param(`N${gr.id}`, `N_{${lab}}`, gr.teeth, "teeth"));
+		}
+	}
+	/** The parameter `sym` (defined the first time) as a symbol. */
+	param(sym, latex, value, unit) {
+		defineSymbol(sym, latex, "param");
+		if (!this.list.some((q) => q.sym === sym)) this.list.push({
+			sym,
+			latex,
+			value,
+			unit
+		});
+		return Poly.sym(sym);
+	}
+	/** A constant of a join or attachment: zero when it is, else a parameter. */
+	constant(sym, latex, value, unit) {
+		return Math.abs(value) < 1e-12 ? Poly.zero : this.param(sym, latex, value, unit);
+	}
+	anchorX(p) {
+		return this.param(`X${p.id}`, `X_{${pointLabel(p.id)}}`, p.x, "m");
+	}
+	anchorY(p) {
+		return this.param(`Y${p.id}`, `Y_{${pointLabel(p.id)}}`, p.y, "m");
+	}
+	/** Offset (u, v) of a joint from its gear's centre, in the gear's frame at φ = 0. */
+	pinOffset(gid, pid) {
+		const c = this.top.pointById.get(this.top.gearById.get(gid).center);
+		if (pid === c.id) return [Poly.zero, Poly.zero];
+		const p = this.top.pointById.get(pid);
+		const lab = pointLabel(pid);
+		return [this.param(`u${pid}`, `u_{${lab}}`, p.x - c.x, "m"), this.param(`v${pid}`, `v_{${lab}}`, p.y - c.y, "m")];
+	}
+};
+// src/mechanics/derive.ts
+function deriveEquations(design, opts) {
+	const steps = deriveSteps(design, opts);
+	for (;;) {
+		const r = steps.next();
+		if (r.done) return r.value;
+	}
+}
+/**
+* The derivation as a generator: it yields its progress (0 → 1) between pieces of work, so the
+* app can run it a slice at a time and show a progress bar, and returns the Derivation. Each step
+* is a class of `derive/`: the parts (Topology), their parameters, the joined groups, the placing
+* of every joint in the coordinates (Placement), the constraints added on top (Couplings), and the
+* equations (Equations).
+*/
+function* deriveSteps(design, opts) {
+	const warnings = [];
+	const top = new Topology(design);
+	const par = new Parameters(top, opts.gravity);
+	const place = new Placement(top, par, new Groups(top), warnings);
+	place.placeAll();
+	const couplings = new Couplings(top, par, place, warnings);
+	const spins = couplings.propellerSpins();
+	couplings.meshGears();
+	couplings.meshRacks();
+	couplings.attachJoints();
+	const qs = place.coords.map((c) => c.sym);
+	const sliderStops = couplings.sliderStops(qs);
+	const eq = new Equations(top, par, place, spins, warnings);
+	yield* eq.energies();
+	yield* eq.springTerms();
+	yield* eq.lagrange();
+	eq.addMotors();
+	yield* eq.keepConstraints(couplings.attachNames);
 	yield 1;
-	if (n > 0 && kept.length >= n) warnings.push("The mechanism has as many constraints as coordinates, so it may be locked.");
+	const n = place.coords.length;
+	if (n > 0 && eq.kept.length >= n) warnings.push("The mechanism has as many constraints as coordinates, so it may be locked.");
+	return {
+		...assemble(top, place, couplings, spins),
+		params: par.list,
+		T: eq.T,
+		V: eq.V,
+		M: eq.M,
+		f: eq.f,
+		constraints: eq.kept,
+		springs: eq.springs,
+		motors: eq.motors,
+		sliderStops,
+		phiQ: eq.phiQ,
+		gamma: eq.gamma,
+		warnings
+	};
+}
+/** The coordinate a gear turns with, one for one (its own φ, or its group's angle); −1 if none. */
+function gearCoordOf(place, gid) {
+	const qs = place.coords.map((c) => c.sym);
+	const a = place.gearAngle.get(gid);
+	const deps = a ? qs.filter((q) => a.dependsOn(q)) : [];
+	return deps.length === 1 && a.diff(deps[0]).constantValue() === 1 ? qs.indexOf(deps[0]) : -1;
+}
+/** What a joint touches, for joint friction: its bars, the gears it turns with, and whether it is held by the ground. */
+function jointBodies(top, place, p) {
+	const gears = top.gearsAt.get(p.id) ?? [];
+	const onBar = (l) => l.a === p.id || l.b === p.id || p.pin?.kind === "link" && p.pin.id === l.id;
+	return {
+		id: p.id,
+		bars: top.links.filter(onBar).map((l) => ({
+			link: l.id,
+			a: l.a,
+			b: l.b
+		})),
+		gears: gears.filter((gid) => place.gearAngle.has(gid) && !top.hubFixed(top.gearById.get(gid))),
+		ground: p.kind === "fixed" || groundRail(p) !== null || gears.some((gid) => top.hubFixed(top.gearById.get(gid))),
+		rail: groundRail(p)
+	};
+}
+/** The placed mechanism's part of the Derivation: coordinates, positions, gears, propellers, joints and meshes. */
+function assemble(top, place, couplings, spins) {
+	const { coords, gearAngle } = place;
+	const qs = coords.map((c) => c.sym);
+	const placed = top.gears.filter((gr) => gearAngle.has(gr.id));
+	const spinIndex = (id) => spins.has(id) ? coords.findIndex((c) => c.sym === spins.get(id)) : -1;
 	return {
 		coords,
-		params,
-		positions,
-		T,
-		V,
-		M,
-		f,
-		constraints: kept,
-		springs: springTerms,
+		positions: place.positions,
 		gearAngles: [...gearAngle].map(([id, angle]) => ({
 			id,
 			angle
 		})),
-		motors,
-		motorAngles: [...housingAngle].map(([id, angle]) => ({
+		motorAngles: [...place.housingAngle].map(([id, angle]) => ({
 			id,
 			angle
 		})),
-		sliderStops,
-		propellers: gears.filter((gr) => gr.propeller && gearAngle.has(gr.id)).map((gr) => ({
+		propellers: placed.filter((gr) => gr.propeller).map((gr) => ({
 			id: gr.id,
 			center: gr.center,
 			radius: gr.radius,
 			angle0: gr.propeller.angle,
-			spin: spinSym.has(gr.id) ? coords.findIndex((c) => c.sym === spinSym.get(gr.id)) : -1,
+			spin: spinIndex(gr.id),
 			aero: propellerAero(gr.propeller)
 		})),
 		gearCoords: [...gearAngle.keys()].map((id) => ({
 			id,
-			coord: gearCoordOf(id)
+			coord: gearCoordOf(place, id)
 		})).filter((g) => g.coord >= 0),
-		gearDisks: gears.filter((gr) => gearAngle.has(gr.id) && !gr.propeller).map((gr) => ({
+		gearDisks: placed.filter((gr) => !gr.propeller).map((gr) => ({
 			id: gr.id,
 			center: gr.center,
 			radius: gr.radius
 		})),
-		phiQ,
-		gamma,
-		activePoints: active.map((pt) => pt.id),
-		joints: active.map((p) => ({
-			id: p.id,
-			bars: links.filter((l) => l.a === p.id || l.b === p.id || p.pin?.kind === "link" && p.pin.id === l.id).map((l) => ({
-				link: l.id,
-				a: l.a,
-				b: l.b
-			})),
-			gears: (gearsAt.get(p.id) ?? []).filter((gid) => gearAngle.has(gid) && !hubFixed(gearById.get(gid))),
-			ground: p.kind === "fixed" || groundRail(p) !== null || (gearsAt.get(p.id) ?? []).some((gid) => hubFixed(gearById.get(gid))),
-			rail: groundRail(p)
-		})),
-		meshes: meshParts.map(({ id, kind, a, b, v }) => ({
+		activePoints: top.active.map((pt) => pt.id),
+		joints: top.active.map((p) => jointBodies(top, place, p)),
+		meshes: couplings.meshParts.map(({ id, kind, a, b, v }) => ({
 			id,
 			kind,
 			a,
 			b,
 			pitchGrad: qs.map((q) => v.diff(q))
 		})),
-		activeLinks: links.map((l) => l.id),
-		warnings
+		activeLinks: top.links.map((l) => l.id)
 	};
 }
 // src/mechanics/linalg.ts
@@ -4853,33 +5091,10 @@ function* deriveSteps(design, opts) {
 */
 function solveInPlace(A, b, n) {
 	for (let k = 0; k < n; k++) {
-		let piv = k;
-		let max = Math.abs(A[k * n + k]);
-		for (let i = k + 1; i < n; i++) {
-			const v = Math.abs(A[i * n + k]);
-			if (v > max) {
-				max = v;
-				piv = i;
-			}
-		}
-		if (max < 1e-14) return false;
-		if (piv !== k) {
-			for (let j = 0; j < n; j++) {
-				const t = A[k * n + j];
-				A[k * n + j] = A[piv * n + j];
-				A[piv * n + j] = t;
-			}
-			const t = b[k];
-			b[k] = b[piv];
-			b[piv] = t;
-		}
-		const akk = A[k * n + k];
-		for (let i = k + 1; i < n; i++) {
-			const factor = A[i * n + k] / akk;
-			if (factor === 0) continue;
-			for (let j = k; j < n; j++) A[i * n + j] -= factor * A[k * n + j];
-			b[i] -= factor * b[k];
-		}
+		const piv = pivot(A, n, k);
+		if (Math.abs(A[piv * n + k]) < 1e-14) return false;
+		if (piv !== k) swapRows(A, b, n, k, piv);
+		eliminateBelow(A, b, n, k);
 	}
 	for (let i = n - 1; i >= 0; i--) {
 		let s = b[i];
@@ -4887,6 +5102,30 @@ function solveInPlace(A, b, n) {
 		b[i] = s / A[i * n + i];
 	}
 	return true;
+}
+/** The row at or below k with the largest |A[·][k]| (the first of equals). */
+function pivot(A, n, k) {
+	let piv = k;
+	let max = Math.abs(A[k * n + k]);
+	for (let i = k + 1; i < n; i++) {
+		const v = Math.abs(A[i * n + k]);
+		if (v > max) [max, piv] = [v, i];
+	}
+	return piv;
+}
+function swapRows(A, b, n, k, piv) {
+	for (let j = 0; j < n; j++) [A[k * n + j], A[piv * n + j]] = [A[piv * n + j], A[k * n + j]];
+	[b[k], b[piv]] = [b[piv], b[k]];
+}
+/** Clears column k below its pivot. */
+function eliminateBelow(A, b, n, k) {
+	const akk = A[k * n + k];
+	for (let i = k + 1; i < n; i++) {
+		const factor = A[i * n + k] / akk;
+		if (factor === 0) continue;
+		for (let j = k; j < n; j++) A[i * n + j] -= factor * A[k * n + j];
+		b[i] -= factor * b[k];
+	}
 }
 // src/mechanics/fracture.ts
 /**
@@ -5300,20 +5539,26 @@ var GroundContact = class {
 				ny: sg.ny,
 				along: sg.s + u
 			});
-			const next = segs[i + 1];
-			if (!next) return;
-			const [vx, vy] = [cx - sg.x1, cy - sg.y1];
-			if (vx * sg.tx + vy * sg.ty < 0 || vx * next.tx + vy * next.ty > 0) return;
-			const dist = Math.hypot(vx, vy);
-			if (dist > 1e-9 && dist < reach) out.push({
-				key: `${k}:v${i}`,
-				gap: dist - R,
-				nx: vx / dist,
-				ny: vy / dist,
-				along: next.s
-			});
+			const crest = segs[i + 1] && this.crestFeature(k, i, sg, segs[i + 1], cx, cy, R, reach);
+			if (crest) out.push(crest);
 		});
 		return out;
+	}
+	/**
+	* The waypoint joining segment i to the next: touched at its corner when the rim's centre is past
+	* this segment's end and short of the next one's start, which happens only at a crest.
+	*/
+	crestFeature(k, i, sg, next, cx, cy, R, reach) {
+		const [vx, vy] = [cx - sg.x1, cy - sg.y1];
+		if (vx * sg.tx + vy * sg.ty < 0 || vx * next.tx + vy * next.ty > 0) return null;
+		const dist = Math.hypot(vx, vy);
+		return dist > 1e-9 && dist < reach ? {
+			key: `${k}:v${i}`,
+			gap: dist - R,
+			nx: vx / dist,
+			ny: vy / dist,
+			along: next.s
+		} : null;
 	}
 	/**
 	* Fill Jn, Jt for rim k touching at a point with normal n (towards the centre): that point,
@@ -5449,72 +5694,97 @@ var GroundContact = class {
 	* power dissipated. With pos and jac filled.
 	*/
 	applyPeaks(q, qd, f, g) {
-		const { n, pos, jac } = this.sim, { Jn, Jt, bars, peakContacts } = this;
+		const { bars, peakContacts } = this;
 		const peaks = this.terrainPeaks(g);
 		if (!peaks.length || !bars.length) return 0;
-		const w0 = 250;
-		const zeta = dampingRatio(g.restitution);
 		let power = 0;
 		const live = /* @__PURE__ */ new Set();
-		for (const [pi, [vx, vy]] of peaks.entries()) bars.forEach(({ ia, ib, link }, bi) => {
-			const [ax, ay, bx, by] = [
-				pos[2 * ia],
-				pos[2 * ia + 1],
-				pos[2 * ib],
-				pos[2 * ib + 1]
-			];
-			const [dx, dy] = [bx - ax, by - ay];
-			const L = Math.hypot(dx, dy);
-			if (L < 1e-9) return;
-			const s = ((vx - ax) * dx + (vy - ay) * dy) / (L * L);
-			if (s <= .01 || s >= .99) return;
-			let [nx, ny] = [-dy / L, dx / L];
-			if (ny < 0) [nx, ny] = [-nx, -ny];
-			if (ny < .5) return;
-			const delta = (vx - ax) * nx + (vy - ay) * ny;
-			if (delta <= 0 || delta > .05) return;
-			const key = `${pi}:${bi}`;
-			live.add(key);
-			const [tx, ty] = [dx / L, dy / L];
-			for (let m = 0; m < n; m++) {
-				const jx = (1 - s) * jac[ia * 2 * n + m] + s * jac[ib * 2 * n + m];
-				const jy = (1 - s) * jac[ia * 2 * n + n + m] + s * jac[ib * 2 * n + n + m];
-				Jn[m] = nx * jx + ny * jy;
-				Jt[m] = tx * jx + ty * jy;
-			}
-			let mass = peakContacts.get(key);
-			if (mass === void 0) {
-				const wn = this.sim.mobility(q, Jn);
-				if (wn < 1e-12) return;
-				mass = 1 / wn;
-				peakContacts.set(key, mass);
-			}
-			let vn = 0;
-			let vt = 0;
-			for (let m = 0; m < n; m++) {
-				vn += Jn[m] * qd[m];
-				vt += Jt[m] * qd[m];
-			}
-			const kk = mass * w0 * w0;
-			let Fn = kk * delta - 2 * zeta * mass * w0 * vn;
-			if (Fn < 0) Fn = 0;
-			let Ft = -2 * mass * w0 * vt;
-			const lim = g.friction * Fn;
-			Ft = Math.max(-lim, Math.min(lim, Ft));
-			for (let m = 0; m < n; m++) f[m] += Jn[m] * Fn + Jt[m] * Ft;
-			power += vn * (kk * delta - Fn) - Ft * vt;
-			this.sim.capture?.points.push({
-				type: "contact",
-				at: [ax + s * dx, ay + s * dy],
-				on: {
-					kind: "link",
-					id: link
-				},
-				F: [Fn * nx + Ft * tx, Fn * ny + Ft * ty]
-			});
+		for (const [pi, [vx, vy]] of peaks.entries()) bars.forEach((bar, bi) => {
+			const touch = this.peakTouch(vx, vy, bar);
+			if (!touch) return;
+			live.add(`${pi}:${bi}`);
+			power += this.pushAtPeak(q, qd, f, g, `${pi}:${bi}`, bar, touch);
 		});
 		for (const key of [...peakContacts.keys()]) if (!live.has(key)) peakContacts.delete(key);
 		return power;
+	}
+	/**
+	* Whether peak (vx, vy) touches a bar's middle: how far along it (s), its upper normal n and its
+	* direction t, and how far the peak pokes above it (δ); null if it cannot. With pos filled.
+	*/
+	peakTouch(vx, vy, { ia, ib }) {
+		const pos = this.sim.pos;
+		const [ax, ay, bx, by] = [
+			pos[2 * ia],
+			pos[2 * ia + 1],
+			pos[2 * ib],
+			pos[2 * ib + 1]
+		];
+		const [dx, dy] = [bx - ax, by - ay];
+		const L = Math.hypot(dx, dy);
+		if (L < 1e-9) return null;
+		const s = ((vx - ax) * dx + (vy - ay) * dy) / (L * L);
+		if (s <= .01 || s >= .99) return null;
+		let [nx, ny] = [-dy / L, dx / L];
+		if (ny < 0) [nx, ny] = [-nx, -ny];
+		if (ny < .5) return null;
+		const delta = (vx - ax) * nx + (vy - ay) * ny;
+		if (delta <= 0 || delta > .05) return null;
+		return {
+			s,
+			nx,
+			ny,
+			tx: dx / L,
+			ty: dy / L,
+			delta,
+			at: [ax + s * dx, ay + s * dy]
+		};
+	}
+	/**
+	* A bar pushed up at a peak, along its normal, by the contact force F = max(0, kδ + cδ̇), with
+	* viscous friction along it up to μF; the power dissipated.
+	*/
+	pushAtPeak(q, qd, f, g, key, bar, c) {
+		const { n, jac } = this.sim, { Jn, Jt, peakContacts } = this;
+		const { ia, ib } = bar;
+		const { s, nx, ny, tx, ty, delta } = c;
+		for (let m = 0; m < n; m++) {
+			const jx = (1 - s) * jac[ia * 2 * n + m] + s * jac[ib * 2 * n + m];
+			const jy = (1 - s) * jac[ia * 2 * n + n + m] + s * jac[ib * 2 * n + n + m];
+			Jn[m] = nx * jx + ny * jy;
+			Jt[m] = tx * jx + ty * jy;
+		}
+		let mass = peakContacts.get(key);
+		if (mass === void 0) {
+			const wn = this.sim.mobility(q, Jn);
+			if (wn < 1e-12) return 0;
+			mass = 1 / wn;
+			peakContacts.set(key, mass);
+		}
+		let vn = 0;
+		let vt = 0;
+		for (let m = 0; m < n; m++) {
+			vn += Jn[m] * qd[m];
+			vt += Jt[m] * qd[m];
+		}
+		const w0 = 250;
+		const kk = mass * w0 * w0;
+		let Fn = kk * delta - 2 * dampingRatio(g.restitution) * mass * w0 * vn;
+		if (Fn < 0) Fn = 0;
+		let Ft = -2 * mass * w0 * vt;
+		const lim = g.friction * Fn;
+		Ft = Math.max(-lim, Math.min(lim, Ft));
+		for (let m = 0; m < n; m++) f[m] += Jn[m] * Fn + Jt[m] * Ft;
+		this.sim.capture?.points.push({
+			type: "contact",
+			at: c.at,
+			on: {
+				kind: "link",
+				id: bar.link
+			},
+			F: [Fn * nx + Ft * tx, Fn * ny + Ft * ty]
+		});
+		return vn * (kk * delta - Fn) - Ft * vt;
 	}
 	/** For each peak and bar: how far the peak pokes above the bar's middle (−∞ if it cannot touch). With pos filled. */
 	peakDepths(g, each) {
@@ -5797,58 +6067,68 @@ var Sensors = class {
 	}
 	/** A quantity at the prepared state, with rates qd; `unwrap` carries a bar's angle across ±180°. */
 	read(s, qd, unwrap) {
-		const { n, sys, pos, jac } = this.sim;
-		const row = this.rowBuf ??= new Float64Array(n);
-		row.fill(0);
-		const out = this.out;
+		(this.rowBuf ??= new Float64Array(this.sim.n)).fill(0);
 		const qn = s.quantity;
-		const axis = qn === "x" || qn === "vx" ? 0 : 1;
-		let value;
-		if (qn === "spin") {
-			const pr = sys.derivation.propellers.find((x) => x.id === s.gear);
-			if (!pr || pr.spin < 0) return this.nothing();
-			row[pr.spin] = 1;
-			out.value = qd[pr.spin];
-			out.rate = null;
-			out.row = row;
-			return out;
-		}
-		if (qn === "angle" || qn === "omega") {
-			if (s.a !== void 0 && s.b !== void 0) {
-				const ia = sys.pointIndex.get(s.a);
-				const ib = sys.pointIndex.get(s.b);
-				if (ia === void 0 || ib === void 0) return this.nothing();
-				const dx = pos[2 * ib] - pos[2 * ia];
-				const dy = pos[2 * ib + 1] - pos[2 * ia + 1];
-				const L2 = dx * dx + dy * dy || 1e-12;
-				for (let m = 0; m < n; m++) {
-					const ddx = jac[ib * 2 * n + m] - jac[ia * 2 * n + m];
-					const ddy = jac[ib * 2 * n + n + m] - jac[ia * 2 * n + n + m];
-					row[m] = (dx * ddy - dy * ddx) / L2;
-				}
-				const raw = Math.atan2(dy, dx);
-				const prev = unwrap.lastAngle;
-				value = prev === null ? raw : prev + Math.atan2(Math.sin(raw - prev), Math.cos(raw - prev));
-				unwrap.lastAngle = value;
-			} else {
-				const gi = sys.gearIds.indexOf(s.gear ?? -1);
-				const k = sys.gearCoord.get(s.gear ?? -1) ?? -1;
-				if (k >= 0) row[k] = 1;
-				value = (s.angle0 ?? 0) + (gi >= 0 ? this.gears[gi] : 0);
-			}
-		} else if (s.a !== void 0 && s.b !== void 0) value = this.pointRow(s.a, axis, .5) + this.pointRow(s.b, axis, .5);
-		else value = this.pointRow(s.point ?? s.center, axis, 1);
+		if (qn === "spin") return this.spin(s, qd);
+		const value = qn === "angle" || qn === "omega" ? this.angle(s, unwrap) : this.position(s, qn === "x" || qn === "vx" ? 0 : 1);
+		return value === null ? this.nothing() : this.finish(value, QUANTITY_IS_RATE[qn], qd);
+	}
+	/** The value, or its rate row · q̇ for a rate, with the row. */
+	finish(value, isRate, qd) {
+		const row = this.rowBuf;
 		let rate = 0;
-		for (let m = 0; m < n; m++) rate += row[m] * qd[m];
+		for (let m = 0; m < this.sim.n; m++) rate += row[m] * qd[m];
+		const out = this.out;
 		out.row = row;
-		if (QUANTITY_IS_RATE[qn]) {
-			out.value = rate;
-			out.rate = null;
-		} else {
-			out.value = value;
-			out.rate = rate;
-		}
+		[out.value, out.rate] = isRate ? [rate, null] : [value, rate];
 		return out;
+	}
+	/** A propeller's blade spin rate, from its coordinate; null reading if it has none (braked). */
+	spin(s, qd) {
+		const pr = this.sim.sys.derivation.propellers.find((x) => x.id === s.gear);
+		if (!pr || pr.spin < 0) return this.nothing();
+		const out = this.out;
+		this.rowBuf[pr.spin] = 1;
+		[out.value, out.rate, out.row] = [
+			qd[pr.spin],
+			null,
+			this.rowBuf
+		];
+		return out;
+	}
+	/** A bar's angle, or a gear's turn; null if the bar is not in the mechanism. */
+	angle(s, unwrap) {
+		if (s.a !== void 0 && s.b !== void 0) return this.barAngle(s.a, s.b, unwrap);
+		const { sys } = this.sim;
+		const gi = sys.gearIds.indexOf(s.gear ?? -1);
+		const k = sys.gearCoord.get(s.gear ?? -1) ?? -1;
+		if (k >= 0) this.rowBuf[k] = 1;
+		return (s.angle0 ?? 0) + (gi >= 0 ? this.gears[gi] : 0);
+	}
+	/** A bar's direction θ = atan2(dy, dx), unwrapped: ∂θ = (dx ∂dy − dy ∂dx) / L². */
+	barAngle(a, b, unwrap) {
+		const { n, sys, pos, jac } = this.sim;
+		const [ia, ib] = [sys.pointIndex.get(a), sys.pointIndex.get(b)];
+		if (ia === void 0 || ib === void 0) return null;
+		const row = this.rowBuf;
+		const dx = pos[2 * ib] - pos[2 * ia];
+		const dy = pos[2 * ib + 1] - pos[2 * ia + 1];
+		const L2 = dx * dx + dy * dy || 1e-12;
+		for (let m = 0; m < n; m++) {
+			const ddx = jac[ib * 2 * n + m] - jac[ia * 2 * n + m];
+			const ddy = jac[ib * 2 * n + n + m] - jac[ia * 2 * n + n + m];
+			row[m] = (dx * ddy - dy * ddx) / L2;
+		}
+		const raw = Math.atan2(dy, dx);
+		const prev = unwrap.lastAngle;
+		const value = prev === null ? raw : prev + Math.atan2(Math.sin(raw - prev), Math.cos(raw - prev));
+		unwrap.lastAngle = value;
+		return value;
+	}
+	/** A joint's coordinate, or a bar's centre's. */
+	position(s, axis) {
+		if (s.a !== void 0 && s.b !== void 0) return this.pointRow(s.a, axis, .5) + this.pointRow(s.b, axis, .5);
+		return this.pointRow(s.point ?? s.center, axis, 1);
 	}
 	/** No reading: the part is not in the mechanism. */
 	nothing() {
@@ -5899,13 +6179,7 @@ var Controllers = class {
 			const { value, rate } = this.sensors.read(c.sensor, this.sim.qd, c);
 			const k = QUANTITY_SCALE[c.sensor.quantity];
 			const y = value * k;
-			let dy;
-			if (rate !== null) dy = rate * k;
-			else {
-				const raw = c.prevY === null || h <= 0 ? 0 : (y - c.prevY) / h;
-				c.dFilt += h > 0 ? (raw - c.dFilt) * (h / (.02 + h)) : 0;
-				dy = c.dFilt;
-			}
+			const dy = rate !== null ? rate * k : this.filteredRate(c, y, h);
 			c.prevY = y;
 			const e = c.target - y;
 			const max = Math.abs(c.max);
@@ -5920,6 +6194,12 @@ var Controllers = class {
 			];
 			this.sim.setMotorTorque(c.motor, c.u);
 		}
+	}
+	/** A rate measured as the change of y over h, smoothed over 20 ms (0 when only measuring). */
+	filteredRate(c, y, h) {
+		const raw = c.prevY === null || h <= 0 ? 0 : (y - c.prevY) / h;
+		c.dFilt += h > 0 ? (raw - c.dFilt) * (h / (.02 + h)) : 0;
+		return c.dFilt;
 	}
 	constructor(sim) {
 		this.sim = sim;
@@ -6012,66 +6292,80 @@ var FrictionHeat = class {
 	bodyGrad;
 	/** Add −∂R/∂q̇ to f and record the power 2R dissipated at every joint and mesh. */
 	applyFriction(q, qd, f, power) {
-		const { n, sys, pos, jac, friction } = this.sim, { bodyGrad } = this;
+		const { sys, pos, jac, friction } = this.sim;
 		const d = sys.derivation;
 		sys.positions(q, pos);
 		sys.jacobians(q, jac);
-		const dotQd = (g) => {
-			let s = 0;
-			for (let m = 0; m < n; m++) s += g[m] * qd[m];
-			return s;
-		};
 		d.joints.forEach((jt, ji) => {
-			let P = 0;
-			const ij = sys.pointIndex.get(jt.id);
-			let nb = 0;
-			for (const bar of jt.bars) {
-				const ia = sys.pointIndex.get(bar.a);
-				const ib = sys.pointIndex.get(bar.b);
-				const dx = pos[2 * ib] - pos[2 * ia];
-				const dy = pos[2 * ib + 1] - pos[2 * ia + 1];
-				const L2 = dx * dx + dy * dy || 1e-12;
-				const g = bodyGrad[nb++];
-				for (let m = 0; m < n; m++) {
-					const ddx = jac[ib * 2 * n + m] - jac[ia * 2 * n + m];
-					const ddy = jac[ib * 2 * n + n + m] - jac[ia * 2 * n + n + m];
-					g[m] = (dx * ddy - dy * ddx) / L2;
-				}
-			}
-			for (const gid of jt.gears) {
-				const g = bodyGrad[nb++];
-				g.fill(0);
-				const k = sys.gearCoord.get(gid) ?? -1;
-				if (k >= 0) g[k] = 1;
-			}
-			if (jt.ground) bodyGrad[nb++].fill(0);
-			if (friction.pin > 0) for (let a = 0; a < nb; a++) for (let b = a + 1; b < nb; b++) {
-				const ga = bodyGrad[a];
-				const gb = bodyGrad[b];
-				let w = 0;
-				for (let m = 0; m < n; m++) w += (ga[m] - gb[m]) * qd[m];
-				P += friction.pin * w * w;
-				for (let m = 0; m < n; m++) f[m] -= friction.pin * w * (ga[m] - gb[m]);
-			}
-			if (jt.rail !== null && friction.rail > 0) {
-				const g = bodyGrad[0];
-				const [c, sn] = [Math.cos(jt.rail), Math.sin(jt.rail)];
-				for (let m = 0; m < n; m++) g[m] = c * jac[ij * 2 * n + m] + sn * jac[ij * 2 * n + n + m];
-				const v = dotQd(g);
-				P += friction.rail * v * v;
-				for (let m = 0; m < n; m++) f[m] -= friction.rail * v * g[m];
-			}
-			power[ji] = P;
+			const nb = this.bodyGradients(jt);
+			power[ji] = (friction.pin > 0 ? this.pinFriction(nb, qd, f) : 0) + (jt.rail !== null && friction.rail > 0 ? this.railFriction(jt.id, jt.rail, qd, f) : 0);
 		});
-		if (d.meshes.length) {
-			sys.meshGrads(q, this.sim.meshBuf);
-			d.meshes.forEach((_, mi) => {
-				const g = this.sim.meshBuf.subarray(mi * n, mi * n + n);
-				const v = dotQd(g);
-				power[d.joints.length + mi] = friction.mesh * v * v;
-				for (let m = 0; m < n; m++) f[m] -= friction.mesh * v * g[m];
-			});
+		if (d.meshes.length) this.meshFriction(q, qd, f, power);
+	}
+	dotQd(g, qd) {
+		let s = 0;
+		for (let m = 0; m < this.sim.n; m++) s += g[m] * qd[m];
+		return s;
+	}
+	/** −c v g into f, a friction force on speed v = g · q̇; its power c v². */
+	resist(c, g, qd, f) {
+		const v = this.dotQd(g, qd);
+		for (let m = 0; m < this.sim.n; m++) f[m] -= c * v * g[m];
+		return c * v * v;
+	}
+	/** The angular-velocity gradients ∂ω/∂q̇ of the bodies meeting at a joint, into bodyGrad (the ground's 0); how many. */
+	bodyGradients(jt) {
+		const { n, sys, pos, jac } = this.sim;
+		let nb = 0;
+		for (const bar of jt.bars) {
+			const [ia, ib] = [sys.pointIndex.get(bar.a), sys.pointIndex.get(bar.b)];
+			const dx = pos[2 * ib] - pos[2 * ia];
+			const dy = pos[2 * ib + 1] - pos[2 * ia + 1];
+			const L2 = dx * dx + dy * dy || 1e-12;
+			const g = this.bodyGrad[nb++];
+			for (let m = 0; m < n; m++) {
+				const ddx = jac[ib * 2 * n + m] - jac[ia * 2 * n + m];
+				const ddy = jac[ib * 2 * n + n + m] - jac[ia * 2 * n + n + m];
+				g[m] = (dx * ddy - dy * ddx) / L2;
+			}
 		}
+		for (const gid of jt.gears) {
+			const g = this.bodyGrad[nb++];
+			g.fill(0);
+			const k = sys.gearCoord.get(gid) ?? -1;
+			if (k >= 0) g[k] = 1;
+		}
+		if (jt.ground) this.bodyGrad[nb++].fill(0);
+		return nb;
+	}
+	/** Each pair of the nb bodies at a joint rubs: −c w ∂w/∂q̇ with w their relative turn rate; the power. */
+	pinFriction(nb, qd, f) {
+		const { n, friction } = this.sim;
+		let P = 0;
+		for (let a = 0; a < nb; a++) for (let b = a + 1; b < nb; b++) {
+			const [ga, gb] = [this.bodyGrad[a], this.bodyGrad[b]];
+			let w = 0;
+			for (let m = 0; m < n; m++) w += (ga[m] - gb[m]) * qd[m];
+			P += friction.pin * w * w;
+			for (let m = 0; m < n; m++) f[m] -= friction.pin * w * (ga[m] - gb[m]);
+		}
+		return P;
+	}
+	/** Drag along a ground rail at angle `rail`: on the speed v = (cos a, sin a) · ṙ; the power. */
+	railFriction(id, rail, qd, f) {
+		const { n, sys, jac, friction } = this.sim;
+		const ij = sys.pointIndex.get(id);
+		const g = this.bodyGrad[0];
+		const [c, sn] = [Math.cos(rail), Math.sin(rail)];
+		for (let m = 0; m < n; m++) g[m] = c * jac[ij * 2 * n + m] + sn * jac[ij * 2 * n + n + m];
+		return this.resist(friction.rail, g, qd, f);
+	}
+	/** Tooth friction, on each mesh's pitch-line speed. */
+	meshFriction(q, qd, f, power) {
+		const { n, sys, friction, meshBuf } = this.sim;
+		const d = sys.derivation;
+		sys.meshGrads(q, meshBuf);
+		d.meshes.forEach((_, mi) => power[d.joints.length + mi] = this.resist(friction.mesh, meshBuf.subarray(mi * n, mi * n + n), qd, f));
 	}
 	/**
 	* Heat from friction, averaged over the stages with the integrator's weights (so the energy
@@ -6109,30 +6403,10 @@ var GrabSpring = class {
 	/** Generalized force of the mouse spring: Q = Jᵀ F at the grabbed material point. */
 	applyGrab(q, qd, f) {
 		const g = this.sim.grab;
-		if (!g) return;
-		const { n, sys, pos, jac } = this.sim;
-		const ia = sys.pointIndex.get(g.a);
-		const ib = sys.pointIndex.get(g.b);
-		if (ia === void 0 || ib === void 0) return;
-		sys.positions(q, pos);
-		sys.jacobians(q, jac);
-		const wa = 1 - g.s;
-		const wb = g.s;
-		let J = (row, j) => wa * jac[ia * 2 * n + row * n + j] + wb * jac[ib * 2 * n + row * n + j];
-		let rx = wa * pos[2 * ia] + wb * pos[2 * ib];
-		let ry = wa * pos[2 * ia + 1] + wb * pos[2 * ib + 1];
-		if (g.gear) {
-			const k = sys.gearCoord.get(g.gear.id) ?? -1;
-			const phi = k >= 0 ? q[k] : 0;
-			const [c, s] = [Math.cos(phi), Math.sin(phi)];
-			const { u, v } = g.gear;
-			rx += u * c - v * s;
-			ry += u * s + v * c;
-			const dx = -u * s - v * c;
-			const dy = u * c - v * s;
-			const base = J;
-			J = (row, j) => base(row, j) + (j === k ? row === 0 ? dx : dy : 0);
-		}
+		const p = g && this.grabbed(g, q);
+		if (!g || !p) return;
+		const { n, sys } = this.sim;
+		const { rx, ry, J } = p;
 		let vx = 0;
 		let vy = 0;
 		for (let j = 0; j < n; j++) {
@@ -6144,22 +6418,49 @@ var GrabSpring = class {
 		const Fy = g.stiffness * (g.target[1] - ry) - c * vy;
 		this.sim.appliedForce = [Fx, Fy];
 		for (let j = 0; j < n; j++) f[j] += J(0, j) * Fx + J(1, j) * Fy;
+		const on = g.gear ? {
+			kind: "gear",
+			id: g.gear.id
+		} : g.a === g.b ? {
+			kind: "node",
+			id: g.a
+		} : {
+			kind: "seg",
+			a: g.a,
+			b: g.b
+		};
 		this.sim.capture?.points.push({
 			type: "pull",
 			at: [rx, ry],
 			F: [Fx, Fy],
-			on: g.gear ? {
-				kind: "gear",
-				id: g.gear.id
-			} : g.a === g.b ? {
-				kind: "node",
-				id: g.a
-			} : {
-				kind: "seg",
-				a: g.a,
-				b: g.b
-			}
+			on
 		});
+	}
+	/** The grabbed material point r at q and ∂r/∂q (row 0: x, 1: y), or null if its joints are gone. */
+	grabbed(g, q) {
+		const { n, sys, pos, jac } = this.sim;
+		const [ia, ib] = [sys.pointIndex.get(g.a), sys.pointIndex.get(g.b)];
+		if (ia === void 0 || ib === void 0) return null;
+		sys.positions(q, pos);
+		sys.jacobians(q, jac);
+		const [wa, wb] = [1 - g.s, g.s];
+		const J = (row, j) => wa * jac[ia * 2 * n + row * n + j] + wb * jac[ib * 2 * n + row * n + j];
+		const [rx, ry] = [wa * pos[2 * ia] + wb * pos[2 * ib], wa * pos[2 * ia + 1] + wb * pos[2 * ib + 1]];
+		if (!g.gear) return {
+			rx,
+			ry,
+			J
+		};
+		const k = sys.gearCoord.get(g.gear.id) ?? -1;
+		const phi = k >= 0 ? q[k] : 0;
+		const [c, s] = [Math.cos(phi), Math.sin(phi)];
+		const { u, v } = g.gear;
+		const [dx, dy] = [-u * s - v * c, u * c - v * s];
+		return {
+			rx: rx + (u * c - v * s),
+			ry: ry + (u * s + v * c),
+			J: (row, j) => J(row, j) + (j === k ? row === 0 ? dx : dy : 0)
+		};
 	}
 	constructor(sim) {
 		this.sim = sim;
@@ -6262,30 +6563,18 @@ var Stepper = class {
 	* smaller, each one taken is finished (bookkeeping, projection, contacts) as a step of its own.
 	*/
 	adaptiveStep(h) {
-		const { n } = this.sim, { stageV: V, stageA: A } = this;
 		const tol = Math.max(this.sim.tolerance, 1e-12);
 		let left = h;
 		let dt = Math.min(h, this.adaptiveDt > 0 ? this.adaptiveDt : h);
 		this.sim.adaptiveSteps = 0;
-		let guard = 0;
-		while (left > 1e-12) {
-			if (++guard > 2e4) return false;
+		for (let guard = 1; left > 1e-12; guard++) {
+			if (guard > 2e4) return false;
 			dt = Math.min(dt, left);
 			const { q0, v0 } = this;
 			q0.set(this.sim.q);
 			v0.set(this.sim.qd);
 			if (!this.tableauStep(DOPRI, dt, q0, v0)) return false;
-			let err = 0;
-			for (let i = 0; i < n; i++) {
-				let eq = 0;
-				let ev = 0;
-				for (let s = 0; s < 7; s++) {
-					const d = DOPRI.b[s] - DOPRI.e[s];
-					eq += d * V[s][i];
-					ev += d * A[s][i];
-				}
-				err = Math.max(err, Math.abs(dt * eq) / (tol * (1 + Math.abs(this.sim.q[i]))), Math.abs(dt * ev) / (tol * (1 + Math.abs(this.sim.qd[i]))));
-			}
+			const err = this.dopriError(dt, tol);
 			const grow = err > 0 ? .9 * err ** -.2 : 5;
 			if (err <= 1 || dt <= 1e-7) {
 				if (!this.sim.finishStep(dt, DOPRI.b)) return false;
@@ -6300,6 +6589,22 @@ var Stepper = class {
 			}
 		}
 		return true;
+	}
+	/** The sub-step's error, the 5th-order result against the 4th-order one: max |y₅ − y₄| / (tol (1 + |y|)) over q and q̇. */
+	dopriError(dt, tol) {
+		const { n } = this.sim, { stageV: V, stageA: A } = this;
+		let err = 0;
+		for (let i = 0; i < n; i++) {
+			let eq = 0;
+			let ev = 0;
+			for (let s = 0; s < 7; s++) {
+				const d = DOPRI.b[s] - DOPRI.e[s];
+				eq += d * V[s][i];
+				ev += d * A[s][i];
+			}
+			err = Math.max(err, Math.abs(dt * eq) / (tol * (1 + Math.abs(this.sim.q[i]))), Math.abs(dt * ev) / (tol * (1 + Math.abs(this.sim.qd[i]))));
+		}
+		return err;
 	}
 	constructor(sim) {
 		this.sim = sim;
@@ -6935,38 +7240,48 @@ var Simulator = class {
 		sys.mass(q, M);
 		sys.force(q, qd, f);
 		if (this.friction.enabled) this.frictionHeat.applyFriction(q, qd, f, stage >= 0 ? this.frictionHeat.stagePower[stage] : this.power);
+		this.applyDamping(qd, f);
+		this.softenStiffMotors(qd, f);
+		this.pull.applyGrab(q, qd, f);
+		this.propellers.applyPropellers(q, qd, f, stage);
+		this.contact.applyContacts(q, qd, f, stage);
+		this.stops.applyStops(q, qd, f, stage);
+		if (stage >= 0) this.stageMotorPower[stage] = this.motorPower(qd);
+		if (!this.solveKKT(q, qd, f, 1e-10) && !this.solveKKT(q, qd, f, 1e-6)) return false;
+		for (let i = 0; i < n; i++) out[i] = rhs[i];
+		return true;
+	}
+	/** Air drag, −c M q̇. (Plain loops here and below: this runs at every stage of every step.) */
+	applyDamping(qd, f) {
+		const { n, M } = this;
 		for (let i = 0; i < n; i++) {
 			let s = 0;
 			for (let j = 0; j < n; j++) s += M[i * n + j] * qd[j];
 			f[i] -= this.damping * s;
 		}
+	}
+	/** A gear's turn rate in its motor's housing, ρ̇. */
+	motorRate(k, qd) {
+		let w = 0;
+		for (const t of this.motors.motorParams[k].terms) w += t.k * qd[t.coord];
+		return w;
+	}
+	/** A motor too stiff for the step: its torque as limitMotorDamping makes it (f has τ − b ρ̇). */
+	softenStiffMotors(qd, f) {
 		const motorParams = this.motors.motorParams;
 		for (let k = 0; k < motorParams.length; k++) {
-			const m = motorParams[k];
 			if ((this.motors.motorStiff[k] ?? 1) >= 1) continue;
-			let w = 0;
-			for (const t of m.terms) w += t.k * qd[t.coord];
-			const d = this.motors.motorTorque(k, qd) - (sys.params[m.tau] - (m.b >= 0 ? sys.params[m.b] * w : 0));
+			const m = motorParams[k];
+			const w = this.motorRate(k, qd);
+			const d = this.motors.motorTorque(k, qd) - (this.sys.params[m.tau] - (m.b >= 0 ? this.sys.params[m.b] * w : 0));
 			for (const t of m.terms) f[t.coord] += t.k * d;
 		}
-		this.pull.applyGrab(q, qd, f);
-		this.propellers.applyPropellers(q, qd, f, stage);
-		this.contact.applyContacts(q, qd, f, stage);
-		this.stops.applyStops(q, qd, f, stage);
-		if (stage >= 0) {
-			let P = 0;
-			for (let k = 0; k < motorParams.length; k++) {
-				let w = 0;
-				for (const t of motorParams[k].terms) w += t.k * qd[t.coord];
-				P += this.motors.motorTorque(k, qd) * w;
-			}
-			this.stageMotorPower[stage] = P;
-		}
-		if (this.solveKKT(q, qd, f, 1e-10) || this.solveKKT(q, qd, f, 1e-6)) {
-			for (let i = 0; i < n; i++) out[i] = rhs[i];
-			return true;
-		}
-		return false;
+	}
+	/** The power the motors put in, τ(ρ̇) ρ̇ (their torque is in f already, symbolically). */
+	motorPower(qd) {
+		let P = 0;
+		for (let k = 0; k < this.motors.motorParams.length; k++) P += this.motors.motorTorque(k, qd) * this.motorRate(k, qd);
+		return P;
 	}
 	/** Assemble [M Φ_qᵀ; Φ_q −εI] [q̈; −λ] = [f; γ̃] and solve it; the result is left in rhs. */
 	solveKKT(q, qd, f, eps) {
@@ -7120,12 +7435,14 @@ var Simulator = class {
 		if (this.controllers.length) this.pid.runControllers(h);
 		const ground = !!this.ground && this.contact.nearGround(h);
 		const stops = this.stops.updateStops(h);
-		if (ground || stops) {
-			const parts = ground && dampingRatio(this.ground.restitution) > 1 || stops && this.sys.derivation.sliderStops.some((st) => dampingRatio(st.restitution) > 1) ? 8 : 4;
-			for (let k = 0; k < parts; k++) if (!this.stepper.rkStep(h / parts)) return false;
-			return true;
-		}
-		return this.stepper.rkStep(h);
+		const parts = ground || stops ? this.deadImpact(ground, stops) ? 8 : 4 : 1;
+		for (let k = 0; k < parts; k++) if (!this.stepper.rkStep(h / parts)) return false;
+		return true;
+	}
+	/** Whether an impact near now is very dead (ζ > 1): on the ground, or at a slider's stop. */
+	deadImpact(ground, stops) {
+		if (ground && dampingRatio(this.ground.restitution) > 1) return true;
+		return stops && this.sys.derivation.sliderStops.some((st) => dampingRatio(st.restitution) > 1);
 	}
 	/**
 	* Set the PID controllers. Each one finds which way its motor moves its quantity here and
@@ -7213,34 +7530,38 @@ var Simulator = class {
 	}
 	/** Remove constraint drift: Newton-project q onto Φ = 0 and q̇ onto Φ_q q̇ = 0. */
 	project() {
-		const { n, nc, sys, Phi, PhiQ, JJt, mu, q, qd } = this;
+		const { n, nc, sys, Phi, PhiQ, mu, q, qd } = this;
 		if (nc === 0) return;
-		const buildJJt = () => {
-			for (let a = 0; a < nc; a++) for (let b = 0; b < nc; b++) {
-				let s = 0;
-				for (let j = 0; j < n; j++) s += PhiQ[a * n + j] * PhiQ[b * n + j];
-				JJt[a * nc + b] = s + (a === b ? 1e-12 : 0);
-			}
-		};
 		for (let iter = 0; iter < 3; iter++) {
 			sys.phi(q, Phi);
-			let err = 0;
-			for (let k = 0; k < nc; k++) err = Math.max(err, Math.abs(Phi[k]));
-			if (err < 1e-12) break;
+			if (Phi.every((v) => Math.abs(v) < 1e-12)) break;
 			sys.phiQ(q, PhiQ);
-			buildJJt();
 			mu.set(Phi);
-			if (!solveInPlace(JJt, mu, nc)) break;
-			for (let j = 0; j < n; j++) for (let k = 0; k < nc; k++) q[j] -= PhiQ[k * n + j] * mu[k];
+			if (!this.solveJJt(mu)) break;
+			this.subtractPhiQt(q);
 		}
 		sys.phiQ(q, PhiQ);
-		buildJJt();
 		for (let k = 0; k < nc; k++) {
 			let s = 0;
 			for (let j = 0; j < n; j++) s += PhiQ[k * n + j] * qd[j];
 			mu[k] = s;
 		}
-		if (solveInPlace(JJt, mu, nc)) for (let j = 0; j < n; j++) for (let k = 0; k < nc; k++) qd[j] -= PhiQ[k * n + j] * mu[k];
+		if (this.solveJJt(mu)) this.subtractPhiQt(qd);
+	}
+	/** Solve (Φ_q Φ_qᵀ + εI) μ = rhs in place (PhiQ filled). */
+	solveJJt(rhs) {
+		const { n, nc, PhiQ, JJt } = this;
+		for (let a = 0; a < nc; a++) for (let b = 0; b < nc; b++) {
+			let s = 0;
+			for (let j = 0; j < n; j++) s += PhiQ[a * n + j] * PhiQ[b * n + j];
+			JJt[a * nc + b] = s + (a === b ? 1e-12 : 0);
+		}
+		return solveInPlace(JJt, rhs, nc);
+	}
+	/** x −= Φ_qᵀ μ. */
+	subtractPhiQt(x) {
+		const { n, nc, PhiQ, mu } = this;
+		for (let j = 0; j < n; j++) for (let k = 0; k < nc; k++) x[j] -= PhiQ[k * n + j] * mu[k];
 	}
 	/** Current joint positions keyed by joint id. */
 	/** Position of one joint (cheaper than jointPositions when only one is needed). */
@@ -7786,49 +8107,51 @@ var ChipIO = class {
 	*/
 	read(chip, snappedWires, snapped) {
 		const p = this.ports.get(chip);
-		const sim = this.sim;
-		const der = sim.sys.derivation;
-		p.inputs.t = sim.t;
+		p.inputs.t = this.sim.t;
 		p.inputs.snapped = snapped;
-		for (let i = 0; i < p.reads.length; i++) {
-			const r = p.reads[i];
+		p.reads.forEach((r, i) => {
 			const out = p.inputs.read[i];
-			if (snappedWires.has(r.wire)) {
-				out.fill(NaN);
-				continue;
-			}
-			if (r.kind === "motor") {
-				const k = der.motors.findIndex((m) => m.id === r.gear);
-				if (k < 0) {
-					out.fill(0);
-					continue;
-				}
-				let pos = -(this.motorStart.get(r.gear) ?? 0);
-				let vel = 0;
-				for (const t of der.motors[k].terms) {
-					pos += t.k * sim.q[t.coord];
-					vel += t.k * sim.qd[t.coord];
-				}
-				out[0] = pos;
-				out[1] = vel;
-				out[2] = sim.motors.motorTorque(k, sim.qd);
-			} else if (r.kind === "pid") {
-				const c = sim.controllers.find((x) => x.motor === r.gear);
-				if (!c) {
-					out.fill(0);
-					continue;
-				}
-				const k = QUANTITY_SCALE[c.sensor.quantity];
-				out[0] = c.y / k;
-				out[1] = c.target / k;
-				out[2] = c.e / k;
-				out[3] = c.u;
-			} else for (let f = 0; f < r.specs.length; f++) {
-				const spec = r.specs[f];
-				out[f] = spec ? this.sensors.read(spec, sim.qd, r.unwraps[f]).value : 0;
-			}
-		}
+			if (snappedWires.has(r.wire)) out.fill(NaN);
+			else if (r.kind === "motor") this.readMotor(r.gear, out);
+			else if (r.kind === "pid") this.readPid(r.gear, out);
+			else for (let f = 0; f < r.specs.length; f++) out[f] = r.specs[f] ? this.sensors.read(r.specs[f], this.sim.qd, r.unwraps[f]).value : 0;
+		});
 		return p.inputs;
+	}
+	/** A motor's turn since the run started, its rate and its torque (zeros for a motor that cannot turn). */
+	readMotor(gear, out) {
+		const sim = this.sim;
+		const k = sim.sys.derivation.motors.findIndex((m) => m.id === gear);
+		if (k < 0) {
+			out.fill(0);
+			return;
+		}
+		let pos = -(this.motorStart.get(gear) ?? 0);
+		let vel = 0;
+		for (const t of sim.sys.derivation.motors[k].terms) {
+			pos += t.k * sim.q[t.coord];
+			vel += t.k * sim.qd[t.coord];
+		}
+		[out[0], out[1], out[2]] = [
+			pos,
+			vel,
+			sim.motors.motorTorque(k, sim.qd)
+		];
+	}
+	/** A PID controller's measurement, target and error (in SI) and output (zeros for one without a sensor). */
+	readPid(gear, out) {
+		const c = this.sim.controllers.find((x) => x.motor === gear);
+		if (!c) {
+			out.fill(0);
+			return;
+		}
+		const k = QUANTITY_SCALE[c.sensor.quantity];
+		[out[0], out[1], out[2], out[3]] = [
+			c.y / k,
+			c.target / k,
+			c.e / k,
+			c.u
+		];
 	}
 	/** Apply a chip's commands (NaN: none), except along snapped wires. */
 	apply(chip, out, snappedWires) {
@@ -8035,13 +8358,17 @@ var ChipBank = class {
 		if (snapped.length) this.snap(snapped);
 		if (!this.runtime || !this.programs.size) return true;
 		if (this.pending) return this.pending;
-		if (!this.loaded) {
-			const l = this.load();
-			if (l) return l;
-		}
-		let due = null;
-		for (const [id, t] of this.next) if (this.statusOf.get(id) === "running" && sim.t + h / 2 >= t) (due ??= []).push(id);
-		if (!due) return true;
+		const loading = this.loaded ? null : this.load();
+		if (loading) return loading;
+		const due = [...this.next].filter(([id, t]) => this.statusOf.get(id) === "running" && sim.t + h / 2 >= t).map(([id]) => id);
+		if (!due.length) return true;
+		const r = this.runtime.tick(this.inputsFor(due));
+		if (isPromise(r)) return this.awaitTick(r, due, h);
+		this.finish(r, due, h);
+		return true;
+	}
+	/** The due chips' readings, with the wires snapped and keys pressed since their last tick (then forgotten). */
+	inputsFor(due) {
 		this.io.prepare();
 		const inputs = /* @__PURE__ */ new Map();
 		for (const id of due) {
@@ -8053,12 +8380,10 @@ var ChipBank = class {
 			this.snappedSince.delete(id);
 			this.keysSince.delete(id);
 		}
-		const ticked = due;
-		const r = this.runtime.tick(inputs);
-		if (!isPromise(r)) {
-			this.finish(r, ticked, h);
-			return true;
-		}
+		return inputs;
+	}
+	/** A tick answered later: applied when it comes, unless the run was reset or disposed meanwhile; a failure crashes the chips. */
+	awaitTick(r, ticked, h) {
 		const epoch = this.epoch;
 		const current = () => !this.disposed && epoch === this.epoch;
 		this.pending = r.then((res) => {
@@ -8099,36 +8424,27 @@ var ChipBank = class {
 				ready();
 				return null;
 			}
-			this.loading = r.then(ready, (err) => {
-				this.loaded = true;
-				for (const c of chips) this.crash({
-					chip: c.id,
-					message: `Its program could not be loaded: ${err instanceof Error ? err.message : String(err)}`,
-					traceback: ""
-				});
-			});
+			this.loading = r.then(ready, (err) => this.failedToLoad(chips, err));
 			return this.loading;
 		} catch (err) {
-			this.loaded = true;
-			for (const c of chips) this.crash({
-				chip: c.id,
-				message: `Its program could not be loaded: ${err instanceof Error ? err.message : String(err)}`,
-				traceback: ""
-			});
+			this.failedToLoad(chips, err);
 			return null;
 		}
 	}
+	failedToLoad(chips, err) {
+		this.loaded = true;
+		for (const c of chips) this.crash({
+			chip: c.id,
+			message: `Its program could not be loaded: ${err instanceof Error ? err.message : String(err)}`,
+			traceback: ""
+		});
+	}
 	/** Apply what the chips said at a tick, and set their next ticks. */
 	finish(res, ticked, h) {
-		for (const id of ticked) {
-			if (this.statusOf.get(id) !== "running") continue;
+		for (const id of ticked.filter((x) => this.statusOf.get(x) === "running")) {
 			const out = res.outputs.get(id);
 			if (out) this.io.apply(id, out, this.wires.snapped);
-			const chip = this.design.chips?.find((c) => c.id === id);
-			const period = Math.max(1, Math.round(1 / ((chip?.rateHz ?? 100) * h))) * h;
-			let t = this.next.get(id) + period;
-			while (t <= this.sim.t + h / 2) t += period;
-			this.next.set(id, t);
+			this.scheduleNext(id, h);
 		}
 		for (const log of res.logs) this.emit({
 			kind: "log",
@@ -8139,6 +8455,14 @@ var ChipBank = class {
 			graph
 		});
 		for (const e of res.errors) this.crash(e);
+	}
+	/** A chip's next tick: a whole number of steps on at its rate, after now (a big step queues none up behind it). */
+	scheduleNext(id, h) {
+		const chip = this.design.chips?.find((c) => c.id === id);
+		const period = Math.max(1, Math.round(1 / ((chip?.rateHz ?? 100) * h))) * h;
+		let t = this.next.get(id) + period;
+		while (t <= this.sim.t + h / 2) t += period;
+		this.next.set(id, t);
 	}
 	/** A chip's program stopped with an error: what it drives is cut off. */
 	crash(error) {

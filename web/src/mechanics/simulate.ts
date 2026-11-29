@@ -680,44 +680,52 @@ export class Simulator {
     sys.mass(q, M);
     sys.force(q, qd, f);
     if (this.friction.enabled) this.frictionHeat.applyFriction(q, qd, f, stage >= 0 ? this.frictionHeat.stagePower[stage] : this.power);
+    this.applyDamping(qd, f);
+    this.softenStiffMotors(qd, f);
+    this.pull.applyGrab(q, qd, f);
+    this.propellers.applyPropellers(q, qd, f, stage);
+    this.contact.applyContacts(q, qd, f, stage);
+    this.stops.applyStops(q, qd, f, stage);
+    if (stage >= 0) this.stageMotorPower[stage] = this.motorPower(qd);
+    if (!this.solveKKT(q, qd, f, 1e-10) && !this.solveKKT(q, qd, f, 1e-6)) return false;
+    for (let i = 0; i < n; i++) out[i] = rhs[i];
+    return true;
+  }
 
+  /** Air drag, −c M q̇. (Plain loops here and below: this runs at every stage of every step.) */
+  private applyDamping(qd: Float64Array, f: Float64Array): void {
+    const { n, M } = this;
     for (let i = 0; i < n; i++) {
       let s = 0;
       for (let j = 0; j < n; j++) s += M[i * n + j] * qd[j];
       f[i] -= this.damping * s;
     }
-    // a motor too stiff for the step: its torque as limitMotorDamping makes it (f has τ − b ρ̇)
-    // (plain loops here and below: this runs at every stage of every step)
+  }
+
+  /** A gear's turn rate in its motor's housing, ρ̇. */
+  private motorRate(k: number, qd: Float64Array): number {
+    let w = 0;
+    for (const t of this.motors.motorParams[k].terms) w += t.k * qd[t.coord];
+    return w;
+  }
+
+  /** A motor too stiff for the step: its torque as limitMotorDamping makes it (f has τ − b ρ̇). */
+  private softenStiffMotors(qd: Float64Array, f: Float64Array): void {
     const motorParams = this.motors.motorParams;
     for (let k = 0; k < motorParams.length; k++) {
-      const m = motorParams[k];
       if ((this.motors.motorStiff[k] ?? 1) >= 1) continue;
-      let w = 0;
-      for (const t of m.terms) w += t.k * qd[t.coord];
-      const d = this.motors.motorTorque(k, qd) - (sys.params[m.tau] - (m.b >= 0 ? sys.params[m.b] * w : 0));
+      const m = motorParams[k];
+      const w = this.motorRate(k, qd);
+      const d = this.motors.motorTorque(k, qd) - (this.sys.params[m.tau] - (m.b >= 0 ? this.sys.params[m.b] * w : 0));
       for (const t of m.terms) f[t.coord] += t.k * d;
     }
-    this.pull.applyGrab(q, qd, f);
-    this.propellers.applyPropellers(q, qd, f, stage);
-    this.contact.applyContacts(q, qd, f, stage);
-    this.stops.applyStops(q, qd, f, stage);
-    if (stage >= 0) {
-      // the motors' torque is in f already (symbolically); here only the power they put in,
-      // τ(ρ̇) ρ̇ with ρ̇ the gear's turn rate in its housing
-      let P = 0;
-      for (let k = 0; k < motorParams.length; k++) {
-        let w = 0;
-        for (const t of motorParams[k].terms) w += t.k * qd[t.coord];
-        P += this.motors.motorTorque(k, qd) * w;
-      }
-      this.stageMotorPower[stage] = P;
-    }
+  }
 
-    if (this.solveKKT(q, qd, f, 1e-10) || this.solveKKT(q, qd, f, 1e-6)) {
-      for (let i = 0; i < n; i++) out[i] = rhs[i];
-      return true;
-    }
-    return false;
+  /** The power the motors put in, τ(ρ̇) ρ̇ (their torque is in f already, symbolically). */
+  private motorPower(qd: Float64Array): number {
+    let P = 0;
+    for (let k = 0; k < this.motors.motorParams.length; k++) P += this.motors.motorTorque(k, qd) * this.motorRate(k, qd);
+    return P;
   }
 
   /** Assemble [M Φ_qᵀ; Φ_q −εI] [q̈; −λ] = [f; γ̃] and solve it; the result is left in rhs. */
@@ -866,13 +874,15 @@ export class Simulator {
     if (this.controllers.length) this.pid.runControllers(h);
     const ground = !!this.ground && this.contact.nearGround(h);
     const stops = this.stops.updateStops(h);
-    if (ground || stops) {
-      const dead = (ground && dampingRatio(this.ground!.restitution) > 1) || (stops && this.sys.derivation.sliderStops.some((st) => dampingRatio(st.restitution) > 1));
-      const parts = dead ? 8 : 4;
-      for (let k = 0; k < parts; k++) if (!this.stepper.rkStep(h / parts)) return false;
-      return true;
-    }
-    return this.stepper.rkStep(h);
+    const parts = ground || stops ? (this.deadImpact(ground, stops) ? 8 : 4) : 1;
+    for (let k = 0; k < parts; k++) if (!this.stepper.rkStep(h / parts)) return false;
+    return true;
+  }
+
+  /** Whether an impact near now is very dead (ζ > 1): on the ground, or at a slider's stop. */
+  private deadImpact(ground: boolean, stops: boolean): boolean {
+    if (ground && dampingRatio(this.ground!.restitution) > 1) return true;
+    return stops && this.sys.derivation.sliderStops.some((st) => dampingRatio(st.restitution) > 1);
   }
 
   /**
@@ -951,35 +961,41 @@ export class Simulator {
 
   /** Remove constraint drift: Newton-project q onto Φ = 0 and q̇ onto Φ_q q̇ = 0. */
   project() {
-    const { n, nc, sys, Phi, PhiQ, JJt, mu, q, qd } = this;
+    const { n, nc, sys, Phi, PhiQ, mu, q, qd } = this;
     if (nc === 0) return;
-    const buildJJt = () => {
-      for (let a = 0; a < nc; a++)
-        for (let b = 0; b < nc; b++) {
-          let s = 0;
-          for (let j = 0; j < n; j++) s += PhiQ[a * n + j] * PhiQ[b * n + j];
-          JJt[a * nc + b] = s + (a === b ? 1e-12 : 0);
-        }
-    };
     for (let iter = 0; iter < 3; iter++) {
       sys.phi(q, Phi);
-      let err = 0;
-      for (let k = 0; k < nc; k++) err = Math.max(err, Math.abs(Phi[k]));
-      if (err < 1e-12) break;
+      if (Phi.every((v) => Math.abs(v) < 1e-12)) break;
       sys.phiQ(q, PhiQ);
-      buildJJt();
       mu.set(Phi);
-      if (!solveInPlace(JJt, mu, nc)) break;
-      for (let j = 0; j < n; j++) for (let k = 0; k < nc; k++) q[j] -= PhiQ[k * n + j] * mu[k];
+      if (!this.solveJJt(mu)) break;
+      this.subtractPhiQt(q);
     }
     sys.phiQ(q, PhiQ);
-    buildJJt();
     for (let k = 0; k < nc; k++) {
       let s = 0;
       for (let j = 0; j < n; j++) s += PhiQ[k * n + j] * qd[j];
       mu[k] = s;
     }
-    if (solveInPlace(JJt, mu, nc)) for (let j = 0; j < n; j++) for (let k = 0; k < nc; k++) qd[j] -= PhiQ[k * n + j] * mu[k];
+    if (this.solveJJt(mu)) this.subtractPhiQt(qd);
+  }
+
+  /** Solve (Φ_q Φ_qᵀ + εI) μ = rhs in place (PhiQ filled). */
+  private solveJJt(rhs: Float64Array): boolean {
+    const { n, nc, PhiQ, JJt } = this;
+    for (let a = 0; a < nc; a++)
+      for (let b = 0; b < nc; b++) {
+        let s = 0;
+        for (let j = 0; j < n; j++) s += PhiQ[a * n + j] * PhiQ[b * n + j];
+        JJt[a * nc + b] = s + (a === b ? 1e-12 : 0);
+      }
+    return solveInPlace(JJt, rhs, nc);
+  }
+
+  /** x −= Φ_qᵀ μ. */
+  private subtractPhiQt(x: Float64Array): void {
+    const { n, nc, PhiQ, mu } = this;
+    for (let j = 0; j < n; j++) for (let k = 0; k < nc; k++) x[j] -= PhiQ[k * n + j] * mu[k];
   }
 
   /** Current joint positions keyed by joint id. */

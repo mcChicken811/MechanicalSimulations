@@ -320,17 +320,17 @@ export function chipLabel(id: number): string {
   return `C${id + 1}`;
 }
 
-/** The chip driving the motor on a gear, if one is wired to it. */
-export function chipDriving(d: Design, gear: number): DChip | null {
-  const w = (d.wires ?? []).find((x) => x.to.kind === 'motor' && x.to.gear === gear);
+/** The chip wired to a gear's motor (`motor`: driving it) or its PID controller (`pid`: setting its target), if any. */
+function chipWiredTo(d: Design, kind: 'motor' | 'pid', gear: number): DChip | null {
+  const w = (d.wires ?? []).find((x) => x.to.kind === kind && x.to.gear === gear);
   return (w && (d.chips ?? []).find((c) => c.id === w.chip)) || null;
 }
 
+/** The chip driving the motor on a gear, if one is wired to it. */
+export const chipDriving = (d: Design, gear: number) => chipWiredTo(d, 'motor', gear);
+
 /** The chip setting the target of the PID controller on a gear's motor, if one is wired to it. */
-export function chipSettingPid(d: Design, gear: number): DChip | null {
-  const w = (d.wires ?? []).find((x) => x.to.kind === 'pid' && x.to.gear === gear);
-  return (w && (d.chips ?? []).find((c) => c.id === w.chip)) || null;
-}
+export const chipSettingPid = (d: Design, gear: number) => chipWiredTo(d, 'pid', gear);
 
 /**
  * A wire's name among its chip's topics: its own, or from what it reaches (`motor_g3`, `pid_g3`,
@@ -518,12 +518,18 @@ export function straightGround(y: number, slopeDeg: number, x0: number, x1: numb
 /** How much of the ground's height at x comes from waypoint i (linear between waypoints, level beyond). */
 export function waypointWeight(pts: [number, number][], i: number, x: number): number {
   const n = pts.length;
-  if (i === 0 && x <= pts[0][0]) return 1;
-  if (i === n - 1 && x >= pts[n - 1][0]) return 1;
-  if (i > 0 && x > pts[i - 1][0] && x <= pts[i][0]) return (x - pts[i - 1][0]) / (pts[i][0] - pts[i - 1][0] || 1);
-  if (i < n - 1 && x >= pts[i][0] && x < pts[i + 1][0]) return (pts[i + 1][0] - x) / (pts[i + 1][0] - pts[i][0] || 1);
-  return 0;
+  if ((i === 0 && x <= pts[0][0]) || (i === n - 1 && x >= pts[n - 1][0])) return 1; // level beyond the ends
+  if (i > 0 && x > pts[i - 1][0] && x <= pts[i][0]) return ramp(pts[i - 1][0], pts[i][0], x);
+  return i < n - 1 ? fallFrom(pts[i][0], pts[i + 1][0], x) : 0;
 }
+
+/** On the way down from waypoint x0 to the next at x1: how much of the height is x0's (0 outside). */
+function fallFrom(x0: number, x1: number, x: number): number {
+  return x >= x0 && x < x1 ? (x1 - x) / (x1 - x0 || 1) : 0;
+}
+
+/** How far x is from x0 to x1, 0 to 1 (0 where they meet). */
+const ramp = (x0: number, x1: number, x: number) => (x - x0) / (x1 - x0 || 1);
 
 /** The highest waypoint i can be while the ground stays `clearance` below every point in `lows`. */
 export function groundCeiling(g: DGround, i: number, lows: [number, number][], clearance: number): number {

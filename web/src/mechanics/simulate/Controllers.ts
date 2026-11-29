@@ -42,13 +42,7 @@ export class Controllers {
       const { value, rate } = this.sensors.read(c.sensor, this.sim.qd, c);
       const k = QUANTITY_SCALE[c.sensor.quantity];
       const y = value * k;
-      let dy: number;
-      if (rate !== null) dy = rate * k;
-      else {
-        const raw = c.prevY === null || h <= 0 ? 0 : (y - c.prevY) / h;
-        c.dFilt += h > 0 ? (raw - c.dFilt) * (h / (0.02 + h)) : 0;
-        dy = c.dFilt;
-      }
+      const dy = rate !== null ? rate * k : this.filteredRate(c, y, h);
       c.prevY = y;
       const e = c.target - y;
       const max = Math.abs(c.max);
@@ -60,6 +54,13 @@ export class Controllers {
       [c.y, c.e, c.u] = [y, e, c.sign === 0 ? 0 : u];
       this.sim.setMotorTorque(c.motor, c.u);
     }
+  }
+
+  /** A rate measured as the change of y over h, smoothed over 20 ms (0 when only measuring). */
+  private filteredRate(c: Controller, y: number, h: number): number {
+    const raw = c.prevY === null || h <= 0 ? 0 : (y - c.prevY) / h;
+    c.dFilt += h > 0 ? (raw - c.dFilt) * (h / (0.02 + h)) : 0;
+    return c.dFilt;
   }
 
   constructor(private readonly sim: Simulator) {

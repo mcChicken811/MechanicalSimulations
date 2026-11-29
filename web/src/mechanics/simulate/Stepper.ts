@@ -102,31 +102,18 @@ export class Stepper {
    * smaller, each one taken is finished (bookkeeping, projection, contacts) as a step of its own.
    */
   private adaptiveStep(h: number): boolean {
-    const { n } = this.sim, { stageV: V, stageA: A } = this;
     const tol = Math.max(this.sim.tolerance, 1e-12);
     let left = h;
     let dt = Math.min(h, this.adaptiveDt > 0 ? this.adaptiveDt : h);
     this.sim.adaptiveSteps = 0;
-    let guard = 0;
-    while (left > 1e-12) {
-      if (++guard > 20000) return false; // it cannot make progress
+    for (let guard = 1; left > 1e-12; guard++) {
+      if (guard > 20000) return false; // it cannot make progress
       dt = Math.min(dt, left);
       const { q0, v0 } = this;
       q0.set(this.sim.q);
       v0.set(this.sim.qd);
       if (!this.tableauStep(DOPRI, dt, q0, v0)) return false;
-      // the error: the 5th-order result against the 4th-order one
-      let err = 0;
-      for (let i = 0; i < n; i++) {
-        let eq = 0;
-        let ev = 0;
-        for (let s = 0; s < 7; s++) {
-          const d = DOPRI.b[s] - DOPRI.e[s];
-          eq += d * V[s][i];
-          ev += d * A[s][i];
-        }
-        err = Math.max(err, Math.abs(dt * eq) / (tol * (1 + Math.abs(this.sim.q[i]))), Math.abs(dt * ev) / (tol * (1 + Math.abs(this.sim.qd[i]))));
-      }
+      const err = this.dopriError(dt, tol);
       const grow = err > 0 ? 0.9 * err ** -0.2 : 5;
       if (err <= 1 || dt <= 1e-7) {
         if (!this.sim.finishStep(dt, DOPRI.b)) return false;
@@ -141,6 +128,23 @@ export class Stepper {
       }
     }
     return true;
+  }
+
+  /** The sub-step's error, the 5th-order result against the 4th-order one: max |y₅ − y₄| / (tol (1 + |y|)) over q and q̇. */
+  private dopriError(dt: number, tol: number): number {
+    const { n } = this.sim, { stageV: V, stageA: A } = this;
+    let err = 0;
+    for (let i = 0; i < n; i++) {
+      let eq = 0;
+      let ev = 0;
+      for (let s = 0; s < 7; s++) {
+        const d = DOPRI.b[s] - DOPRI.e[s];
+        eq += d * V[s][i];
+        ev += d * A[s][i];
+      }
+      err = Math.max(err, Math.abs(dt * eq) / (tol * (1 + Math.abs(this.sim.q[i]))), Math.abs(dt * ev) / (tol * (1 + Math.abs(this.sim.qd[i]))));
+    }
+    return err;
   }
 
   constructor(private readonly sim: Simulator) {

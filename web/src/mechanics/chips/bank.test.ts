@@ -183,3 +183,60 @@ describe('a run’s setup', () => {
     expect(c.derivation.params.find((p) => p.sym === 'g')!.value).toBe(G);
   });
 });
+
+describe('chips riding on a gear or a motor housing', () => {
+  it('their wires stretch with the turn, and snap past their length', async () => {
+    for (const on of [{ kind: 'gear', id: 0 }, { kind: 'motor', id: 0 }] as const) {
+      const d = rig();
+      d.gears[0].motor!.mounted = on.kind === 'gear'; // a free housing turns back as the motor drives
+      d.chips![0] = { ...d.chips![0], on, at: [0.1, 0] };
+      d.wires![1].length = 2.6; // just longer than from the gear to the bar's middle
+      const c = core(d);
+      const { bank } = bankFor(c, () => [2]);
+      const events: ChipEvent[] = [];
+      bank.on((e) => events.push(e));
+      await run(c, bank, 600);
+      expect(c.sim.t).toBeGreaterThan(0.5);
+      expect(events.some((e) => e.kind === 'wire-snapped'), `a chip on the ${on.kind}`).toBe(true);
+    }
+  });
+});
+
+describe('a runtime that fails', () => {
+  /** A runtime whose loading or ticks fail, at once (throwing) or by promise (rejecting). */
+  const failing = (what: 'load' | 'tick', how: 'throw' | 'reject', error: unknown = new Error('gone')) => {
+    const rt = new FakeRuntime(new Map([[0, () => [1]]]), 'by promise');
+    const fail = () => {
+      if (how === 'throw') throw error;
+      return Promise.reject(error);
+    };
+    if (what === 'load') rt.load = fail as never;
+    else rt.tick = fail as never;
+    return rt;
+  };
+
+  it('programs that cannot load crash their chips, saying why', async () => {
+    for (const how of ['throw', 'reject'] as const) {
+      const c = core(rig());
+      const bank = new ChipBank(c.design, c.sim, failing('load', how), new Map([[0, FakeRuntime.program()]]));
+      const events: ChipEvent[] = [];
+      bank.on((e) => events.push(e));
+      await run(c, bank, 3);
+      const err = events.find((e) => e.kind === 'error');
+      expect(err && err.kind === 'error' && err.error.message).toBe('Its program could not be loaded: gone');
+    }
+  });
+
+  it('a tick that fails crashes the chips it was for; a stuck one says so', async () => {
+    for (const [error, stuck] of [[new Error('boom'), false], [{ stuck: true, toString: () => 'stuck' }, true]] as const) {
+      const c = core(rig());
+      const bank = new ChipBank(c.design, c.sim, failing('tick', 'reject', error), new Map([[0, FakeRuntime.program()]]));
+      const events: ChipEvent[] = [];
+      bank.on((e) => events.push(e));
+      await run(c, bank, 3);
+      const err = events.find((e) => e.kind === 'error');
+      expect(err?.kind === 'error' && err.error.stuck === true).toBe(stuck);
+      expect(events.some((e) => e.kind === 'status' && e.status === 'crashed')).toBe(true);
+    }
+  });
+});

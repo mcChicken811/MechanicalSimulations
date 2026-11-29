@@ -64,7 +64,7 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['**/*.ts'],
-      exclude: ['**/*.test.ts', '**/*.d.ts'],
+      exclude: ['**/*.test.ts', '**/*.d.ts', 'testing/**'],
       reporter: ['json', 'html', 'text-summary'],
       reportsDirectory: '../coverage',
       reportOnFailure: true, // a failing test still ran what it ran

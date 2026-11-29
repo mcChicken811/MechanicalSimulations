@@ -19,7 +19,7 @@ Carried out on 28 November 2026, phase by phase, with the unit tests and the smo
 | 4. Inspector and blocks | yes | Inspector sections for joints, bars, springs, gears, the ground and groups; side-panel blocks; `CommandRegistry`. The lever, PID and propeller inspectors are still methods of `Inspector`. |
 | 5. Rendering | mostly | `RenderContext` replaces `render.ts`'s module state; a renderer per kind of part in `render/parts/`. Every example draws identically, pixel for pixel, in all three styles. The part-kind registry was not built: shapes are shared with the hatching for propellers (where the bug was), and a registry over the existing per-kind hit tests and inspector sections would mostly add indirection. |
 | 6. Simulator | yes | Force elements in `mechanics/simulate/` (`GroundContact`, `SliderStops`, `MotorDrive`, `Controllers`, `Propellers`, `FrictionHeat`, `GrabSpring`) and `Stepper`. Checked bit for bit against the simulator before: every example, and every integrator on nine of them, gives exactly the same motion. The integrators stay together in `Stepper` (they share their stage buffers) rather than one strategy object each. |
-| 7. Derivation | no | `deriveSteps`' sections share about 100 local variables; they would first need to become shared state. Left for a decision. |
+| 7. Derivation | yes | Done on 29 November 2026 to bring every function under a CRAP score of 10: the shared locals became the state of classes with one job each, in `mechanics/derive/` (`Topology`, `Parameters`, `Groups`, `Placement`, `Couplings`, `Equations`), which `deriveSteps` puts together. Checked against the generator before on every example, with gravity on and off: the same coordinates, parameters, warnings and equations, value for value. |
 
 **Folders:** the layout below, except that `ui/` remains for small widgets, the equations panel and the examples.
 
@@ -262,4 +262,4 @@ After phase 3, `main.ts` is the composition root. Phases 4 to 7 can then be done
 1. **Folders:** the layout above, keeping `ui/` for small widgets, the equations panel and the examples.
 2. **The smoke test:** Playwright, pinned to 1.61 (whose Chromium was already installed).
 3. **Where to start:** phase 0, then `GraphPanel`.
-4. **Phase 7** (the derivation's contributions) is left open.
+4. **Phase 7** (the derivation's contributions) was left open, then done with the CRAP work (29 November 2026).

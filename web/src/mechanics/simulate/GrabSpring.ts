@@ -4,38 +4,17 @@
  *
  * @module
  */
-import { type Simulator } from '../simulate';
+import { type PointLoad, type Simulator } from '../simulate';
 
 /** The pull on a grabbed point. */
 export class GrabSpring {
   /** Generalized force of the mouse spring: Q = Jᵀ F at the grabbed material point. */
   applyGrab(q: Float64Array, qd: Float64Array, f: Float64Array) {
     const g = this.sim.grab;
-    if (!g) return;
-    const { n, sys, pos, jac } = this.sim;
-    const ia = sys.pointIndex.get(g.a);
-    const ib = sys.pointIndex.get(g.b);
-    if (ia === undefined || ib === undefined) return;
-    sys.positions(q, pos);
-    sys.jacobians(q, jac);
-    const wa = 1 - g.s;
-    const wb = g.s;
-    let J = (row: number, j: number) => wa * jac[ia * 2 * n + row * n + j] + wb * jac[ib * 2 * n + row * n + j];
-    let rx = wa * pos[2 * ia] + wb * pos[2 * ib];
-    let ry = wa * pos[2 * ia + 1] + wb * pos[2 * ib + 1];
-    if (g.gear) {
-      // r = r_c + Rot(φ)(u, v);  ∂r/∂q = ∂r_c/∂q + Rot'(φ)(u, v) ∂φ/∂q
-      const k = sys.gearCoord.get(g.gear.id) ?? -1;
-      const phi = k >= 0 ? q[k] : 0;
-      const [c, s] = [Math.cos(phi), Math.sin(phi)];
-      const { u, v } = g.gear;
-      rx += u * c - v * s;
-      ry += u * s + v * c;
-      const dx = -u * s - v * c;
-      const dy = u * c - v * s;
-      const base = J;
-      J = (row, j) => base(row, j) + (j === k ? (row === 0 ? dx : dy) : 0);
-    }
+    const p = g && this.grabbed(g, q);
+    if (!g || !p) return;
+    const { n, sys } = this.sim;
+    const { rx, ry, J } = p;
     let vx = 0;
     let vy = 0;
     for (let j = 0; j < n; j++) {
@@ -51,7 +30,28 @@ export class GrabSpring {
     const Fy = g.stiffness * (g.target[1] - ry) - c * vy;
     this.sim.appliedForce = [Fx, Fy];
     for (let j = 0; j < n; j++) f[j] += J(0, j) * Fx + J(1, j) * Fy;
-    this.sim.capture?.points.push({ type: 'pull', at: [rx, ry], F: [Fx, Fy], on: g.gear ? { kind: 'gear', id: g.gear.id } : g.a === g.b ? { kind: 'node', id: g.a } : { kind: 'seg', a: g.a, b: g.b } });
+    const on: PointLoad['on'] = g.gear ? { kind: 'gear', id: g.gear.id } : g.a === g.b ? { kind: 'node', id: g.a } : { kind: 'seg', a: g.a, b: g.b };
+    this.sim.capture?.points.push({ type: 'pull', at: [rx, ry], F: [Fx, Fy], on });
+  }
+
+  /** The grabbed material point r at q and ∂r/∂q (row 0: x, 1: y), or null if its joints are gone. */
+  private grabbed(g: NonNullable<Simulator['grab']>, q: Float64Array): { rx: number; ry: number; J: (row: number, j: number) => number } | null {
+    const { n, sys, pos, jac } = this.sim;
+    const [ia, ib] = [sys.pointIndex.get(g.a), sys.pointIndex.get(g.b)];
+    if (ia === undefined || ib === undefined) return null;
+    sys.positions(q, pos);
+    sys.jacobians(q, jac);
+    const [wa, wb] = [1 - g.s, g.s];
+    const J = (row: number, j: number) => wa * jac[ia * 2 * n + row * n + j] + wb * jac[ib * 2 * n + row * n + j];
+    const [rx, ry] = [wa * pos[2 * ia] + wb * pos[2 * ib], wa * pos[2 * ia + 1] + wb * pos[2 * ib + 1]];
+    if (!g.gear) return { rx, ry, J };
+    // r = r_c + Rot(φ)(u, v);  ∂r/∂q = ∂r_c/∂q + Rot'(φ)(u, v) ∂φ/∂q
+    const k = sys.gearCoord.get(g.gear.id) ?? -1;
+    const phi = k >= 0 ? q[k] : 0;
+    const [c, s] = [Math.cos(phi), Math.sin(phi)];
+    const { u, v } = g.gear;
+    const [dx, dy] = [-u * s - v * c, u * c - v * s];
+    return { rx: rx + (u * c - v * s), ry: ry + (u * s + v * c), J: (row, j) => J(row, j) + (j === k ? (row === 0 ? dx : dy) : 0) };
   }
 
   constructor(private readonly sim: Simulator) {}

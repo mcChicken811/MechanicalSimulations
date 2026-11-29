@@ -161,3 +161,51 @@ describe('joint forces (inverse dynamics)', () => {
     }
   }, 60000);
 });
+
+describe('solving', () => {
+  it('a singular system is reported, not solved', async () => {
+    const { solveInPlace } = await import('./linalg');
+    const A = Float64Array.from([1, 2, 2, 4]);
+    expect(solveInPlace(A, Float64Array.from([1, 2]), 2)).toBe(false);
+    const B = Float64Array.from([0, 1, 1, 0]); // needs a row swap
+    const b = Float64Array.from([3, 5]);
+    expect(solveInPlace(B, b, 2)).toBe(true);
+    expect([...b]).toEqual([5, 3]);
+  });
+});
+
+describe('loads on a bar named by its ends', () => {
+  it('a pull on the middle of a bar loads that bar, whichever way its ends are named', () => {
+    const d: Design = {
+      points: [{ id: 0, x: 0, y: 0, kind: 'fixed', mass: 0 }, { id: 1, x: 1, y: 0, kind: 'free', mass: 0 }],
+      links: [{ id: 0, a: 0, b: 1, mass: 2 }], springs: [], gears: [], meshes: [], rackMeshes: [],
+    };
+    const sim = new Simulator(new NumericSystem(deriveEquations(d, { gravity: G })));
+    const { qdd } = sim.snapshot();
+    for (const on of [{ kind: 'seg' as const, a: 0, b: 1 }, { kind: 'seg' as const, a: 1, b: 0 }, { kind: 'seg' as const, a: 0, b: 7 }]) {
+      const r = jointForces(d, sim.sys, sim.q, sim.qd, qdd, { points: [{ type: 'pull', at: [0.5, 0], F: [0, 3], on }], stops: [] }, { gravity: G, friction: null });
+      const pull = r.loads.filter((l) => l.type === 'pull');
+      expect(pull.length).toBe(on.b === 7 ? 0 : 1); // a bar that is not there takes nothing
+      if (pull.length) expect(pull[0]).toMatchObject({ label: 'your pull', body: { kind: 'link', id: 0 } });
+    }
+  });
+});
+
+describe('friction and drag in the joint forces', () => {
+  it('a swinging pendulum’s pivot rubs against the bar and the ground, the free joint on its rail against the rail', () => {
+    const d: Design = {
+      points: [{ id: 0, x: 0, y: 0, kind: 'fixed', mass: 0 }, { id: 1, x: 1, y: 0, kind: 'free', mass: 0.2 }, { id: 2, x: 2, y: 0.5, kind: 'free', mass: 0.3, slide: { angle: 0, on: null } }],
+      links: [{ id: 0, a: 0, b: 1, mass: 2 }, { id: 1, a: 1, b: 2, mass: 1 }], springs: [], gears: [], meshes: [], rackMeshes: [],
+    };
+    const sim = new Simulator(new NumericSystem(deriveEquations(d, { gravity: G })));
+    for (let i = 0; i < 150; i++) sim.step(1e-3);
+    const { qdd, loads } = sim.snapshot();
+    const r = jointForces(d, sim.sys, sim.q, sim.qd, qdd, loads, { gravity: G, damping: 0.3, friction: { enabled: true, pin: 0.05, rail: 0.4 } });
+    const types = new Set(r.loads.map((l) => `${l.type}:${l.label}`));
+    expect(types).toContain('friction:pin friction');
+    expect(types).toContain('friction:rail friction');
+    expect(types).toContain('drag:air drag');
+    const pin = r.loads.filter((l) => l.key === 'friction@0');
+    expect(pin.every((l) => l.M !== undefined && Math.abs(l.M) > 0)).toBe(true); // a couple against the bar's turn
+  });
+});

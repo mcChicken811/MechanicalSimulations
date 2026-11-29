@@ -14,7 +14,7 @@
  * @module
  */
 import { solveInPlace } from './linalg';
-import { cloneDesign, nextId, type DBodyRef, type Design } from './model';
+import { cloneDesign, nextId, type DBodyRef, type Design, type DLink } from './model';
 import type { BeamDiagram } from './beam';
 import type { NumericSystem } from './simulate';
 
@@ -25,19 +25,25 @@ import type { NumericSystem } from './simulate';
  */
 export function breakPoints(d: BeamDiagram, threshold: number, margin = 0.04): number[] {
   const [lo, hi] = [margin * d.L, (1 - margin) * d.L];
+  const found = peaks(d, threshold).map((k) => Math.min(hi, Math.max(lo, d.s[k])));
+  const out: number[] = [];
+  for (const x of found.sort((a, b) => a - b)) if (!out.length || x - out[out.length - 1] >= margin * d.L) out.push(x);
+  return out;
+}
+
+/** In each stretch of the diagram where |M| ≥ threshold, the index of the largest |M|. */
+function peaks(d: BeamDiagram, threshold: number): number[] {
   const found: number[] = [];
   let best = -1;
   for (let k = 0; k < d.s.length; k++) {
     const over = Number.isFinite(d.M[k]) && Math.abs(d.M[k]) >= threshold;
     if (over && (best < 0 || Math.abs(d.M[k]) > Math.abs(d.M[best]))) best = k;
     if ((!over || k === d.s.length - 1) && best >= 0) {
-      found.push(Math.min(hi, Math.max(lo, d.s[best])));
+      found.push(best);
       best = -1;
     }
   }
-  const out: number[] = [];
-  for (const x of found.sort((a, b) => a - b)) if (!out.length || x - out[out.length - 1] >= margin * d.L) out.push(x);
-  return out;
+  return found;
 }
 
 /** A cut: the free joint made at it, the bar it was cut from (its ends then), and where (fraction from a). */
@@ -60,82 +66,139 @@ export interface Piece {
 /** Cut bars at fractions `u` of the way from their joint a to b (racks do not break). */
 export function breakBars(src: Design, breaks: { link: number; u: number[] }[]): { design: Design; cuts: Cut[]; pieces: Piece[] } {
   const d = cloneDesign(src);
-  const cuts: Cut[] = [];
-  const pieces: Piece[] = [];
-  let pid = nextId(d.points);
-  let lid = nextId(d.links);
-  const pt = (id: number) => d.points.find((p) => p.id === id)!;
+  const out = { design: d, cuts: [] as Cut[], pieces: [] as Piece[] };
+  const ids = { point: nextId(d.points), link: nextId(d.links) };
   for (const br of breaks) {
     const l = d.links.find((x) => x.id === br.link);
-    if (!l || l.rack) continue;
     const us = [...new Set(br.u)].filter((u) => u > 1e-6 && u < 1 - 1e-6).sort((a, b) => a - b);
-    if (!us.length) continue;
-    const [A, B] = [pt(l.a), pt(l.b)];
-    const [a0, b0] = [{ x: A.x, y: A.y }, { x: B.x, y: B.y }];
-    const len2 = (b0.x - a0.x) ** 2 + (b0.y - a0.y) ** 2 || 1e-12;
-    const along = (x: number, y: number) => ((x - a0.x) * (b0.x - a0.x) + (y - a0.y) * (b0.y - a0.y)) / len2;
-    const bounds = [0, ...us, 1];
-    const ids = bounds.slice(1).map((_, i) => (i === 0 ? l.id : lid++));
-    const owner = (u: number) => {
-      let i = 0;
-      while (i < us.length && u > us[i]) i++;
-      return ids[i];
-    };
-    const [origA, origB, mass] = [l.a, l.b, l.mass];
-    const cutPoint = (u: number) => {
-      const id = pid++;
-      d.points.push({ id, x: a0.x + u * (b0.x - a0.x), y: a0.y + u * (b0.y - a0.y), kind: 'free', mass: 0 });
-      cuts.push({ point: id, link: l.id, a: origA, b: origB, u });
-      return id;
-    };
+    if (l && !l.rack && us.length) new BarCut(d, l, us, ids, out).cut();
+  }
+  return out;
+}
+
+/**
+ * One bar cut at fractions `us` (sorted) from its end a: its pieces, and what rode on it (joints
+ * pinned or sliding on it, chips, sensor wires' ends, welds) moved onto the piece it was on.
+ */
+class BarCut {
+  /** The piece boundaries, 0 … 1, and each piece's id (the first keeps the bar's). */
+  private readonly bounds: number[];
+  private readonly ids: number[];
+  private readonly a0: { x: number; y: number };
+  private readonly b0: { x: number; y: number };
+  private readonly len2: number;
+  private readonly orig: { a: number; b: number; mass: number };
+
+  constructor(
+    private readonly d: Design,
+    private readonly l: DLink,
+    private readonly us: number[],
+    private readonly next: { point: number; link: number },
+    private readonly out: { cuts: Cut[]; pieces: Piece[] },
+  ) {
+    const pt = (id: number) => d.points.find((p) => p.id === id)!;
+    [this.a0, this.b0] = [{ x: pt(l.a).x, y: pt(l.a).y }, { x: pt(l.b).x, y: pt(l.b).y }];
+    this.len2 = (this.b0.x - this.a0.x) ** 2 + (this.b0.y - this.a0.y) ** 2 || 1e-12;
+    this.bounds = [0, ...us, 1];
+    this.ids = us.map(() => next.link++);
+    this.ids.unshift(l.id);
+    this.orig = { a: l.a, b: l.b, mass: l.mass };
+  }
+
+  cut(): void {
     // what rides on the bar goes with the piece it is on (decided before the bar changes)
-    const onBar = (r: DBodyRef | null | undefined) => r?.kind === 'link' && r.id === l.id;
-    const riders = d.points.filter((p) => onBar(p.pin) || onBar(p.slide?.on)).map((p) => ({ p, piece: owner(along(p.x, p.y)) }));
-    const nodePiece = (id: number): number | undefined => (id === origA ? ids[0] : id === origB ? ids[ids.length - 1] : riders.find((r) => r.p.id === id)?.piece);
+    const riders = this.d.points.filter((p) => this.onBar(p.pin) || this.onBar(p.slide?.on)).map((p) => ({ p, piece: this.owner(this.along(p.x, p.y)) }));
+    this.makePieces();
+    this.moveChipsAndWires();
+    for (const { p, piece } of riders) {
+      if (this.onBar(p.pin)) p.pin = { kind: 'link', id: piece };
+      if (p.slide && this.onBar(p.slide.on)) p.slide = { ...p.slide, on: { kind: 'link', id: piece } };
+    }
+    this.moveWelds(riders);
+  }
+
+  private onBar(r: DBodyRef | null | undefined): boolean {
+    return r?.kind === 'link' && r.id === this.l.id;
+  }
+
+  /** How far along the bar (from a, as drawn) a point lies, 0 to 1. */
+  private along(x: number, y: number): number {
+    const { a0, b0 } = this;
+    return ((x - a0.x) * (b0.x - a0.x) + (y - a0.y) * (b0.y - a0.y)) / this.len2;
+  }
+
+  /** The piece at fraction u along the bar. */
+  private owner(u: number): number {
+    let i = 0;
+    while (i < this.us.length && u > this.us[i]) i++;
+    return this.ids[i];
+  }
+
+  /** A free joint at a cut, at fraction u from a. */
+  private cutPoint(u: number): number {
+    const { a0, b0 } = this;
+    const id = this.next.point++;
+    this.d.points.push({ id, x: a0.x + u * (b0.x - a0.x), y: a0.y + u * (b0.y - a0.y), kind: 'free', mass: 0 });
+    this.out.cuts.push({ point: id, link: this.l.id, a: this.orig.a, b: this.orig.b, u });
+    return id;
+  }
+
+  /** The pieces, each with its share of the mass; the first is the bar itself, shortened. */
+  private makePieces(): void {
+    const { ids, bounds, orig, l } = this;
     for (let i = 0; i < ids.length; i++) {
       const [u0, u1] = [bounds[i], bounds[i + 1]];
-      const a = i === 0 ? origA : cutPoint(u0);
-      const b = i === ids.length - 1 ? origB : cutPoint(u1);
-      const m = mass * (u1 - u0);
+      const a = i === 0 ? orig.a : this.cutPoint(u0);
+      const b = i === ids.length - 1 ? orig.b : this.cutPoint(u1);
+      const m = orig.mass * (u1 - u0);
       if (i === 0) Object.assign(l, { b, mass: m });
-      else d.links.push({ ...l, id: ids[i], a, b, mass: m });
-      pieces.push({ id: ids[i], from: l.id, u0, u1 });
+      else this.d.links.push({ ...l, id: ids[i], a, b, mass: m });
+      this.out.pieces.push({ id: ids[i], from: l.id, u0, u1 });
     }
-    // chips on the bar, and sensor wires' ends on it, go with the piece they sit on (at is in metres from a)
-    const fullLength = Math.sqrt(len2);
-    const onto = (at: [number, number]): { piece: number; at: [number, number] } => {
-      const piece = owner(at[0] / fullLength);
-      return { piece, at: [at[0] - bounds[ids.indexOf(piece)] * fullLength, at[1]] };
-    };
-    for (const c of d.chips ?? [])
-      if (onBar(c.on)) {
-        const r = onto(c.at);
-        [c.on, c.at] = [{ kind: 'link', id: r.piece }, r.at];
-      }
-    for (const w of d.wires ?? [])
-      if (w.to.kind === 'sensor' && w.to.body.kind === 'link' && w.to.body.id === l.id) {
-        const r = onto(w.to.at);
+  }
+
+  /** Where a place on the bar (m from a, and across) is on its piece. */
+  private onto(at: [number, number]): { piece: number; at: [number, number] } {
+    const fullLength = Math.sqrt(this.len2);
+    const piece = this.owner(at[0] / fullLength);
+    return { piece, at: [at[0] - this.bounds[this.ids.indexOf(piece)] * fullLength, at[1]] };
+  }
+
+  /** Chips on the bar, and sensor wires' ends on it, go with the piece they sit on. */
+  private moveChipsAndWires(): void {
+    for (const c of (this.d.chips ?? []).filter((c) => this.onBar(c.on))) {
+      const r = this.onto(c.at);
+      [c.on, c.at] = [{ kind: 'link', id: r.piece }, r.at];
+    }
+    for (const w of this.d.wires ?? [])
+      if (w.to.kind === 'sensor' && this.onBar(w.to.body as DBodyRef)) {
+        const r = this.onto(w.to.at);
         [w.to.body, w.to.at] = [{ kind: 'link', id: r.piece }, r.at];
       }
-    for (const { p, piece } of riders) {
-      if (onBar(p.pin)) p.pin = { kind: 'link', id: piece };
-      if (p.slide && onBar(p.slide.on)) p.slide = { ...p.slide, on: { kind: 'link', id: piece } };
-    }
-    // a weld goes with the piece at the joint it shares with the other body, else the longest piece
-    const longest = ids[bounds.slice(1).map((u, i) => u - bounds[i]).reduce((bi, w, i, ws) => (w > ws[bi] ? i : bi), 0)];
-    for (const j of d.joins ?? [])
-      for (const side of ['a', 'b'] as const) {
-        if (!onBar(j[side])) continue;
-        const other = j[side === 'a' ? 'b' : 'a'];
-        const nodes = other.kind === 'link' ? (() => {
-          const o = d.links.find((x) => x.id === other.id);
-          return o ? [o.a, o.b] : [];
-        })() : d.points.filter((p) => p.id === d.gears.find((g) => g.id === other.id)?.center || p.gear === other.id).map((p) => p.id);
-        const shared = nodes.map(nodePiece).find((x) => x !== undefined);
-        j[side] = { kind: 'link', id: shared ?? longest };
-      }
   }
-  return { design: d, cuts, pieces };
+
+  /** A weld goes with the piece at the joint it shares with the other body, else the longest piece. */
+  private moveWelds(riders: { p: { id: number }; piece: number }[]): void {
+    const { ids, bounds, orig } = this;
+    const longest = ids[bounds.slice(1).map((u, i) => u - bounds[i]).reduce((bi, w, i, ws) => (w > ws[bi] ? i : bi), 0)];
+    const nodePiece = (id: number): number | undefined => (id === orig.a ? ids[0] : id === orig.b ? ids[ids.length - 1] : riders.find((r) => r.p.id === id)?.piece);
+    for (const j of this.d.joins ?? [])
+      for (const side of ['a', 'b'] as const)
+        if (this.onBar(j[side])) {
+          const shared = this.jointsOf(j[side === 'a' ? 'b' : 'a']).map(nodePiece).find((x) => x !== undefined);
+          j[side] = { kind: 'link', id: shared ?? longest };
+        }
+  }
+
+  /** A body's joints: a bar's ends, or a gear's centre and the joints on it. */
+  private jointsOf(r: DBodyRef): number[] {
+    if (r.kind === 'link') {
+      const o = this.d.links.find((x) => x.id === r.id);
+      return o ? [o.a, o.b] : [];
+    }
+    const center = this.d.gears.find((g) => g.id === r.id)?.center;
+    return this.d.points.filter((p) => p.id === center || p.gear === r.id).map((p) => p.id);
+  }
 }
 
 /** What a state is matched on: joint positions, gear turns, motor housing turns, propeller spins. */

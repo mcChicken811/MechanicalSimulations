@@ -28,15 +28,19 @@ const DESCR: Record<string, [new (b: ArrayBuffer) => NumArray, number]> = {
   '|b1': [Uint8Array, 1],
 };
 
+/** Each typed array's `.npy` type (a Uint8Array, and anything else, '|u1'). */
+const DESCR_OF: [new (n: number) => NumArray, string][] = [
+  [Float64Array, '<f8'],
+  [Float32Array, '<f4'],
+  [Int32Array, '<i4'],
+  [Uint32Array, '<u4'],
+  [Int16Array, '<i2'],
+  [Uint16Array, '<u2'],
+  [Int8Array, '|i1'],
+];
+
 function descrOf(a: NumArray): string {
-  if (a instanceof Float64Array) return '<f8';
-  if (a instanceof Float32Array) return '<f4';
-  if (a instanceof Int32Array) return '<i4';
-  if (a instanceof Uint32Array) return '<u4';
-  if (a instanceof Int16Array) return '<i2';
-  if (a instanceof Uint16Array) return '<u2';
-  if (a instanceof Int8Array) return '|i1';
-  return '|u1';
+  return DESCR_OF.find(([Ctor]) => a instanceof Ctor)?.[1] ?? '|u1';
 }
 
 const text = new TextEncoder();
@@ -59,30 +63,34 @@ export function writeNpy(data: NumArray, shape: number[] = [data.length]): Uint8
 
 /** An array from `.npy` bytes. */
 export function readNpy(bytes: Uint8Array): NdArray {
-  if (bytes[0] !== 0x93 || untext.decode(bytes.subarray(1, 6)) !== 'NUMPY') throw new Error('not a .npy array');
-  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const major = bytes[6];
-  const [hlen, start] = major === 1 ? [dv.getUint16(8, true), 10] : [dv.getUint32(8, true), 12];
-  const header = untext.decode(bytes.subarray(start, start + hlen));
-  const descr = /'descr':\s*'([^']+)'/.exec(header)?.[1] ?? '';
-  if (/'fortran_order':\s*True/.test(header)) throw new Error('.npy in Fortran order is not supported');
-  const shape = (/'shape':\s*\(([^)]*)\)/.exec(header)?.[1] ?? '')
-    .split(',')
-    .map((x) => x.trim())
-    .filter(Boolean)
-    .map(Number);
-  const body = new Uint8Array(bytes.subarray(start + hlen)); // a copy at offset 0, aligned for the typed array (a Node Buffer's slice is a view into a shared pool)
+  const { descr, shape, start } = npyHeader(bytes);
+  const body = new Uint8Array(bytes.subarray(start)); // a copy at offset 0, aligned for the typed array (a Node Buffer's slice is a view into a shared pool)
   const count = shape.reduce((a, b) => a * b, 1);
-  if (descr === '<i8' || descr === '<u8') {
-    const dvb = new DataView(body.buffer);
-    const data = new Float64Array(count);
-    for (let i = 0; i < count; i++) data[i] = Number(descr === '<i8' ? dvb.getBigInt64(8 * i, true) : dvb.getBigUint64(8 * i, true));
-    return { data, shape };
-  }
+  if (descr === '<i8' || descr === '<u8') return { data: int64s(body, count, descr === '<i8'), shape };
   const kind = DESCR[descr];
   if (!kind) throw new Error(`.npy of type ${descr} is not supported`);
   const [Ctor, size] = kind;
   return { data: new Ctor(body.buffer.slice(0, count * size)), shape };
+}
+
+/** A `.npy` file's element type, shape, and where its data starts. */
+function npyHeader(bytes: Uint8Array): { descr: string; shape: number[]; start: number } {
+  if (bytes[0] !== 0x93 || untext.decode(bytes.subarray(1, 6)) !== 'NUMPY') throw new Error('not a .npy array');
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const [hlen, start] = bytes[6] === 1 ? [dv.getUint16(8, true), 10] : [dv.getUint32(8, true), 12];
+  const header = untext.decode(bytes.subarray(start, start + hlen));
+  if (/'fortran_order':\s*True/.test(header)) throw new Error('.npy in Fortran order is not supported');
+  const descr = /'descr':\s*'([^']+)'/.exec(header)?.[1] ?? '';
+  const dims = /'shape':\s*\(([^)]*)\)/.exec(header)?.[1] ?? '';
+  return { descr, shape: dims.split(',').map((x) => x.trim()).filter(Boolean).map(Number), start: start + hlen };
+}
+
+/** 64-bit integers (signed or not) as doubles. */
+function int64s(body: Uint8Array, count: number, signed: boolean): Float64Array {
+  const dvb = new DataView(body.buffer);
+  const data = new Float64Array(count);
+  for (let i = 0; i < count; i++) data[i] = Number(signed ? dvb.getBigInt64(8 * i, true) : dvb.getBigUint64(8 * i, true));
+  return data;
 }
 
 // ---- zip archives (stored entries written; stored or deflated read) ----

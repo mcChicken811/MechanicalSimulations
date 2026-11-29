@@ -57,30 +57,35 @@ export class PoseEditor {
 
   /** Where a material point is, and ∂r/∂q (rows x and y), at q. */
   point(mp: MaterialPoint, q: Float64Array = this.q): { r: Vec; Jx: Float64Array; Jy: Float64Array } | null {
-    const { n, sys, pos, jac } = this;
-    sys.positions(q, pos);
-    sys.jacobians(q, jac);
-    const Jx = new Float64Array(n);
-    const Jy = new Float64Array(n);
-    const add = (id: number, w: number): Vec | null => {
-      const i = sys.pointIndex.get(id);
-      if (i === undefined) return null;
-      for (let m = 0; m < n; m++) {
-        Jx[m] += w * jac[i * 2 * n + m];
-        Jy[m] += w * jac[i * 2 * n + n + m];
-      }
-      return [w * pos[2 * i], w * pos[2 * i + 1]];
-    };
-    if (mp.kind === 'point') {
-      const r = add(mp.id, 1);
-      return r && { r, Jx, Jy };
+    this.sys.positions(q, this.pos);
+    this.sys.jacobians(q, this.jac);
+    const J = { Jx: new Float64Array(this.n), Jy: new Float64Array(this.n) };
+    const r = mp.kind === 'point' ? this.addJoint(J, mp.id, 1) : mp.kind === 'bar' ? this.barPoint(J, mp) : this.gearPoint(J, mp, q);
+    return r && { r, ...J };
+  }
+
+  /** Add w ∂r/∂q of a joint to J; w r, or null if the joint is not in the mechanism. */
+  private addJoint(J: { Jx: Float64Array; Jy: Float64Array }, id: number, w: number): Vec | null {
+    const { n, pos, jac } = this;
+    const i = this.sys.pointIndex.get(id);
+    if (i === undefined) return null;
+    for (let m = 0; m < n; m++) {
+      J.Jx[m] += w * jac[i * 2 * n + m];
+      J.Jy[m] += w * jac[i * 2 * n + n + m];
     }
-    if (mp.kind === 'bar') {
-      const [ra, rb] = [add(mp.a, 1 - mp.s), add(mp.b, mp.s)];
-      return ra && rb ? { r: [ra[0] + rb[0], ra[1] + rb[1]], Jx, Jy } : null;
-    }
-    // r = r_c + Rot(φ)(u, v), φ the gear's turn (one for one with coordinate k)
-    const rc = add(mp.center, 1);
+    return [w * pos[2 * i], w * pos[2 * i + 1]];
+  }
+
+  /** A point a fraction s along a bar from a. */
+  private barPoint(J: { Jx: Float64Array; Jy: Float64Array }, mp: Extract<MaterialPoint, { kind: 'bar' }>): Vec | null {
+    const [ra, rb] = [this.addJoint(J, mp.a, 1 - mp.s), this.addJoint(J, mp.b, mp.s)];
+    return ra && rb ? [ra[0] + rb[0], ra[1] + rb[1]] : null;
+  }
+
+  /** r = r_c + Rot(φ)(u, v), φ the gear's turn (one for one with coordinate k). */
+  private gearPoint(J: { Jx: Float64Array; Jy: Float64Array }, mp: Extract<MaterialPoint, { kind: 'gear' }>, q: Float64Array): Vec | null {
+    const { sys } = this;
+    const rc = this.addJoint(J, mp.center, 1);
     if (!rc) return null;
     sys.gearAngles(q, this.gearBuf);
     const gi = sys.gearIds.indexOf(mp.gear);
@@ -88,10 +93,10 @@ export class PoseEditor {
     const [c, s] = [Math.cos(phi), Math.sin(phi)];
     const k = sys.gearCoord.get(mp.gear) ?? -1;
     if (k >= 0) {
-      Jx[k] += -mp.u * s - mp.v * c;
-      Jy[k] += mp.u * c - mp.v * s;
+      J.Jx[k] += -mp.u * s - mp.v * c;
+      J.Jy[k] += mp.u * c - mp.v * s;
     }
-    return { r: [rc[0] + mp.u * c - mp.v * s, rc[1] + mp.u * s + mp.v * c], Jx, Jy };
+    return [rc[0] + mp.u * c - mp.v * s, rc[1] + mp.u * s + mp.v * c];
   }
 
   /** The coordinates a material point moves with directly (|∂r/∂q_k| > 0), by index. */
@@ -108,22 +113,33 @@ export class PoseEditor {
    * x = Φ_oᵀ (Φ_o Φ_oᵀ + εI)⁻¹ rhs.
    */
   private minimal(k: number, rhs: Float64Array): Float64Array | null {
-    const { n, nc, PhiQ } = this;
+    const cols = Array.from({ length: this.n }, (_, j) => j).filter((j) => j !== k);
+    const rows = Array.from({ length: this.nc }, (_, a) => a);
+    return this.minimalNorm(rows, cols, rhs);
+  }
+
+  /**
+   * Minimal-norm x over coordinates `cols` with Φ_q x = rhs on constraint rows `rows`:
+   * x = Φᵀ (Φ Φᵀ + εI)⁻¹ rhs (PhiQ filled); 0 elsewhere, null if singular.
+   */
+  private minimalNorm(rows: number[], cols: number[], rhs: Float64Array): Float64Array | null {
+    const { n, PhiQ } = this;
     const x = new Float64Array(n);
-    if (nc === 0) return x;
-    const A = new Float64Array(nc * nc);
-    for (let a = 0; a < nc; a++)
-      for (let b = 0; b < nc; b++) {
+    const r = rows.length;
+    if (r === 0) return x;
+    const A = new Float64Array(r * r);
+    rows.forEach((ra, a) =>
+      rows.forEach((rb, b) => {
         let s = 0;
-        for (let j = 0; j < n; j++) if (j !== k) s += PhiQ[a * n + j] * PhiQ[b * n + j];
-        A[a * nc + b] = s + (a === b ? 1e-12 : 0);
-      }
-    const mu = Float64Array.from(rhs);
-    if (!solveInPlace(A, mu, nc)) return null;
-    for (let j = 0; j < n; j++) {
-      if (j === k) continue;
+        for (const j of cols) s += PhiQ[ra * n + j] * PhiQ[rb * n + j];
+        A[a * r + b] = s + (a === b ? 1e-12 : 0);
+      }),
+    );
+    const mu = Float64Array.from(rows.map((row) => rhs[row]));
+    if (!solveInPlace(A, mu, r)) return null;
+    for (const j of cols) {
       let s = 0;
-      for (let a = 0; a < nc; a++) s += PhiQ[a * n + j] * mu[a];
+      rows.forEach((row, a) => (s += PhiQ[row * n + j] * mu[a]));
       x[j] = s;
     }
     return x;
@@ -265,35 +281,18 @@ export class PoseEditor {
     const { n, nc, sys, Phi, PhiQ } = this;
     if (!nc) return;
     const { free, rows } = this.drag!;
-    const solve = (rhs: Float64Array): Float64Array | null => {
-      // minimal-norm x over the free coordinates with Φ_F x = rhs (on the rows touching them)
-      const r = rows.length;
-      const A = new Float64Array(r * r);
-      rows.forEach((ra, a) =>
-        rows.forEach((rb, b) => {
-          let s = 0;
-          for (const j of free) s += PhiQ[ra * n + j] * PhiQ[rb * n + j];
-          A[a * r + b] = s + (a === b ? 1e-12 : 0);
-        }),
-      );
-      const mu = Float64Array.from(rows.map((row) => rhs[row]));
-      if (!solveInPlace(A, mu, r)) return null;
-      const x = new Float64Array(n);
-      for (const j of free) rows.forEach((row, a) => (x[j] += PhiQ[row * n + j] * mu[a]));
-      return x;
-    };
     for (let iter = 0; iter < 4; iter++) {
       sys.phi(q, Phi);
       if (rows.every((row) => Math.abs(Phi[row]) < 1e-12)) break;
       sys.phiQ(q, PhiQ);
-      const dx = solve(Phi);
+      const dx = this.minimalNorm(rows, free, Phi);
       if (!dx) break;
       for (const j of free) q[j] -= dx[j];
     }
     sys.phiQ(q, PhiQ);
     const c = new Float64Array(nc);
     for (const row of rows) for (let j = 0; j < n; j++) c[row] += PhiQ[row * n + j] * v[j];
-    const dv = solve(c);
+    const dv = this.minimalNorm(rows, free, c);
     if (dv) for (const j of free) v[j] -= dv[j];
   }
 
@@ -302,42 +301,43 @@ export class PoseEditor {
    * `target`, critically damped at ω rad/s. Returns false if the equations became singular.
    */
   dragStep(target: Vec, dt: number, W = 18): boolean {
-    const dr = this.drag;
-    if (!dr) return false;
+    if (!this.drag) return false;
     this.updateLambda();
     const steps = Math.max(1, Math.min(80, Math.ceil(dt / 1e-3)));
-    const h = dt / steps;
+    for (let s = 0; s < steps; s++) if (!this.rk4Step(target, dt / steps, W)) return false;
+    return true;
+  }
+
+  /** One RK4 step of the pull, then the free coordinates projected onto the constraints; false if singular or not finite. */
+  private rk4Step(target: Vec, h: number, W: number): boolean {
+    const dr = this.drag!;
     const { q } = this;
     const v = dr.v;
-    for (let s = 0; s < steps; s++) {
-      const a1 = this.dragAccel(q, v, target, W);
-      if (!a1) return false;
-      const stage = (k: Float64Array, kv: Float64Array, c: number) => {
-        const qs = Float64Array.from(q);
-        const vs = Float64Array.from(v);
-        for (const j of dr.free) {
-          qs[j] += c * h * kv[j];
-          vs[j] += c * h * k[j];
-        }
-        return [qs, vs] as const;
-      };
-      const [q2, v2] = stage(a1, v, 0.5);
-      const a2 = this.dragAccel(q2, v2, target, W);
-      if (!a2) return false;
-      const [q3, v3] = stage(a2, v2, 0.5);
-      const a3 = this.dragAccel(q3, v3, target, W);
-      if (!a3) return false;
-      const [q4, v4] = stage(a3, v3, 1);
-      const a4 = this.dragAccel(q4, v4, target, W);
-      if (!a4) return false;
+    const stage = (k: Float64Array, kv: Float64Array, c: number) => {
+      const [qs, vs] = [Float64Array.from(q), Float64Array.from(v)];
       for (const j of dr.free) {
-        q[j] += (h / 6) * (v[j] + 2 * v2[j] + 2 * v3[j] + v4[j]);
-        v[j] += (h / 6) * (a1[j] + 2 * a2[j] + 2 * a3[j] + a4[j]);
+        qs[j] += c * h * kv[j];
+        vs[j] += c * h * k[j];
       }
-      this.projectFree(q, v);
-      if (!q.every(Number.isFinite) || !v.every(Number.isFinite)) return false;
+      return [qs, vs] as const;
+    };
+    const a1 = this.dragAccel(q, v, target, W);
+    if (!a1) return false;
+    const [q2, v2] = stage(a1, v, 0.5);
+    const a2 = this.dragAccel(q2, v2, target, W);
+    if (!a2) return false;
+    const [q3, v3] = stage(a2, v2, 0.5);
+    const a3 = this.dragAccel(q3, v3, target, W);
+    if (!a3) return false;
+    const [q4, v4] = stage(a3, v3, 1);
+    const a4 = this.dragAccel(q4, v4, target, W);
+    if (!a4) return false;
+    for (const j of dr.free) {
+      q[j] += (h / 6) * (v[j] + 2 * v2[j] + 2 * v3[j] + v4[j]);
+      v[j] += (h / 6) * (a1[j] + 2 * a2[j] + 2 * a3[j] + a4[j]);
     }
-    return true;
+    this.projectFree(q, v);
+    return q.every(Number.isFinite) && v.every(Number.isFinite);
   }
 
   /**

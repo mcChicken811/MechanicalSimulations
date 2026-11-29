@@ -132,7 +132,7 @@ flowchart LR
   derivation --> panel
 ```
 
-- **Deriving** (`mechanics/derive.ts`, run by `Deriver`) picks generalized coordinates, builds T and V as symbolic polynomials, and adds the constraints. `Deriver` runs it in slices behind the equations panel's progress fill, then typesets the result.
+- **Deriving** (`mechanics/derive.ts`, run by `Deriver`) picks generalized coordinates, builds T and V as symbolic polynomials, and adds the constraints, each step a class of `mechanics/derive/`: the parts (`Topology`), their `Parameters`, joined `Groups`, the `Placement` of every joint in the coordinates, the `Couplings` added on top, and the `Equations`. `Deriver` runs it in slices behind the equations panel's progress fill, then typesets the result.
 - **Compiling** (`NumericSystem`) turns the symbols into plain JavaScript with `cas/codegen`, so a step costs no algebra.
 - **Simulating** (`Simulator`) solves M·q̈ = f + Q + Φ_qᵀλ. Each kind of generalized force is a class of its own in `mechanics/simulate/`, which the simulator calls in turn; `Stepper` holds the integrators (Runge–Kutta tableaux, symplectic Euler and Verlet, adaptive RK45). The simulator keeps the state, the KKT solve, the energy bookkeeping and its public API. Stepping makes no garbage (its buffers are reused): it runs a thousand times a second.
 - **Setting up** (`RunCore`): the simulator from the derivation, with the run's settings, the initial rates and the PID controllers; the same for the app and a run without the page. Its reset puts the parameters back (commands change them), so a run can start over without compiling again.
@@ -304,37 +304,48 @@ Sizes are lines of code.
 
 | Module | Lines | Role |
 |---|---:|---|
-| `model.ts` | 698 | The Design: every part as plain data (chips and wires too), with labels, defaults and helpers |
-| `derive.ts` | 1,125 | Lagrange's equations: coordinates, energies, constraints, the Derivation |
-| `simulate.ts` | 1,048 | `equationSets` (the equations a run evaluates, shared with mechanism packages), `NumericSystem` (compiled equations) and `Simulator` (state, KKT solve, bookkeeping, public API) |
-| `simulate/GroundContact.ts` | 461 | Ground contact: joints, rims and bars on terrain peaks, friction, impacts |
+| `model.ts` | 706 | The Design: every part as plain data (chips and wires too), with labels, defaults and helpers |
+| `derive.ts` | 277 | Lagrange's equations: the Derivation's types, and `deriveSteps` putting the steps in `derive/` together |
+| `derive/Topology.ts` | 103 | The parts the derivation uses and how they connect: bars and springs between joints that exist, gears with their joints, joins, the joints that take part |
+| `derive/Parameters.ts` | 81 | Every mass, length, radius and constant as a symbol with its value, defined once each in order |
+| `derive/Groups.ts` | 66 | Bodies joined into one, found by union-find, each placed as a single rigid body |
+| `derive/Placement.ts` | 386 | The coordinates and every joint's position in them, placed through bars, gears and groups (a spanning forest), loops closed by constraints; any body's frame afterwards |
+| `derive/Couplings.ts` | 248 | The constraints added once every joint is placed: gears in mesh, gears on racks, joints pinned to or sliding on a body; the slider stops' travel |
+| `derive/Equations.ts` | 304 | The energies body by body, springs, Lagrange's equations, motors, and the independent constraints with Φ_q and γ, yielding progress |
+| `simulate.ts` | 1,064 | `equationSets` (the equations a run evaluates, shared with mechanism packages), `NumericSystem` (compiled equations) and `Simulator` (state, KKT solve, bookkeeping, public API) |
+| `simulate/GroundContact.ts` | 498 | Ground contact: joints, rims and bars on terrain peaks, friction, impacts |
 | `simulate/SliderStops.ts` | 105 | Slider end stops |
-| `simulate/MotorDrive.ts` | 60 | Motor torque along the speed–torque line, and its stiffness limit |
-| `simulate/Controllers.ts` | 68 | Running the PID controllers, reading what they measure through `Sensors` |
-| `simulate/Sensors.ts` | 117 | Reading quantities on parts (positions, angles, rates, spin) with ∂/∂q, evaluated once per state; shared by the PID controllers and the chips, allocation-free |
+| `simulate/MotorDrive.ts` | 61 | Motor torque along the speed–torque line, and its stiffness limit |
+| `simulate/Controllers.ts` | 69 | Running the PID controllers, reading what they measure through `Sensors` |
+| `simulate/Sensors.ts` | 128 | Reading quantities on parts (positions, angles, rates, spin) with ∂/∂q, evaluated once per state; shared by the PID controllers and the chips, allocation-free |
 | `simulate/Propellers.ts` | 72 | Propeller thrust, torque and rotor drag |
-| `simulate/FrictionHeat.ts` | 112 | Rayleigh friction and the heat it makes |
+| `simulate/FrictionHeat.ts` | 129 | Rayleigh friction and the heat it makes |
 | `simulate/GrabSpring.ts` | 58 | The user's pull |
-| `simulate/Stepper.ts` | 142 | The integrators |
-| `forces.ts` | 578 | Joint forces and all loads on a body, by inverse dynamics |
+| `simulate/Stepper.ts` | 156 | The integrators |
+| `forces.ts` | 112 | Joint forces and all loads on a body, by inverse dynamics: the result types, and `jointForces` putting `forces/` together |
+| `forces/Kinematics.ts` | 109 | Joints' positions, velocities and accelerations at a state; gears' and housings' turns and rates |
+| `forces/Bodies.ts` | 112 | The rigid bodies for Newton–Euler: bars, gears (a propeller as its rotor), free motor housings; each bar's motion |
+| `forces/Knowns.ts` | 176 | The right-hand side: m a less the known loads (weight, drag, springs, motors, friction, point loads), listed |
+| `forces/Unknowns.ts` | 192 | The joint forces to find, column by column, and readers that turn the solution into force items |
+| `forces/leastSquares.ts` | 77 | A x = b by regularised least squares, with the residual and rank deficiency |
 | `beam.ts` | 176 | Axial force, shear and bending moment along a bar; Euler–Bernoulli deflection |
-| `fracture.ts` | 260 | Where bars break, cutting them, carrying the motion across |
+| `fracture.ts` | 323 | Where bars break, cutting them, carrying the motion across |
 | `initial.ts` | 389 | `PoseEditor`: the Initial state tool's pull, integrated |
-| `fragment.ts` | 171 | Parts of a Design: box selection, extract, paste (chips go with their body) |
-| `linalg.ts` | 44 | Small dense linear algebra |
+| `fragment.ts` | 233 | Parts of a Design: box selection, extract, paste (chips go with their body) |
+| `linalg.ts` | 48 | Small dense linear algebra |
 | `chips/anchors.ts` | 121 | Where chips and wire ends are: points fixed on bars, gears, housings or the ground, placed at any pose without allocating |
 | `chips/wiring.ts` | 46 | Dropping chips and wires whose parts are gone; one driver per motor and per PID controller |
 | `chips/WireMonitor.ts` | 106 | Wires during a run: their stretch, and snapping, checked every step |
 | `chips/topics.ts` | 83 | A chip's manifest: its topics from its wires, their message types and fields, in a fixed, versioned order |
-| `chips/runtime.ts` | 69 | The runtime contract: `ChipRuntime`, a tick's inputs (readings in manifest order) and outputs (commands), logs and errors |
-| `chips/ChipIO.ts` | 183 | Chips' readings from the simulator (motor, PID and part states) and their commands applied (torques, targets); the fail-safe for snapped wires and crashed programs |
-| `chips/ChipBank.ts` | 252 | The chips of a run without the page: the `StepGate` (wires every step, each chip's ticks, waiting on a runtime that answers by promise), statuses, events; the keys pressed and released since each chip's last tick, given at its next; the chips' ROS graphs, passed on as events |
+| `chips/runtime.ts` | 104 | The runtime contract: `ChipRuntime`, a tick's inputs (readings in manifest order) and outputs (commands), logs and errors |
+| `chips/ChipIO.ts` | 176 | Chips' readings from the simulator (motor, PID and part states) and their commands applied (torques, targets); the fail-safe for snapped wires and crashed programs |
+| `chips/ChipBank.ts` | 261 | The chips of a run without the page: the `StepGate` (wires every step, each chip's ticks, waiting on a runtime that answers by promise), statuses, events; the keys pressed and released since each chip's last tick, given at its next; the chips' ROS graphs, passed on as events |
 | `run/RunCore.ts` | 153 | A run's setup without the page: the simulator with its settings, initial rates and controllers; reset (parameters varied); carrying the state into a rebuilt or broken mechanism |
 | `run/controllerSpecs.ts` | 31 | The PID controllers' specs, and a part's sensor spec, from a design |
 | `run/tables.ts` | 146 | The equations as tables (shared atoms, terms per output) and their reference evaluation, bit for bit the compiled functions' |
-| `run/package.ts` | 156 | Mechanism packages (`.llpkg`): the design, settings, tables, initial state and chips, packed with a fingerprint |
-| `run/episode.ts` | 86 | Recorded episodes from training runs (`.npz`): frames as History records them, with what the agent did; the state between frames |
-| `io/npz.ts` | 229 | NumPy's `.npy` and `.npz` formats (zip archives), and the FNV-1a fingerprint hash |
+| `run/package.ts` | 160 | Mechanism packages (`.llpkg`): the design, settings, tables, initial state and chips, packed with a fingerprint |
+| `run/episode.ts` | 89 | Recorded episodes from training runs (`.npz`): frames as History records them, with what the agent did; the state between frames |
+| `io/npz.ts` | 237 | NumPy's `.npy` and `.npz` formats (zip archives), and the FNV-1a fingerprint hash |
 
 ### `programs/`: running chips' programs
 
@@ -446,11 +457,11 @@ Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.
 |---|---:|---|
 | `mechanics/derive.test.ts` | 1,740 | Derivation and simulation of every kind of part and example |
 | `mechanics/beam.test.ts` | 176 | Internal forces and deflection against exact answers |
-| `mechanics/forces.test.ts` | 163 | Joint forces |
+| `mechanics/forces.test.ts` | 211 | Joint forces; a load on a bar named by its ends; friction and drag among the loads; a singular system reported |
 | `mechanics/fracture.test.ts` | 131 | Breaking and carrying the motion across |
-| `mechanics/fragment.test.ts` | 126 | Copy and paste |
+| `mechanics/fragment.test.ts` | 149 | Copy and paste; chips, wires and dimensions going with their parts |
 | `mechanics/chips/chips.test.ts` | 138 | Anchors, wires snapping, names, pruning, normalising, copying and breaking with chips |
-| `mechanics/chips/bank.test.ts` | 185 | The manifest; ticks at the chip's rate with commands held and clamped; keys given once, at each chip's next tick; readings against the simulator; the same run twice and with a runtime answering by promise; snapping and crashes cutting a motor off; rebuilds and restarts; RunCore's reset and varied parameters |
+| `mechanics/chips/bank.test.ts` | 242 | The manifest; ticks at the chip's rate with commands held and clamped; keys given once, at each chip's next tick; readings against the simulator; the same run twice and with a runtime answering by promise; snapping and crashes cutting a motor off; rebuilds and restarts; RunCore's reset and varied parameters; chips riding on a gear or a housing, their wires snapping; a runtime whose loading or ticks fail |
 | `mechanics/run/package.test.ts` | 79 | Tables against the compiled functions, bit for bit, for every example; packages read back exactly; starting where the app starts; a changed file refused |
 | `headless/headless.test.ts` | 78 | An engine episode against the app's run of the same commands, bit for bit; frames split across chunks; a package from other physics refused |
 | `training/training.test.ts` | 61 | Recorded episodes read back and interpolated; runs from a zip: paths below the run's folder, a metrics line still being written, checkpoints |
@@ -460,7 +471,7 @@ Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.
 | `programs/language/assist.test.ts` | 131 | Jedi's help on a real Pyodide (in Node; skipped if Jedi cannot be fetched): signatures with the parameter being typed and its description, messages' fields as signatures, hover on fields, variables, functions and modules, doc comments, completions with docs and private names hidden, the stubs matching the messages' modules |
 | `panels/program/program.test.ts` | 24 | Completing a chip's program: its topics in strings, fields and methods after a dot |
 | `programs/policy.test.ts` | 89 | A policy's evaluation against the formula; binding to a chip; programs as attachments; a policy driving the chip, and a run checked against its own record parting by nothing |
-| `mechanics/integrators.test.ts` | 75 | Each integrator's order and energy behaviour |
+| `mechanics/integrators.test.ts` | 92 | Each integrator's order and energy behaviour |
 | `cas/poly.test.ts` | 57 | Symbolic algebra |
 | `background/weather.test.ts` | 159 | Weather spells, triggers, snow |
 | `background/soundscape.test.ts` | 57 | Background sounds |
@@ -471,6 +482,12 @@ Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.
 | `ui/hideTiming.test.ts` | 88 | The best delay for given away times; learning, bounds, memory, the cap |
 | `ui/eomLatex.test.ts` | 33 | Typesetting |
 | `e2e/smoke.spec.ts` | 1,052 | The built page in Chromium (above), with Pyodide served from `node_modules` in place of the CDN |
+| `mechanics/derive.examples.test.ts` | 78 | Every example derives: sizes, a symmetric mass matrix with no negative inertia, the drawing satisfying every constraint; progress reported in order; joints riding on gears and housings, groups without a bar |
+| `mechanics/initial.test.ts` | 73 | Setting the initial state: material points on joints, bars and gears; pulling a four-bar's crank with the loop kept closed; rates set by the mouse |
+| `mechanics/model.test.ts` | 46 | What a chip is wired to; what a sensor measures and its names; a waypoint's share of the ground's height |
+| `mechanics/io/npz.test.ts` | 50 | `.npy` round trips of every type, 64-bit integers and version-2 headers as NumPy writes them, what it refuses; `.npz` archives |
+| `mechanics/run/RunCore.test.ts` | 24 | A run carrying on with a bar broken, time and energy kept |
+| `mechanics/simulate/GrabSpring.test.ts` | 59 | The mouse's pull on a gear and along a bar; sensing a gear's turn and rate |
 
 ## API reference
 
@@ -482,7 +499,6 @@ Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.
 
 ## Where it is still tangled
 
-- **`mechanics/derive.ts` is one generator of about 920 lines.** Its sections (coordinates, joined bodies, gears, racks, pins, stops, energies, springs, motors, constraints) share about 100 local variables. Splitting it into one contribution per component (phase 7 of the proposal) is not done: it needs those locals made into shared state first.
 - **`main.ts`'s getters are long.** Each class's dependencies are explicit, at the cost of about 600 lines of wiring. A class with many dependencies (`FrameLoop`, `CommandPalette`, `Inspector`) is a sign it still does several things.
 - **The inspector's lever, PID and propeller sections are still methods of `Inspector`**, not sections of their own like the others.
 - **Hit testing is not shared with drawing** except for propellers; each kind's hit test is in `PartLocator`, its shape in its renderer.

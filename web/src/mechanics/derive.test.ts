@@ -686,7 +686,7 @@ describe('joined bodies', () => {
     };
     const der = deriveEquations(d, { gravity: G });
     expect(der.coords.length - der.constraints.length).toBe(1);
-    expect(der.constraints.some((c) => c.joined !== undefined)).toBe(false);
+    expect(der.constraints.some((c) => c.reason.includes('are one body'))).toBe(false); // placed as one group: no constraint of its own
   });
 
   it('joins a gear to a rack, so the pair slides and turns as one', () => {

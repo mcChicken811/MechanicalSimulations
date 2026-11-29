@@ -8,6 +8,20 @@
  */
 import { type ContactCandidate, type ContactState, type Disk, type GroundSettings, type DiskFeature, Terrain, CONTACT_OMEGA, dampingRatio, type PointLoad, PEAK_REACH, type Simulator } from '../simulate';
 
+
+type Segment = ReturnType<Terrain['segments']>[number];
+
+/** Where a peak touches a bar: s along it, its upper normal n and direction t, how far it pokes in (δ), and the point. */
+interface PeakTouch {
+  s: number;
+  nx: number;
+  ny: number;
+  tx: number;
+  ty: number;
+  delta: number;
+  at: [number, number];
+}
+
 /** Ground contact in a running simulation. */
 export class GroundContact {
   readonly candidates: ContactCandidate[];
@@ -73,16 +87,21 @@ export class GroundContact {
       const h = rx * sg.nx + ry * sg.ny; // height of the centre above the segment's line
       // inside the segment, and above it (a centre behind the line is on the far side of a cliff)
       if (u > 0 && u < sg.L && h > 0 && h < reach) out.push({ key: `${k}:s${i}`, gap: h - R, nx: sg.nx, ny: sg.ny, along: sg.s + u });
-      const next = segs[i + 1];
-      if (!next) return;
-      // the waypoint joining this segment to the next: touched at its corner when the centre is past
-      // this segment's end and short of the next one's start, which happens only at a crest
-      const [vx, vy] = [cx - sg.x1, cy - sg.y1];
-      if (vx * sg.tx + vy * sg.ty < 0 || vx * next.tx + vy * next.ty > 0) return;
-      const dist = Math.hypot(vx, vy);
-      if (dist > 1e-9 && dist < reach) out.push({ key: `${k}:v${i}`, gap: dist - R, nx: vx / dist, ny: vy / dist, along: next.s });
+      const crest = segs[i + 1] && this.crestFeature(k, i, sg, segs[i + 1], cx, cy, R, reach);
+      if (crest) out.push(crest);
     });
     return out;
+  }
+
+  /**
+   * The waypoint joining segment i to the next: touched at its corner when the rim's centre is past
+   * this segment's end and short of the next one's start, which happens only at a crest.
+   */
+  private crestFeature(k: number, i: number, sg: Segment, next: Segment, cx: number, cy: number, R: number, reach: number): DiskFeature | null {
+    const [vx, vy] = [cx - sg.x1, cy - sg.y1];
+    if (vx * sg.tx + vy * sg.ty < 0 || vx * next.tx + vy * next.ty > 0) return null;
+    const dist = Math.hypot(vx, vy);
+    return dist > 1e-9 && dist < reach ? { key: `${k}:v${i}`, gap: dist - R, nx: vx / dist, ny: vy / dist, along: next.s } : null;
   }
 
   /**
@@ -207,64 +226,82 @@ export class GroundContact {
    * power dissipated. With pos and jac filled.
    */
   private applyPeaks(q: Float64Array, qd: Float64Array, f: Float64Array, g: GroundSettings): number {
-    const { n, pos, jac } = this.sim, { Jn, Jt, bars, peakContacts } = this;
+    const { bars, peakContacts } = this;
     const peaks = this.terrainPeaks(g);
     if (!peaks.length || !bars.length) return 0;
-    const w0 = CONTACT_OMEGA;
-    const zeta = dampingRatio(g.restitution);
     let power = 0;
     const live = new Set<string>();
-    for (const [pi, [vx, vy]] of peaks.entries()) {
-      bars.forEach(({ ia, ib, link }, bi) => {
-        const [ax, ay, bx, by] = [pos[2 * ia], pos[2 * ia + 1], pos[2 * ib], pos[2 * ib + 1]];
-        const [dx, dy] = [bx - ax, by - ay];
-        const L = Math.hypot(dx, dy);
-        if (L < 1e-9) return;
-        const s = ((vx - ax) * dx + (vy - ay) * dy) / (L * L);
-        if (s <= 0.01 || s >= 0.99) return; // the ends are the joints' own contacts
-        // the bar's normal on the upper side (a bar steeper than 60° is left to its ends)
-        let [nx, ny] = [-dy / L, dx / L];
-        if (ny < 0) [nx, ny] = [-nx, -ny];
-        if (ny < 0.5) return;
-        const delta = (vx - ax) * nx + (vy - ay) * ny; // how far the peak pokes above the bar
-        // a real contact sinks millimetres; a peak far "above" the line is beside the bar, not in it
-        if (delta <= 0 || delta > PEAK_REACH) return;
-        const key = `${pi}:${bi}`;
-        live.add(key);
-        // rows of the bar's material point at s: (1 − s) J_a + s J_b, along n and along the bar
-        const [tx, ty] = [dx / L, dy / L];
-        for (let m = 0; m < n; m++) {
-          const jx = (1 - s) * jac[ia * 2 * n + m] + s * jac[ib * 2 * n + m];
-          const jy = (1 - s) * jac[ia * 2 * n + n + m] + s * jac[ib * 2 * n + n + m];
-          Jn[m] = nx * jx + ny * jy;
-          Jt[m] = tx * jx + ty * jy;
-        }
-        let mass = peakContacts.get(key);
-        if (mass === undefined) {
-          const wn = this.sim.mobility(q, Jn);
-          if (wn < 1e-12) return;
-          mass = 1 / wn;
-          peakContacts.set(key, mass);
-        }
-        let vn = 0;
-        let vt = 0;
-        for (let m = 0; m < n; m++) {
-          vn += Jn[m] * qd[m];
-          vt += Jt[m] * qd[m];
-        }
-        const kk = mass * w0 * w0;
-        let Fn = kk * delta - 2 * zeta * mass * w0 * vn; // δ̇ = −v_n (the peak stands still)
-        if (Fn < 0) Fn = 0;
-        let Ft = -2 * mass * w0 * vt;
-        const lim = g.friction * Fn;
-        Ft = Math.max(-lim, Math.min(lim, Ft));
-        for (let m = 0; m < n; m++) f[m] += Jn[m] * Fn + Jt[m] * Ft;
-        power += vn * (kk * delta - Fn) - Ft * vt;
-        this.sim.capture?.points.push({ type: 'contact', at: [ax + s * dx, ay + s * dy], on: { kind: 'link', id: link }, F: [Fn * nx + Ft * tx, Fn * ny + Ft * ty] });
+    for (const [pi, [vx, vy]] of peaks.entries())
+      bars.forEach((bar, bi) => {
+        const touch = this.peakTouch(vx, vy, bar);
+        if (!touch) return;
+        live.add(`${pi}:${bi}`);
+        power += this.pushAtPeak(q, qd, f, g, `${pi}:${bi}`, bar, touch);
       });
-    }
     for (const key of [...peakContacts.keys()]) if (!live.has(key)) peakContacts.delete(key);
     return power;
+  }
+
+  /**
+   * Whether peak (vx, vy) touches a bar's middle: how far along it (s), its upper normal n and its
+   * direction t, and how far the peak pokes above it (δ); null if it cannot. With pos filled.
+   */
+  private peakTouch(vx: number, vy: number, { ia, ib }: { ia: number; ib: number }): PeakTouch | null {
+    const pos = this.sim.pos;
+    const [ax, ay, bx, by] = [pos[2 * ia], pos[2 * ia + 1], pos[2 * ib], pos[2 * ib + 1]];
+    const [dx, dy] = [bx - ax, by - ay];
+    const L = Math.hypot(dx, dy);
+    if (L < 1e-9) return null;
+    const s = ((vx - ax) * dx + (vy - ay) * dy) / (L * L);
+    if (s <= 0.01 || s >= 0.99) return null; // the ends are the joints' own contacts
+    // the bar's normal on the upper side (a bar steeper than 60° is left to its ends)
+    let [nx, ny] = [-dy / L, dx / L];
+    if (ny < 0) [nx, ny] = [-nx, -ny];
+    if (ny < 0.5) return null;
+    const delta = (vx - ax) * nx + (vy - ay) * ny; // how far the peak pokes above the bar
+    // a real contact sinks millimetres; a peak far "above" the line is beside the bar, not in it
+    if (delta <= 0 || delta > PEAK_REACH) return null;
+    return { s, nx, ny, tx: dx / L, ty: dy / L, delta, at: [ax + s * dx, ay + s * dy] };
+  }
+
+  /**
+   * A bar pushed up at a peak, along its normal, by the contact force F = max(0, kδ + cδ̇), with
+   * viscous friction along it up to μF; the power dissipated.
+   */
+  private pushAtPeak(q: Float64Array, qd: Float64Array, f: Float64Array, g: GroundSettings, key: string, bar: { ia: number; ib: number; link: number }, c: PeakTouch): number {
+    const { n, jac } = this.sim, { Jn, Jt, peakContacts } = this;
+    const { ia, ib } = bar;
+    const { s, nx, ny, tx, ty, delta } = c;
+    // rows of the bar's material point at s: (1 − s) J_a + s J_b, along n and along the bar
+    for (let m = 0; m < n; m++) {
+      const jx = (1 - s) * jac[ia * 2 * n + m] + s * jac[ib * 2 * n + m];
+      const jy = (1 - s) * jac[ia * 2 * n + n + m] + s * jac[ib * 2 * n + n + m];
+      Jn[m] = nx * jx + ny * jy;
+      Jt[m] = tx * jx + ty * jy;
+    }
+    let mass = peakContacts.get(key);
+    if (mass === undefined) {
+      const wn = this.sim.mobility(q, Jn);
+      if (wn < 1e-12) return 0;
+      mass = 1 / wn;
+      peakContacts.set(key, mass);
+    }
+    let vn = 0;
+    let vt = 0;
+    for (let m = 0; m < n; m++) {
+      vn += Jn[m] * qd[m];
+      vt += Jt[m] * qd[m];
+    }
+    const w0 = CONTACT_OMEGA;
+    const kk = mass * w0 * w0;
+    let Fn = kk * delta - 2 * dampingRatio(g.restitution) * mass * w0 * vn; // δ̇ = −v_n (the peak stands still)
+    if (Fn < 0) Fn = 0;
+    let Ft = -2 * mass * w0 * vt;
+    const lim = g.friction * Fn;
+    Ft = Math.max(-lim, Math.min(lim, Ft));
+    for (let m = 0; m < n; m++) f[m] += Jn[m] * Fn + Jt[m] * Ft;
+    this.sim.capture?.points.push({ type: 'contact', at: c.at, on: { kind: 'link', id: bar.link }, F: [Fn * nx + Ft * tx, Fn * ny + Ft * ty] });
+    return vn * (kk * delta - Fn) - Ft * vt;
   }
 
   /** For each peak and bar: how far the peak pokes above the bar's middle (−∞ if it cannot touch). With pos filled. */

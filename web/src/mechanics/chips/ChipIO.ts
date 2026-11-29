@@ -107,51 +107,44 @@ export class ChipIO {
    */
   read(chip: number, snappedWires: ReadonlySet<number>, snapped: readonly string[]): TickInputs {
     const p = this.ports.get(chip)!;
-    const sim = this.sim;
-    const der = sim.sys.derivation;
-    p.inputs.t = sim.t;
+    p.inputs.t = this.sim.t;
     p.inputs.snapped = snapped;
-    for (let i = 0; i < p.reads.length; i++) {
-      const r = p.reads[i];
+    p.reads.forEach((r, i) => {
       const out = p.inputs.read[i];
-      if (snappedWires.has(r.wire)) {
-        out.fill(NaN);
-        continue;
-      }
-      if (r.kind === 'motor') {
-        const k = der.motors.findIndex((m) => m.id === r.gear);
-        if (k < 0) {
-          out.fill(0); // a motor that cannot turn
-          continue;
-        }
-        let pos = -(this.motorStart.get(r.gear) ?? 0);
-        let vel = 0;
-        for (const t of der.motors[k].terms) {
-          pos += t.k * sim.q[t.coord];
-          vel += t.k * sim.qd[t.coord];
-        }
-        out[0] = pos;
-        out[1] = vel;
-        out[2] = sim.motors.motorTorque(k, sim.qd);
-      } else if (r.kind === 'pid') {
-        const c = sim.controllers.find((x) => x.motor === r.gear);
-        if (!c) {
-          out.fill(0); // a controller without a sensor does nothing
-          continue;
-        }
-        const k = QUANTITY_SCALE[c.sensor.quantity];
-        out[0] = c.y / k;
-        out[1] = c.target / k;
-        out[2] = c.e / k;
-        out[3] = c.u;
-      } else {
-        for (let f = 0; f < r.specs.length; f++) {
-          const spec = r.specs[f];
-          out[f] = spec ? this.sensors.read(spec, sim.qd, r.unwraps[f]).value : 0;
-        }
-      }
-    }
+      if (snappedWires.has(r.wire)) out.fill(NaN);
+      else if (r.kind === 'motor') this.readMotor(r.gear, out);
+      else if (r.kind === 'pid') this.readPid(r.gear, out);
+      else for (let f = 0; f < r.specs.length; f++) out[f] = r.specs[f] ? this.sensors.read(r.specs[f]!, this.sim.qd, r.unwraps[f]).value : 0;
+    });
     return p.inputs;
+  }
+
+  /** A motor's turn since the run started, its rate and its torque (zeros for a motor that cannot turn). */
+  private readMotor(gear: number, out: Float64Array): void {
+    const sim = this.sim;
+    const k = sim.sys.derivation.motors.findIndex((m) => m.id === gear);
+    if (k < 0) {
+      out.fill(0);
+      return;
+    }
+    let pos = -(this.motorStart.get(gear) ?? 0);
+    let vel = 0;
+    for (const t of sim.sys.derivation.motors[k].terms) {
+      pos += t.k * sim.q[t.coord];
+      vel += t.k * sim.qd[t.coord];
+    }
+    [out[0], out[1], out[2]] = [pos, vel, sim.motors.motorTorque(k, sim.qd)];
+  }
+
+  /** A PID controller's measurement, target and error (in SI) and output (zeros for one without a sensor). */
+  private readPid(gear: number, out: Float64Array): void {
+    const c = this.sim.controllers.find((x) => x.motor === gear);
+    if (!c) {
+      out.fill(0);
+      return;
+    }
+    const k = QUANTITY_SCALE[c.sensor.quantity];
+    [out[0], out[1], out[2], out[3]] = [c.y / k, c.target / k, c.e / k, c.u];
   }
 
   /** Apply a chip's commands (NaN: none), except along snapped wires. */
