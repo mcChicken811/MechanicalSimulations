@@ -43,3 +43,9 @@ declare module 'node:fs' {
   export function mkdirSync(path: string, options?: { recursive?: boolean }): void;
   export function cpSync(from: string, to: string, options?: { recursive?: boolean }): void;
 }
+
+declare module 'node:buffer' {
+  export class Buffer extends Uint8Array {
+    static from(s: string | Uint8Array): Buffer;
+  }
+}
