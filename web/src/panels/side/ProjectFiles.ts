@@ -69,12 +69,16 @@ export class ProjectFiles {
    * Save the design as a mechanism package for training outside the app: derived and started as a
    * run here would be, with the Simulation block's settings (integrator, step, gravity, drag, friction).
    */
-  async exportPackage(): Promise<boolean> {
+  /** The design as a mechanism package, with the Simulation block's settings; throws if it cannot be packaged. */
+  packageBytes(): Uint8Array {
     const st = this.app.session.stepping;
+    return packPackage(buildPackage(this.app.session.unbroken ?? this.app.doc.design, { gravity: this.app.gravity, damping: this.app.settings.damping, friction: { ...this.app.friction }, integrator: st.integrator, step: st.h, tolerance: st.tolerance }));
+  }
+
+  async exportPackage(): Promise<boolean> {
     let bytes: Uint8Array;
     try {
-      const pkg = buildPackage(this.app.session.unbroken ?? this.app.doc.design, { gravity: this.app.gravity, damping: this.app.settings.damping, friction: { ...this.app.friction }, integrator: st.integrator, step: st.h, tolerance: st.tolerance });
-      bytes = packPackage(pkg);
+      bytes = this.packageBytes();
     } catch (e) {
       this.app.messages.notify(`This design could not be packaged: ${errorText(e)}`);
       return false;

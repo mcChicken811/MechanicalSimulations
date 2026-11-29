@@ -1,7 +1,9 @@
 /**
- * The Training panel: a training run opened from disk (a run folder, or a zip of one) shown as its
- * spec in brief, its learning curve, its recorded episodes (each one replayed on the drawing) and
- * its checkpoints. The side panel's Training block opens it.
+ * The Training panel: a training run, opened from disk (a run folder, or a zip of one) or on the
+ * training server (followed live as it trains), shown as its spec in brief, its learning curve, its
+ * recorded episodes (each one replayed on the drawing, or checked) and its checkpoints (each put on
+ * the chip). On the server, it also lists the runs, starts one from a spec, and stops, pauses and
+ * resumes it. The side panel's Training block opens it.
  *
  * @module
  */
@@ -10,6 +12,7 @@ import { $, esc } from '../../ui/dom';
 import { pickFile, pickFolder } from '../../ui/files';
 import type { Messages } from '../../ui/messages';
 import { FolderRun, ZipRun } from '../../training/FileSource';
+import { type LiveEvent, ServerConnection, ServerRun } from '../../training/ServerSource';
 import type { EpisodeEntry, MetricRow, RunRecord, RunSource } from '../../training/RunSource';
 import { drawLearningCurve } from './LearningCurve';
 import { unpackPackage } from '../../mechanics/run/package';
@@ -26,6 +29,8 @@ export interface TrainingPanelApp {
   readonly loadPolicy: (source: RunSource, run: RunRecord, checkpoint: string) => Promise<void>;
   /** Replay a recorded episode of a run on the drawing. */
   readonly replayEpisode: (source: RunSource, run: RunRecord, entry: EpisodeEntry) => Promise<void>;
+  /** The drawing as a mechanism package (with the Simulation block's settings), and a name for it. */
+  readonly packageDesign: () => { bytes: Uint8Array; name: string };
 }
 
 /** The Training panel. */
@@ -36,6 +41,11 @@ export class TrainingPanel {
   private metrics: MetricRow[] = [];
   private episodes: EpisodeEntry[] = [];
   private checkpoints: string[] = [];
+  /** The training server the app was opened from, if it was. */
+  readonly server: ServerConnection | null = ServerConnection.fromLocation();
+  /** Stops following the run live (the server's), if following one. */
+  private unfollow: (() => void) | null = null;
+  private redraw = 0;
 
   constructor(private readonly app: TrainingPanelApp) {
     this.el = document.createElement('div');
@@ -45,6 +55,91 @@ export class TrainingPanel {
     $<HTMLButtonElement>('#open-run-folder').addEventListener('click', () => void this.openFolder());
     $<HTMLButtonElement>('#open-run-zip').addEventListener('click', () => void this.openZip());
     $<HTMLButtonElement>('#show-run').addEventListener('click', () => (this.el.hidden = false));
+    if (this.server) {
+      $<HTMLElement>('#server-row').hidden = false;
+      $<HTMLButtonElement>('#server-runs').addEventListener('click', () => void this.showRuns());
+      $<HTMLButtonElement>('#server-start').addEventListener('click', () => void this.startFromFile());
+      this.server
+        .info()
+        .then((i) => ($<HTMLElement>('#server-status').textContent = `Server ${i.version} (${i.devices.join(', ')})`))
+        .catch(() => ($<HTMLElement>('#server-status').textContent = 'Server: not answering'));
+    }
+  }
+
+  /** The server's runs, newest first, each to open. */
+  async showRuns() {
+    try {
+      const runs = await this.server!.runs();
+      this.follow(null);
+      this.el.innerHTML = `
+        <div class="tp-head"><h4>Runs on the server</h4><span><button id="tp-close" title="Close">×</button></span></div>
+        <div class="tp-list">${
+          runs.length
+            ? `<table><thead><tr><th>Run</th><th>Status</th><th>Algorithm</th><th>Best</th><th></th></tr></thead><tbody>${runs.map((r) => `<tr><td>${esc(r.id)}</td><td>${esc(r.status)}</td><td>${esc((r.algorithm ?? '').toUpperCase())}${r.steps ? `, ${r.steps.toLocaleString()} steps` : ''}</td><td>${r.best ? r.best.return.toFixed(1) : '—'}</td><td><button data-open="${esc(r.id)}">Open</button></td></tr>`).join('')}</tbody></table>`
+            : '<p class="muted">No runs yet: Start training… in the Training block.</p>'
+        }</div>`;
+      this.el.querySelector('#tp-close')!.addEventListener('click', () => this.close());
+      this.el.querySelectorAll<HTMLButtonElement>('[data-open]').forEach((b) => b.addEventListener('click', () => void this.open(this.server!.run(b.dataset.open!))));
+      this.el.hidden = false;
+    } catch (e) {
+      this.app.messages.notify(`The training server did not answer: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  /** Start a run on the server: the drawing, packaged, and a spec chosen from a file. */
+  async startFromFile() {
+    const f = await pickFile('.json,application/json');
+    if (!f) return;
+    try {
+      await this.start(JSON.parse(await f.text()) as unknown, f.name.replace(/\.json$/i, ''));
+    } catch (e) {
+      this.app.messages.notify(`Training could not start: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  /** Start a run of a spec on the drawing; then follow it. Throws with what is wrong. */
+  async start(spec: unknown, name?: string) {
+    const pkg = this.app.packageDesign();
+    const id = await this.server!.start(spec, pkg.bytes, name ?? pkg.name);
+    this.app.messages.notify(`Training started on the server: run ${id}. Its learning curve grows here as it trains.`);
+    this.el.innerHTML = `<div class="tp-head"><h4>Training run ${esc(id)} <span class="muted">(starting)</span></h4><span><button id="tp-close" title="Close">×</button></span></div><p class="muted">The trainer is starting up (loading PyTorch, opening the engine)…</p>`;
+    this.el.querySelector('#tp-close')!.addEventListener('click', () => this.close());
+    this.el.hidden = false;
+    // its folder appears once the training process has started: wait for its run.json
+    const run = this.server!.run(id);
+    for (let k = 0; k < 240; k++) {
+      await run.refresh();
+      if (run.has('run.json')) return this.open(run);
+      const s = (await this.server!.runs()).find((r) => r.id === id);
+      if (s && ['failed', 'stopped'].includes(s.status)) throw new Error(s.error ?? `the run ${s.status} before it began`);
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    throw new Error('the trainer has not started after two minutes');
+  }
+
+  /** Follow a server run's live events (null: stop following). */
+  private follow(run: ServerRun | null) {
+    this.unfollow?.();
+    this.unfollow = run ? run.server.live(run.id, (e) => this.onLive(e)) : null;
+  }
+
+  private onLive(e: LiveEvent) {
+    if (!this.run) return;
+    if (e.kind === 'metric') {
+      this.metrics.push(e.data as unknown as MetricRow);
+      cancelAnimationFrame(this.redraw);
+      this.redraw = requestAnimationFrame(() => {
+        const c = this.el.querySelector<HTMLCanvasElement>('#tp-curve');
+        if (c) drawLearningCurve(c, this.metrics);
+      });
+    } else if (e.kind === 'status' && typeof e.data.status === 'string' && e.data.status !== this.run.status) {
+      this.run.status = e.data.status;
+      void this.reload(); // the end of a run brings its last checkpoint and evaluation
+    } else if (e.kind === 'episode' || e.kind === 'checkpoint') {
+      void this.reload();
+    } else if (e.kind === 'error') {
+      this.app.messages.notify(`The training run stopped with an error: ${String(e.data.message)}`);
+    }
   }
 
   async openFolder() {
@@ -62,6 +157,7 @@ export class TrainingPanel {
     try {
       this.source = source;
       await this.reload();
+      this.follow(source instanceof ServerRun ? source : null);
       this.el.hidden = false;
       $<HTMLButtonElement>('#show-run').hidden = false;
       this.app.sfx('select');
@@ -73,6 +169,7 @@ export class TrainingPanel {
   /** Read the run again (a run still training has more since). */
   async reload() {
     const s = this.source!;
+    await s.refresh?.();
     [this.run, this.metrics, this.episodes, this.checkpoints] = await Promise.all([s.run(), s.metrics(), s.episodes(), s.checkpoints()]);
     this.render();
   }
@@ -101,13 +198,20 @@ export class TrainingPanel {
     }
   }
 
+  /** Stop, Pause, Resume: for a run training on the server. */
+  private controls(status: string): string {
+    if (!(this.source instanceof ServerRun) || !['running', 'paused', 'queued'].includes(status)) return '';
+    const pause = status === 'paused' ? '<button data-control="resume">Resume</button> ' : status === 'running' ? '<button data-control="pause">Pause</button> ' : '';
+    return `${pause}<button data-control="stop" title="Stop training: its last policy is checkpointed">Stop</button> `;
+  }
+
   private render() {
     const run = this.run!;
     const spec = run.spec as { algorithm?: { name?: string; steps?: number }; episode?: { seconds?: number } };
     const last = this.metrics[this.metrics.length - 1];
     const fmt = (v: number | undefined, d = 1) => (v === undefined || !Number.isFinite(v) ? '—' : v.toFixed(d));
     this.el.innerHTML = `
-      <div class="tp-head"><h4>Training run ${esc(this.source!.name)} <span class="muted">(${esc(run.status)})</span></h4><span><button id="tp-reload" title="Read the run again: one still training has more since">Reload</button> <button id="tp-close" title="Close">×</button></span></div>
+      <div class="tp-head"><h4>Training run ${esc(this.source!.name)} <span class="muted">(${esc(run.status)})</span></h4><span>${this.controls(run.status)}<button id="tp-reload" title="Read the run again: one still training has more since">Reload</button> <button id="tp-close" title="Close">×</button></span></div>
       <p class="muted">Chip C${run.chip + 1} · ${esc((spec.algorithm?.name ?? '').toUpperCase())} · ${last ? `${last.step.toLocaleString()} of ${(spec.algorithm?.steps ?? 0).toLocaleString()} steps` : 'no steps yet'} · ${run.envs} environments · episodes of ${fmt(spec.episode?.seconds, 0)} s · best evaluation ${run.best ? `${fmt(run.best.return)} at step ${run.best.step.toLocaleString()}` : '—'}${run.error ? ` · <span class="err">${esc(run.error)}</span>` : ''}</p>
       <p class="muted">Observes ${run.observations.map((o) => `${esc(o.topic)}.${esc(o.field)}`).join(', ')}; commands ${run.actions.map((a) => `${esc(a.topic)} (${a.low} to ${a.high})`).join(', ')}.</p>
       <canvas id="tp-curve" class="tp-curve"></canvas>
@@ -123,6 +227,18 @@ export class TrainingPanel {
     drawLearningCurve(this.el.querySelector<HTMLCanvasElement>('#tp-curve')!, this.metrics);
     this.el.querySelector('#tp-close')!.addEventListener('click', () => this.close());
     this.el.querySelector('#tp-reload')!.addEventListener('click', () => void this.reload());
+    this.el.querySelectorAll<HTMLButtonElement>('[data-control]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        const src = this.source as ServerRun;
+        try {
+          const s = await src.server.control(src.id, b.dataset.control as 'stop' | 'pause' | 'resume');
+          this.run!.status = s.status;
+          this.render();
+        } catch (e) {
+          this.app.messages.notify(`The server could not ${b.dataset.control} the run: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }),
+    );
     this.el.querySelectorAll<HTMLButtonElement>('[data-policy]').forEach((b) =>
       b.addEventListener('click', () => {
         this.close();

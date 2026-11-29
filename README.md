@@ -70,7 +70,7 @@ cd python
 .venv/bin/linkage-lab train examples/swing_up.json swing.llpkg --workers 2
 ```
 
-The run is written to a folder under `python/runs/`: its metrics, recorded episodes and the trained policies. See the [training plan](docs/training-plan.md).
+The run is written to a folder under `python/runs/`: its metrics, recorded episodes and the trained policies. Or run `.venv/bin/linkage-lab serve`, which opens the app from a local server: training is then started, followed live and its policies put on the chip from the app's Training block. See the [training plan](docs/training-plan.md).
 
 ## Documentation
 

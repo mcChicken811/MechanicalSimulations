@@ -3,6 +3,7 @@
     linkage-lab train SPEC.json PACKAGE.llpkg [--out FOLDER] [--steps N] [--envs N] [--workers K]
     linkage-lab export (DESIGN.json | --example NAME) OUT.llpkg [--gravity G] [--damping C] [--step H]
     linkage-lab examples
+    linkage-lab serve [--port P] [--runs FOLDER] [--workers K] [--no-browser]
 """
 
 from __future__ import annotations
@@ -20,6 +21,43 @@ def _node(args: list[str]) -> int:
     return subprocess.call([node_binary(), str(headless_path()), *args])
 
 
+def _serve(port: int, runs: Path, workers: int, browser: bool) -> int:
+    import secrets
+    import socket
+    import threading
+    import time
+    import webbrowser
+
+    import uvicorn
+
+    from .server import RunManager, create_app
+
+    if not port:
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+    token = secrets.token_urlsafe(24)
+    manager = RunManager(runs, workers=workers)
+    app = create_app(manager, token, {f"127.0.0.1:{port}", f"localhost:{port}"}, headless_path().parent / "index.html")
+    url = f"http://127.0.0.1:{port}/?token={token}"
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+
+    def announce() -> None:
+        # once it is listening: the address (with its token), and the app opened at it
+        while not server.started:
+            time.sleep(0.05)
+        print(f"Linkage Lab training server, runs in {runs.resolve()}\nopen: {url}", flush=True)
+        if browser:
+            webbrowser.open(url)
+
+    threading.Thread(target=announce, daemon=True).start()
+    try:
+        server.run()
+    finally:
+        manager.close()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="linkage-lab", description="Train controllers for Linkage Lab mechanisms (docs/training-plan.md).")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -33,12 +71,19 @@ def main(argv: list[str] | None = None) -> int:
     e = sub.add_parser("export", help="package a design for training (as the app's Export package)")
     e.add_argument("rest", nargs=argparse.REMAINDER)
     sub.add_parser("examples", help="the app's examples, by name")
+    sv = sub.add_parser("serve", help="the local training server: the app, starting and following runs")
+    sv.add_argument("--port", type=int, default=0, help="the port (default: a free one)")
+    sv.add_argument("--runs", default="runs", help="the folder runs are kept in (default runs/)")
+    sv.add_argument("--workers", type=int, default=1, help="Node processes per run")
+    sv.add_argument("--no-browser", action="store_true", help="don't open the app in the browser")
     a = ap.parse_args(argv)
 
     if a.cmd == "examples":
         return _node(["examples"])
     if a.cmd == "export":
         return _node(["export", *a.rest])
+    if a.cmd == "serve":
+        return _serve(a.port, Path(a.runs), a.workers, not a.no_browser)
 
     from .package import read_package
     from .spec import SpecError, TrainingSpec

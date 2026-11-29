@@ -59,6 +59,8 @@ export interface RunSource {
   checkpoints(): Promise<string[]>;
   /** A file of the run by its path in the folder (checkpoints/best.json …); null if it has none. */
   file(path: string): Promise<Uint8Array | null>;
+  /** Learn what files it has now (a run still training writes more); for sources that must ask. */
+  refresh?(): Promise<void>;
 }
 
 const dec = new TextDecoder();

@@ -253,7 +253,7 @@ Sizes are lines of code.
 | `side/SimulationBlock.ts` | 129 | Integrator, step, tolerance, drag, pull stiffness, speed, friction, gravity |
 | `side/BackgroundBlock.ts` | 280 | The background, its animation and weather, and the drawing style it gives |
 | `side/ViewBlock.ts`, `side/SoundBlock.ts` | 31, 44 | Labels and following; sound and volume |
-| `side/ProjectFiles.ts` | 257 | Saving, loading and importing designs and projects; exporting a mechanism package for training |
+| `side/ProjectFiles.ts` | 261 | Saving, loading and importing designs and projects; exporting a mechanism package for training |
 | `LeverDock.ts` | 196 | The lever dock |
 | `StatusBar.ts` | 115 | The status bar (a replay: which episode, how far through) |
 | `GalleryController.ts` | 211 | The user's saved projects and the examples, as the gallery shows them |
@@ -334,8 +334,9 @@ Sizes are lines of code.
 |---|---:|---|
 | `training/RunSource.ts` | 118 | `RunSource`: a run's record (run.json, metrics, episodes, package, checkpoints), and `FileBackedRun`, the record read from a run's files |
 | `training/FileSource.ts` | 62 | `FolderRun` (a picked folder) and `ZipRun` (a zip of one) |
+| `training/ServerSource.ts` | 123 | The training server the app was opened from (`ServerConnection`): runs listed, started, controlled, followed live over a WebSocket; `ServerRun`, a run's files fetched as a folder's are read |
 | `training/checkInBrowser.ts` | 56 | Check in browser: a checkpoint's policy run in the app from a recorded episode's start, and how far the two runs part |
-| `panels/training/TrainingPanel.ts` | 141 | The Training panel: the run in brief, its learning curve, its episodes to replay or check, its checkpoints to load onto the chip; the Training block's buttons |
+| `panels/training/TrainingPanel.ts` | 257 | The Training panel: the run in brief, its learning curve (growing live on the server), its episodes to replay or check, its checkpoints to load onto the chip; on the server, the runs list, starting a run, Stop, Pause and Resume; the Training block's buttons |
 | `panels/training/LearningCurve.ts` | 97 | The learning curve on a canvas: training returns by step, evaluations as dots |
 
 ### `headless/`: the app without the page (Node)
@@ -379,12 +380,13 @@ Built into `web/dist/headless.mjs` by `npm run build` (`vite.headless.config.ts`
 | `engines/base.py`, `engines/node.py` | 72, 167 | The `Engine` interface; `NodeEngine`, the headless app in Node processes (environments shared out, stepped in parallel) |
 | `env.py` | 189 | `LinkageVecEnv`, a Stable-Baselines3 vectorised environment: observations and scaled actions from the spec, rewards and endings, episodes recorded |
 | `trainers/sb3.py` | 56 | `Sb3Trainer`: PPO or SAC on normalised observations and rewards; the policy as arrays |
-| `train.py` | 172 | `TrainingRun`: environments, trainer, run folder, evaluations with checkpoints, the best kept |
+| `train.py` | 178 | `TrainingRun`: environments, trainer, run folder, evaluations with checkpoints, the best kept |
 | `recorder.py` | 140 | `RunStore`: `run.json`, `metrics.jsonl`, episodes as `.npz`, checkpoints |
 | `policy.py` | 133 | Exporting policies (NumPy form, `policy.json`, ONNX) and evaluating the NumPy form |
-| `cli.py` | 69 | `linkage-lab train`, `export`, `examples` |
+| `server/app.py`, `server/runs.py` | 161, 214 | The local server (FastAPI): the app's page, the API (token, `Host` and `Origin` checked; specs and packages, never code), a run's files, the live WebSocket; `RunManager`, runs trained one at a time each in a process of its own |
+| `cli.py` | 114 | `linkage-lab train`, `export`, `examples`, `serve` |
 
-Its tests (`python/tests/`, pytest) cover the package header, specs and rewards, the engine (the same results split over one or several processes; parameters and rates at reset; its errors), the environment (scaling, endings, recording), policies (the NumPy form against ONNX, and against the app's own evaluation), a short run of PPO and SAC writing its folder, and (marked slow) PPO learning to swing the pendulum up.
+Its tests (`python/tests/`, pytest) cover the package header, specs and rewards, the engine (the same results split over one or several processes; parameters and rates at reset; its errors), the environment (scaling, endings, recording), policies (the NumPy form against ONNX, and against the app's own evaluation), a short run of PPO and SAC writing its folder, the server (its guards, a run started and followed live to its end, its files kept in its folder, a bad spec refused, a run stopped), and (marked slow) PPO learning to swing the pendulum up.
 
 ## main.ts
 
@@ -397,7 +399,7 @@ Its tests (`python/tests/`, pytest) cover the package header, specs and rewards,
 
 ## Tests
 
-Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.spec.ts` (Playwright), opens every example and runs it, and works the inspector (every kind of part), the side bar learning when to hide, graphs, phase plots, a beam diagram, drawing, undo, pulling, the right-click list (every block's entries), the gallery, the drawing styles, a chip wired to a joint whose wire snaps, exporting a mechanism package, and opening a training run, replaying its episode and loading its checkpoint onto the chip, on the built page. It reaches the app through `window.linkageLab`, set at the end of `main.ts`.
+Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.spec.ts` (Playwright), opens every example and runs it, and works the inspector (every kind of part), the side bar learning when to hide, graphs, phase plots, a beam diagram, drawing, undo, pulling, the right-click list (every block's entries), the gallery, the drawing styles, a chip wired to a joint whose wire snaps, exporting a mechanism package, opening a training run, replaying its episode and loading its checkpoint onto the chip, and (with the Python environment) training on the local server, followed live, on the built page. It reaches the app through `window.linkageLab`, set at the end of `main.ts`.
 
 | Test | Lines | Covers |
 |---|---:|---|

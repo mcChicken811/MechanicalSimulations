@@ -62,7 +62,14 @@
               <button id="open-run-zip" title="Open a training run from a zip of its folder">Open zip</button>
               <button id="show-run" title="Show the training run opened" hidden>Show run</button>
             </div>
-            <p class="file-note">Export a design for training with Save &amp; load's Export package; train it with linkage-lab train.</p>
+            <div id="server-row" hidden>
+              <span class="file-title" id="server-status" title="The app was opened from linkage-lab serve: training starts and is followed from here">Server</span>
+              <div class="row">
+                <button id="server-runs" title="The runs on the training server: open one to follow it live">Runs</button>
+                <button id="server-start" title="Train a policy for the drawing's chip on the server: choose a training spec (.json)">Start training…</button>
+              </div>
+            </div>
+            <p class="file-note">Export a design for training with Save &amp; load's Export package; train it with linkage-lab train, or open the app from linkage-lab serve to train from here.</p>
           </div>
         </div>
       </section>

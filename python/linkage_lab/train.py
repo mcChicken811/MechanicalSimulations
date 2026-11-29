@@ -5,6 +5,7 @@ kept as `best`. The command line and the local server both run training through 
 from __future__ import annotations
 
 import shutil
+import time
 from collections import deque
 from pathlib import Path
 from typing import Any, Callable
@@ -33,6 +34,11 @@ class _Progress(BaseCallback):
 
     def _on_step(self) -> bool:
         r = self.run
+        if r.pause and r.pause():
+            r._emit("status", {"status": "paused"})
+            while r.pause() and not (r.stop and r.stop()):
+                time.sleep(0.1)
+            r._emit("status", {"status": "running"})
         if r.stop and r.stop():
             r.stopped = True
             return False
@@ -51,10 +57,10 @@ class _Progress(BaseCallback):
 class TrainingRun:
     """One run of a spec on a package, into a folder."""
 
-    def __init__(self, spec: TrainingSpec, pkg: MechanismPackage, folder: Path, workers: int = 1, envs: int | None = None, stop: Callable[[], bool] | None = None, on_event: Event | None = None) -> None:
+    def __init__(self, spec: TrainingSpec, pkg: MechanismPackage, folder: Path, workers: int = 1, envs: int | None = None, stop: Callable[[], bool] | None = None, pause: Callable[[], bool] | None = None, on_event: Event | None = None) -> None:
         spec.check(pkg)
         self.spec, self.pkg = spec, pkg
-        self.stop, self.on_event = stop, on_event
+        self.stop, self.pause, self.on_event = stop, pause, on_event
         self.stopped = False
         self.env = LinkageVecEnv(spec, pkg, envs=envs, workers=workers)
         self.eval_env = LinkageVecEnv(spec, pkg, envs=1, seed=spec.seed + 10_000)

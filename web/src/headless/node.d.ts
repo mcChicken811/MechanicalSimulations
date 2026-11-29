@@ -17,3 +17,16 @@ declare module 'node:process' {
   };
   export default process;
 }
+
+declare module 'node:child_process' {
+  interface Child {
+    stdout: { on(event: 'data', f: (chunk: Uint8Array) => void): void };
+    stderr: { on(event: 'data', f: (chunk: Uint8Array) => void): void };
+    kill(signal?: string): boolean;
+  }
+  export function spawn(command: string, args: string[], options?: { cwd?: string }): Child;
+}
+
+declare module 'node:fs' {
+  export function existsSync(path: string): boolean;
+}

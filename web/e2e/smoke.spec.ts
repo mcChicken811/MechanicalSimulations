@@ -230,6 +230,51 @@ test('opening a training run and replaying a recorded episode', async ({ page })
   expect(errors).toEqual([]);
 });
 
+test('training on the local server, followed live, and its policy on the chip', async ({ page }) => {
+  const { spawn } = await import('node:child_process');
+  const { existsSync } = await import('node:fs');
+  const { writeFile } = await import('node:fs/promises');
+  const cli = new URL('../../python/.venv/bin/linkage-lab', import.meta.url).pathname;
+  test.skip(!existsSync(cli), 'the Python environment is not set up (python/.venv)');
+  test.setTimeout(180_000);
+  const server = spawn(cli, ['serve', '--no-browser', '--runs', test.info().outputPath('runs')]);
+  try {
+    const url = await new Promise<string>((resolve, reject) => {
+      let out = '';
+      server.stdout.on('data', (b) => {
+        out += new TextDecoder().decode(b);
+        const m = /open: (http\S+)/.exec(out);
+        if (m) resolve(m[1]);
+      });
+      server.stderr.on('data', (b) => (out += new TextDecoder().decode(b)));
+      setTimeout(() => reject(new Error(`the server did not start: ${out}`)), 30_000);
+    });
+    const spec = { version: 1, chip: 0, observations: [{ topic: 'bar_1/state', fields: ['x', 'y', 'omega'] }], actions: [{ topic: 'motor_g1/command', low: -1, high: 1 }], reward: [{ weight: 1, expr: ['div', ['obs', 'bar_1/state', 'y'], 0.3] }], episode: { seconds: 0.5 }, algorithm: { name: 'ppo', steps: 512, settings: { n_steps: 64, batch_size: 64 } }, envs: 4, evaluation: { every: 256, episodes: 1 } };
+    const specPath = test.info().outputPath('spec.json');
+    await writeFile(specPath, JSON.stringify(spec));
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto(url);
+    await page.waitForFunction(() => 'linkageLab' in window);
+    await openExample(page, presets.findIndex((p) => p.name.startsWith('Pendulum to swing up')));
+    await page.locator('[data-block="training"] .block-head').click();
+    await expect(page.locator('#server-status')).toContainText('Server');
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('#server-start').click()]);
+    await chooser.setFiles(specPath);
+    await expect(page.locator('#training-panel')).toContainText('Training run spec-', { timeout: 15_000 });
+    await expect(page.locator('#training-panel h4')).toContainText('(finished)', { timeout: 120_000 }); // followed live to its end
+    await expect(page.locator('[data-policy="best"]')).toBeVisible();
+    await page.locator('#server-runs').click();
+    await expect(page.locator('#training-panel')).toContainText('finished');
+    await page.locator('[data-open]').first().click();
+    await page.locator('[data-policy="best"]').click();
+    await expect(page.locator('#hint')).toContainText('Policy best is on chip C1');
+    expect(errors).toEqual([]);
+  } finally {
+    server.kill();
+  }
+});
+
 test('the right-click list, the gallery and the drawing styles', async ({ page }) => {
   const errors = await open(page);
   await page.mouse.click(1300, 150, { button: 'right' });
