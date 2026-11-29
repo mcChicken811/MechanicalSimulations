@@ -6,7 +6,7 @@ A record of how Linkage Lab was built, from the first research question to the c
 
 - **Times** are local time (UTC−5), as in the git log. Change-log entries give the time of the request.
 - **Commits** are listed where a commit matches the work. Everything built on the morning of 24 Nov is in the first commit (15:07), so those entries have no separate hash.
-- **Tests** gives the size of the automated test suite after a change, where it was reported. It grew from 28 to 282.
+- **Tests** gives the size of the automated test suite after a change, where it was reported. It grew from 28 to 289.
 - The [project description](project-description.md) describes how each feature works today. This journal records when and why it arrived.
 
 Contents: [At a glance](#at-a-glance) · [Key findings](#key-findings) · [Bugs resolved](#bugs-resolved) · [Change log](#change-log) · [Decisions that recur](#decisions-that-recur)
@@ -26,6 +26,10 @@ Contents: [At a glance](#at-a-glance) · [Key findings](#key-findings) · [Bugs 
 ## Key findings
 
 Research conclusions, measurements, and things learned about the physics or the platform that shaped the design.
+
+**29 Nov · Keyboard input in robotics: a teleop node and a topic**
+- In ROS, the controller never reads the keyboard. A teleop node does (`teleop_twist_keyboard` reads its own terminal; `joy` reads a gamepad and publishes `sensor_msgs/Joy`) and publishes on a topic; any node may subscribe, and a mux often chooses between a person's commands and the autonomous ones, stopping the robot if they go quiet. Reading the keyboard is local to one node; what it publishes is global.
+- A terminal gives no key releases (teleop nodes lean on the keyboard's repeats); the browser does, so the page can give each press and release, and the keys held.
 
 **29 Nov · Python help in the browser: Jedi on Pyodide**
 - Pyodide ships Jedi 0.19.2 (1.6 MB) and parso (0.1 MB), the analysis VS Code's Python extension used before Pylance. In Node: Pyodide loads in 1.1 s, Jedi's packages in 0.5 s from the CDN, `import jedi` 0.4 s. Its first answer takes 0.2–0.3 s (it reads the builtins' stubs); after that, signatures take 1–6 ms, hover 2–13 ms, completions 8–25 ms, well within a frame, and in a worker, so typing never waits for them.
@@ -312,6 +316,12 @@ Each bug with its symptom, its cause and the fix.
 ## Change log
 
 ### Saturday 29 November: chips and training
+
+**09:25 · The keyboard drives chips (`/keyboard`), and shortcuts take Option meanwhile** → [docs/project-description.md](project-description.md#chips-and-wires), [docs/programmable-chips-plan.md](programmable-chips-plan.md#as-built)
+- Asked how robotics takes keyboard input (see Key findings), then for it here, with the shortcuts needing Option (Alt) while the keys go to the chips, and whether key events could be used rather than reading the keys' state at each tick.
+- The page is the teleop node: `/keyboard` (`linkage_msgs/KeyEvent`: key, physical key, down or up, the keys held), one topic for every chip that subscribes. Key events from the browser, each press and release (not repeats), given at each chip's next tick, since Python runs only at ticks. While a run goes and a program listens, keys go to the chips and the status bar says so; the shortcuts then take Option (read by the physical key: Option+R types ® on a Mac). Keys in fields and editors, and Ctrl/⌘ keys, stay where they were; a key held when the page loses the keyboard is released.
+- Blocks: *when key … pressed* and *key … held?*. The stand-in warns of `keyboard` without its slash, and `input()` now points to `/keyboard`. The code editor knows `KeyEvent` and offers `/keyboard` in strings.
+- Tests: 289 unit (the keyboard in Python and in blocks, the run's queue, key names and shortcuts), 63 in the browser (a program logging its keys during a run, `r` going to it rather than resetting, Option+R resetting).
 
 **09:05 · The chip's inspector updates when a program is removed**
 - Remove on a chip's program, Upload, attaching or removing a file, and a wire's × now show in the inspector at once (see Bugs resolved).

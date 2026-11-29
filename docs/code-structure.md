@@ -1,6 +1,6 @@
 # Code structure
 
-How the web app's source in `web/src/` fits together: which modules exist, what each one is for, and how they depend on each other. It reflects the code as of 29 November 2026, after the refactoring described in [refactoring-proposal.md](refactoring-proposal.md): 157 modules (about 31,900 lines) plus 24 unit-test files and the browser smoke test; the Python package in `python/`; and the C++ engine in `cpp/`.
+How the web app's source in `web/src/` fits together: which modules exist, what each one is for, and how they depend on each other. It reflects the code as of 29 November 2026, after the refactoring described in [refactoring-proposal.md](refactoring-proposal.md): 158 modules (about 32,000 lines) plus 25 unit-test files and the browser smoke test; the Python package in `python/`; and the C++ engine in `cpp/`.
 
 The diagrams are written in Mermaid, which GitHub renders. In VS Code they need a Mermaid preview extension.
 
@@ -166,7 +166,11 @@ Two canvases are stacked: `#bg-gl` (the background, WebGL) behind `#canvas` (the
 3. Otherwise, while a run exists, to `RunTool` (pull a part, measure it, select a lever or controller).
 4. Otherwise, to the tool in use, looked up by name: `SelectTool`, `DrawTool` (bar, rack, spring, gear, wheel, propeller), `JoinTool`, `ConstrainTool` (pin, slider), `DimensionTool`, `InitialStateTool`, or one of `PartTools` (delete, mass, motor, lever, PID, lock gear, free).
 
-Moves and releases go to the tools with something under way (a part being drawn, a drag, a selection box, a rail's direction, a dimension being dragged). The tools share `PartLocator` (where parts are, and which is under the mouse), `PartEditor` (edits to the design), `Snapper` (grid mode) and `GroundEditor`.
+Moves and releases go to the tools with something under way (a part being drawn, a drag, a selection box, a rail's direction, a dimension being dragged).
+
+Keys go first to `app/ChipKeyboard` (listening on the window in the capture phase, ahead of the shortcuts): while a run goes and a chip's program listens to `/keyboard`, it gives each key's press and release to the chips and stops it there, so the shortcuts then take Option (Alt), which `ToolController` reads by the physical key (`shortcutKey`). Keys in fields and editors, and with Ctrl/⌘, are never taken.
+
+The tools share `PartLocator` (where parts are, and which is under the mouse), `PartEditor` (edits to the design), `Snapper` (grid mode) and `GroundEditor`.
 
 ## The background
 
@@ -205,7 +209,7 @@ Sizes are lines of code.
 |---|---:|---|
 | `DesignDocument.ts` | 149 | The design as a document: kept in the browser, brought up to date when read (`normaliseDesign`), its undo history, whether it is saved, its title |
 | `SimulationSession.ts` | 402 | A run: start, play and pause, step in real time through its step gate (the chips' ticks), or replay a recorded episode in its place; rebuild on a setting change, break bars and carry on, stop; its events. The run's setup is its `RunCore` |
-| `ChipSession.ts` | 198 | The page's side of the chips: compiles their programs, makes the run's `ChipBank` with each chip on the runtime for its kind (policies in TypeScript, Python in the worker) and puts it in as the step gate, follows rebuilds; asks before running programs that came in a file; each chip's console; what happens (snapped wires, errors with their line, a stuck program pausing the run), the status lights and the chips' real-time factor |
+| `ChipSession.ts`, `ChipKeyboard.ts` | 207, 78 | The page's side of the chips: compiles their programs, makes the run's `ChipBank` with each chip on the runtime for its kind (policies in TypeScript, Python in the worker) and puts it in as the step gate, follows rebuilds; asks before running programs that came in a file; whether a program listens to the keyboard, and the keys for the run's chips; each chip's console; what happens (snapped wires, errors with their line, a stuck program pausing the run), the status lights and the chips' real-time factor. `ChipKeyboard`: the keyboard as the chips' teleop node (see [Input](#input)); a key still held when the page loses the keyboard is released |
 | `ReplayDriver.ts` | 57 | Replaying a recorded episode: the simulator set to the recorded state (between ticks, linearly, for drawing), each frame recorded as it passes |
 | `Deriver.ts` | 166 | The current derivation, worked out after each edit (or at once for Play), and typesetting it into the equations panel |
 | `History.ts` | 93 | The run's record, frame by frame, for graphs and the joint forces (a replay's frames recorded as they pass) |
@@ -223,7 +227,7 @@ Sizes are lines of code.
 |---|---:|---|
 | `Tool.ts` | 13 | The interface every tool has: `press(w, sp)` |
 | `types.ts` | 16 | `ToolName`, `DrawingKind`, `MeshTarget` |
-| `ToolController.ts` | 298 | Routes pointer and key input (see [Input](#input)) |
+| `ToolController.ts` | 299 | Routes pointer and key input (see [Input](#input)) |
 | `SelectTool.ts` | 169 | Picking (stepping through stacked parts), dragging joints, groups and waypoints, box selection |
 | `DrawTool.ts` | 238 | Drawing bars, racks, springs, gears, wheels and propellers, snapping into mesh |
 | `JoinTool.ts` | 62 | Joining two bodies into one, or separating them |
@@ -315,7 +319,7 @@ Sizes are lines of code.
 | `chips/topics.ts` | 83 | A chip's manifest: its topics from its wires, their message types and fields, in a fixed, versioned order |
 | `chips/runtime.ts` | 69 | The runtime contract: `ChipRuntime`, a tick's inputs (readings in manifest order) and outputs (commands), logs and errors |
 | `chips/ChipIO.ts` | 183 | Chips' readings from the simulator (motor, PID and part states) and their commands applied (torques, targets); the fail-safe for snapped wires and crashed programs |
-| `chips/ChipBank.ts` | 234 | The chips of a run without the page: the `StepGate` (wires every step, each chip's ticks, waiting on a runtime that answers by promise), statuses, events |
+| `chips/ChipBank.ts` | 250 | The chips of a run without the page: the `StepGate` (wires every step, each chip's ticks, waiting on a runtime that answers by promise), statuses, events; the keys pressed and released since each chip's last tick, given at its next |
 | `run/RunCore.ts` | 153 | A run's setup without the page: the simulator with its settings, initial rates and controllers; reset (parameters varied); carrying the state into a rebuilt or broken mechanism |
 | `run/controllerSpecs.ts` | 31 | The PID controllers' specs, and a part's sensor spec, from a design |
 | `run/tables.ts` | 146 | The equations as tables (shared atoms, terms per output) and their reference evaluation, bit for bit the compiled functions' |
@@ -330,8 +334,8 @@ Sizes are lines of code.
 | `FakeRuntime.ts` | 59 | A runtime of TypeScript functions, answering at once or by promise, for tests |
 | `PolicyNetwork.ts` | 118 | A trained policy's NumPy form read and evaluated (normalise, dense layers, squash, scale), and bound to a chip's manifest |
 | `PolicyRuntime.ts` | 67 | Chips whose programs are policies: each tick, observations from the chip's readings, commands back, synchronously |
-| `ChipProgram.ts` | 127 | Programs as the design keeps them (files as base64) and as a runtime runs them (a block program compiled as it loads); which runtime runs each kind; a new Python program made for a chip's topics; the parameters a program declares |
-| `blocks/blocks.ts`, `blocks/loadBlockly.ts` | 261, 58 | Block programs: the chip's blocks (events, motors, PID, sensors, the chip) and their Python, the toolbox, compiling a workspace (each statement naming its block, `_b(id)`), a new block program, the parameters blocks name; on any Blockly (the page's, by script tag from `vendor/` or the CDN; npm's in tests) |
+| `ChipProgram.ts` | 133 | Programs as the design keeps them (files as base64) and as a runtime runs them (a block program compiled as it loads); which runtime runs each kind; whether a program listens to the keyboard; a new Python program made for a chip's topics; the parameters a program declares |
+| `blocks/blocks.ts`, `blocks/loadBlockly.ts` | 268, 58 | Block programs: the chip's blocks (events, keys, motors, PID, sensors, the chip) and their Python, the toolbox, compiling a workspace (each statement naming its block, `_b(id)`), a new block program, the parameters blocks name; on any Blockly (the page's, by script tag from `vendor/` or the CDN; npm's in tests) |
 | `PythonHost.ts` | 130 | Chips' Python programs on a Pyodide interpreter: the stand-in written into its file system, programs loaded, ticks run (readings and commands as JSON lists); `PythonHostRuntime`, the same answering at once, in this thread (tests) |
 | `PyodideRuntime.ts` | 128 | The chips' worker from the page: loading (with its stages), ticks with a 50 ms limit, Python stopped and restarted when a program does not answer |
 | `worker/chipWorker.ts`, `worker/protocol.ts` | 78, 24 | The worker (a classic one, without `importScripts`, which Pyodide refuses): Pyodide loaded with `import()`, the network taken away before programs run; the messages between it and the page |
@@ -339,7 +343,7 @@ Sizes are lines of code.
 | `ProgramTrust.ts` | 60 | Which programs this browser has run before (fingerprints in its storage), so those that came in a file are asked about first |
 | `assets.ts` | 41 | Where Pyodide and Blockly load from: `vendor/` beside a served page, else the CDN; their versions |
 | `language/PythonAssist.ts`, `language/assistWorker.ts`, `language/PythonAssistHost.ts`, `language/_linkage_assist.py` | 94, 51, 99, 198 (Python) | The code editor's help with Python (Jedi, on a Pyodide of its own): one worker for every code editor, started with the first, apart from the chips' worker; answers null until it is ready (or if it cannot load); the stand-in and its stubs written into its file system, the packages a program imports fetched for it to read; completions (private names only once `_` is typed) with each one's docs on request, the signature of the call at the cursor (its parameter's own description from the docstring: reST, Google or NumPy), what a name is (`def f(x)`, `x: float`), and a definition's `#` comment where it has no docstring |
-| `python/` | 1,266 (Python), 129 (stubs) | The `rclpy` stand-in: `_linkage_host.py` (each chip's program in a namespace of its own; subscriptions, then timers, at its ticks; console, simulated time, errors with their line), `rclpy/` (`Node`, publishers, subscriptions, timers, clock, logger, parameters, executors; services and actions refused by name), the messages (`std_msgs`, `sensor_msgs`, `linkage_msgs`, `builtin_interfaces`, each with a `.pyi` stub giving the code editor its fields, types, defaults and units; only the editor's worker reads them), `linkage` (attached files), `linkage_blocks` (what block programs compile to: one node, handlers for the events, display units converted) |
+| `python/` | 1,296 (Python), 144 (stubs) | The `rclpy` stand-in: `_linkage_host.py` (each chip's program in a namespace of its own; subscriptions, then timers, at its ticks; console, simulated time, errors with their line, key events to `/keyboard`), `rclpy/` (`Node`, publishers, subscriptions, timers, clock, logger, parameters, executors; services and actions refused by name), the messages (`std_msgs`, `sensor_msgs`, `linkage_msgs`, `builtin_interfaces`, each with a `.pyi` stub giving the code editor its fields, types, defaults and units; only the editor's worker reads them), `linkage` (attached files), `linkage_blocks` (what block programs compile to: one node, handlers for the events, display units converted) |
 
 ### `training/` and `panels/training/`: training runs in the app
 
@@ -426,7 +430,7 @@ Its tests (`python/tests/`, pytest) cover the package header, specs and rewards,
 
 ## Tests
 
-Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.spec.ts` (Playwright), opens every example and runs it, and works the inspector (every kind of part), the side bar learning when to hide, graphs, phase plots, a beam diagram, drawing, undo, pulling, the right-click list (every block's entries), the gallery, the drawing styles, a chip wired to a joint whose wire snaps, the code editor (Tab, suggestions, errors) and its Python help (signatures while typing a call, hover, suggestions' docs), exporting a mechanism package, opening a training run, replaying its episode and loading its checkpoint onto the chip, describing a training run in the spec editor and saving its spec, and (with the Python environment) training on the local server through the editor, followed live, on the built page. It reaches the app through `window.linkageLab`, set at the end of `main.ts`.
+Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.spec.ts` (Playwright), opens every example and runs it, and works the inspector (every kind of part), the side bar learning when to hide, graphs, phase plots, a beam diagram, drawing, undo, pulling, the right-click list (every block's entries), the gallery, the drawing styles, a chip wired to a joint whose wire snaps, the code editor (Tab, suggestions, errors) and its Python help (signatures while typing a call, hover, suggestions' docs), a chip driven by the keyboard (and Option for the shortcuts meanwhile), exporting a mechanism package, opening a training run, replaying its episode and loading its checkpoint onto the chip, describing a training run in the spec editor and saving its spec, and (with the Python environment) training on the local server through the editor, followed live, on the built page. It reaches the app through `window.linkageLab`, set at the end of `main.ts`.
 
 | Test | Lines | Covers |
 |---|---:|---|
@@ -436,11 +440,12 @@ Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.
 | `mechanics/fracture.test.ts` | 131 | Breaking and carrying the motion across |
 | `mechanics/fragment.test.ts` | 126 | Copy and paste |
 | `mechanics/chips/chips.test.ts` | 138 | Anchors, wires snapping, names, pruning, normalising, copying and breaking with chips |
-| `mechanics/chips/bank.test.ts` | 172 | The manifest; ticks at the chip's rate with commands held and clamped; readings against the simulator; the same run twice and with a runtime answering by promise; snapping and crashes cutting a motor off; rebuilds and restarts; RunCore's reset and varied parameters |
+| `mechanics/chips/bank.test.ts` | 185 | The manifest; ticks at the chip's rate with commands held and clamped; keys given once, at each chip's next tick; readings against the simulator; the same run twice and with a runtime answering by promise; snapping and crashes cutting a motor off; rebuilds and restarts; RunCore's reset and varied parameters |
 | `mechanics/run/package.test.ts` | 79 | Tables against the compiled functions, bit for bit, for every example; packages read back exactly; starting where the app starts; a changed file refused |
 | `headless/headless.test.ts` | 78 | An engine episode against the app's run of the same commands, bit for bit; frames split across chunks; a package from other physics refused |
 | `training/training.test.ts` | 61 | Recorded episodes read back and interpolated; runs from a zip: paths below the run's folder, a metrics line still being written, checkpoints |
-| `programs/python.test.ts`, `programs/programs.test.ts` | 304, 50 | The `rclpy` stand-in on a real Pyodide (in Node): the usual node template unchanged, timers and clocks, errors with their lines, what is refused, wire status, parameters and attached files, repeatable randomness; a Python controller moving the pendulum bit for bit as the same one in TypeScript; both examples' programs; a new program as made; block programs compiled with Blockly in Node and run (the arm's sweep, variables shared between events, loose blocks idle, errors on their blocks, a wire gone); trust, routing, the libraries' versions |
+| `programs/python.test.ts`, `programs/programs.test.ts` | 343, 50 | The `rclpy` stand-in on a real Pyodide (in Node): the usual node template unchanged, timers and clocks, errors with their lines, what is refused, wire status, the keyboard (`/keyboard`, and the key blocks), parameters and attached files, repeatable randomness; a Python controller moving the pendulum bit for bit as the same one in TypeScript; both examples' programs; a new program as made; block programs compiled with Blockly in Node and run (the arm's sweep, variables shared between events, loose blocks idle, errors on their blocks, a wire gone); trust, routing, the libraries' versions |
+| `app/ChipKeyboard.test.ts` | 23 | Keys named for programs; shortcuts with Option read by the physical key; which programs listen to the keyboard |
 | `programs/language/assist.test.ts` | 131 | Jedi's help on a real Pyodide (in Node; skipped if Jedi cannot be fetched): signatures with the parameter being typed and its description, messages' fields as signatures, hover on fields, variables, functions and modules, doc comments, completions with docs and private names hidden, the stubs matching the messages' modules |
 | `panels/program/program.test.ts` | 24 | Completing a chip's program: its topics in strings, fields and methods after a dot |
 | `programs/policy.test.ts` | 89 | A policy's evaluation against the formula; binding to a chip; programs as attachments; a policy driving the chip, and a run checked against its own record parting by nothing |
@@ -452,7 +457,7 @@ Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.
 | `ui/measure.test.ts` | 53 | Engineering units: prefixes, rounding, fixed width |
 | `ui/hideTiming.test.ts` | 88 | The best delay for given away times; learning, bounds, memory, the cap |
 | `ui/eomLatex.test.ts` | 33 | Typesetting |
-| `e2e/smoke.spec.ts` | 752 | The built page in Chromium (above), with Pyodide served from `node_modules` in place of the CDN |
+| `e2e/smoke.spec.ts` | 809 | The built page in Chromium (above), with Pyodide served from `node_modules` in place of the CDN |
 
 ## API reference
 

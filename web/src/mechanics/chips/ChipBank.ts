@@ -10,7 +10,7 @@
 import type { DChip, Design } from '../model';
 import type { Simulator } from '../simulate';
 import { ChipIO } from './ChipIO';
-import type { ChipError, ChipLog, ChipRuntime, CompiledProgram, TickInputs, TickResult } from './runtime';
+import type { ChipError, ChipLog, ChipRuntime, CompiledProgram, KeyEvent, TickInputs, TickResult } from './runtime';
 import type { ChipManifest } from './topics';
 import { WireMonitor } from './WireMonitor';
 
@@ -43,6 +43,8 @@ export class ChipBank implements StepGate {
   private readonly next = new Map<number, number>();
   /** Per chip, its wires' names that snapped since its last tick. */
   private readonly snappedSince = new Map<number, string[]>();
+  /** Per chip, the keys pressed and released since its last tick. */
+  private readonly keysSince = new Map<number, KeyEvent[]>();
   private readonly listeners: ((e: ChipEvent) => void)[] = [];
   private loaded = false;
   private loading: Promise<void> | null = null;
@@ -92,11 +94,22 @@ export class ChipBank implements StepGate {
     this.pending = null;
     this.wires.snapped.clear();
     this.snappedSince.clear();
+    this.keysSince.clear();
     this.rebind(design, sim);
     this.io.forgetAngles(); // a bar's angle starts within a turn, not where the last episode left it
     for (const [id, s] of this.statusOf) if (s === 'crashed') this.setStatus(id, 'running');
     for (const id of this.next.keys()) this.next.set(id, sim.t);
     return this.runtime?.reset();
+  }
+
+  /** A key pressed or released: every running chip has it at its next tick. */
+  key(e: KeyEvent) {
+    for (const id of this.next.keys()) {
+      if (this.statusOf.get(id) !== 'running') continue; // (a crashed chip has no next tick to take them)
+      const list = this.keysSince.get(id) ?? [];
+      list.push(e);
+      this.keysSince.set(id, list);
+    }
   }
 
   /** Stop answering: a reply still on its way is dropped. */
@@ -120,8 +133,10 @@ export class ChipBank implements StepGate {
     this.io.prepare();
     const inputs = new Map<number, TickInputs>();
     for (const id of due) {
-      inputs.set(id, this.io.read(id, this.wires.snapped, this.snappedSince.get(id) ?? NONE));
+      const keys = this.keysSince.get(id);
+      inputs.set(id, { ...this.io.read(id, this.wires.snapped, this.snappedSince.get(id) ?? NONE), ...(keys ? { keys } : {}) });
       this.snappedSince.delete(id);
+      this.keysSince.delete(id);
     }
     const ticked = due;
     const r = this.runtime.tick(inputs);

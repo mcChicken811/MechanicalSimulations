@@ -47,3 +47,18 @@ class WireStatus(Message):
     snapped: list[str]
     """The wires that snapped at this tick."""
     def __init__(self, *, header: Header = Header(), names: list[str] = [], connected: list[bool] = [], snapped: list[str] = []) -> None: ...
+
+class KeyEvent(Message):
+    """A key pressed or released on the page (`/keyboard`, one topic for every chip), while the run
+    goes and the drawing has the keys: one message per press and per release (not the keyboard's
+    repeats), at the chip's next tick."""
+    header: Header
+    key: str
+    """The key: `'w'` (letters in lower case, Shift or not), `'1'`, `'space'`, `'ArrowUp'`, `'Enter'`."""
+    code: str
+    """The physical key, whatever the layout: `'KeyW'`, `'Digit1'`, `'Space'`, `'ArrowUp'`."""
+    down: bool
+    """True when pressed, False when released."""
+    pressed: list[str]
+    """The keys held after this event, by `key`."""
+    def __init__(self, *, header: Header = Header(), key: str = "", code: str = "", down: bool = False, pressed: list[str] = []) -> None: ...

@@ -7965,6 +7965,8 @@ var ChipBank = class {
 	next = /* @__PURE__ */ new Map();
 	/** Per chip, its wires' names that snapped since its last tick. */
 	snappedSince = /* @__PURE__ */ new Map();
+	/** Per chip, the keys pressed and released since its last tick. */
+	keysSince = /* @__PURE__ */ new Map();
 	listeners = [];
 	loaded = false;
 	loading = null;
@@ -8007,11 +8009,21 @@ var ChipBank = class {
 		this.pending = null;
 		this.wires.snapped.clear();
 		this.snappedSince.clear();
+		this.keysSince.clear();
 		this.rebind(design, sim);
 		this.io.forgetAngles();
 		for (const [id, s] of this.statusOf) if (s === "crashed") this.setStatus(id, "running");
 		for (const id of this.next.keys()) this.next.set(id, sim.t);
 		return this.runtime?.reset();
+	}
+	/** A key pressed or released: every running chip has it at its next tick. */
+	key(e) {
+		for (const id of this.next.keys()) {
+			if (this.statusOf.get(id) !== "running") continue;
+			const list = this.keysSince.get(id) ?? [];
+			list.push(e);
+			this.keysSince.set(id, list);
+		}
 	}
 	/** Stop answering: a reply still on its way is dropped. */
 	dispose() {
@@ -8033,8 +8045,13 @@ var ChipBank = class {
 		this.io.prepare();
 		const inputs = /* @__PURE__ */ new Map();
 		for (const id of due) {
-			inputs.set(id, this.io.read(id, this.wires.snapped, this.snappedSince.get(id) ?? NONE));
+			const keys = this.keysSince.get(id);
+			inputs.set(id, {
+				...this.io.read(id, this.wires.snapped, this.snappedSince.get(id) ?? NONE),
+				...keys ? { keys } : {}
+			});
 			this.snappedSince.delete(id);
+			this.keysSince.delete(id);
 		}
 		const ticked = due;
 		const r = this.runtime.tick(inputs);

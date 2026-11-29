@@ -46,6 +46,7 @@ class Chip:
             if w not in [n for n, _ in self.wires]:
                 self.wires.append((w, t["wire"]))
         self.connected = {n: True for n, _ in self.wires}
+        self.held = {}  # the keys held, by code (physical key) to key, as their key-downs named them
         self.nodes = []
         self.loading = True
         self.shut = False
@@ -122,7 +123,7 @@ def _sleep(_secs):
 
 
 def _no_input(*_a):
-    raise ChipFault("input: a chip has no keyboard (use a parameter: node.declare_parameter)")
+    raise ChipFault("input: a program cannot wait for typing (subscribe to the keyboard: /keyboard, linkage_msgs/KeyEvent; or use a parameter: node.declare_parameter)")
 
 
 sys.stdout = _Console("info", sys.__stdout__)
@@ -186,8 +187,8 @@ def load(cid: int, manifest_json: str, source: str, filename: str, params_json: 
     return json.dumps(out)
 
 
-def _deliver(c, t, reads, snapped):
-    from linkage_msgs.msg import BodyState, PidState, WireStatus
+def _deliver(c, t, reads, snapped, keys):
+    from linkage_msgs.msg import BodyState, KeyEvent, PidState, WireStatus
     from sensor_msgs.msg import JointState
     from std_msgs.msg import Header
 
@@ -218,13 +219,21 @@ def _deliver(c, t, reads, snapped):
             msg = WireStatus(header=Header(stamp=stamp), names=[n for n, _ in c.wires], connected=[c.connected[n] for n, _ in c.wires], snapped=list(snapped))
             for s in subs:
                 s.callback(msg)
+    for k in keys:  # the keyboard (/keyboard), each key's press and release since the last tick, in order
+        if k["down"]:
+            c.held[k["code"]] = k["key"]
+        else:
+            k["key"] = c.held.pop(k["code"], k["key"])  # (named as it went down: Shift may have changed it since)
+        msg = KeyEvent(header=Header(stamp=stamp), key=k["key"], code=k["code"], down=k["down"], pressed=list(c.held.values()))
+        for s in list(c.subscriptions("/keyboard")):
+            s.callback(msg)
     for tm in list(c.timers()):
         if tm._due(c.tick_no):
             tm.callback()
 
 
-def tick(cid: int, t: float, reads_json: str, snapped_json: str) -> str:
-    """A chip's tick: its readings in, its commands, console and error out (JSON)."""
+def tick(cid: int, t: float, reads_json: str, snapped_json: str, keys_json: str = "[]") -> str:
+    """A chip's tick: its readings and key events in, its commands, console and error out (JSON)."""
     global current
     c = chips[cid]
     c.t = t
@@ -234,7 +243,7 @@ def tick(cid: int, t: float, reads_json: str, snapped_json: str) -> str:
         current = c
         os.chdir(c.folder)
         try:
-            _deliver(c, t, json.loads(reads_json), json.loads(snapped_json))
+            _deliver(c, t, json.loads(reads_json), json.loads(snapped_json), json.loads(keys_json))
         except SpinExit:
             c.error = {"chip": cid, "message": "rclpy.spin was called inside a callback: a callback must return (the chip calls the node's callbacks itself)", "traceback": "", "line": None}
         except BaseException as e:  # noqa: B036

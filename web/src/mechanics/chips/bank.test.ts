@@ -75,6 +75,19 @@ describe('a run with chips', () => {
     expect(bank.status(0)).toBe('running');
   });
 
+  it('gives each chip the keys pressed and released since its last tick, once, in order', async () => {
+    const c = core(rig());
+    const seen: string[][] = [];
+    const { bank } = bankFor(c, (input) => {
+      seen.push((input.keys ?? []).map((k) => `${k.key}${k.down ? '↓' : '↑'}`));
+    });
+    await run(c, bank, 15); // (ticks at 0 and 10 ms)
+    bank.key({ key: 'a', code: 'KeyA', down: true });
+    bank.key({ key: 'a', code: 'KeyA', down: false });
+    await run(c, bank, 20); // (ticks at 20 and 30 ms)
+    expect(seen).toEqual([[], [], ['a↓', 'a↑'], []]);
+  });
+
   it('reads the parts’ states and the motor’s, as the simulator has them', async () => {
     const c = core(rig());
     let seen: Float64Array[] = [];

@@ -166,8 +166,8 @@ class Node:
         """Call `callback(msg)` with each message on a topic: a wire's readings arrive at each tick, before the timers.
 
         Args:
-            msg_type: the message class: `JointState` (a motor), `PidState` (a PID controller), `BodyState` (a part), `WireStatus` (`wire_status`).
-            topic: the topic's name under the chip: `'bar_1/state'`, or `'wire_status'`.
+            msg_type: the message class: `JointState` (a motor), `PidState` (a PID controller), `BodyState` (a part), `WireStatus` (`wire_status`), `KeyEvent` (`/keyboard`).
+            topic: the topic's name under the chip: `'bar_1/state'`, or `'wire_status'`; or `'/keyboard'`, the keyboard's, the same for every chip.
             callback: called with the message, as `callback(msg)`.
             qos_profile: a depth or a `QoSProfile`: accepted, the same for every topic.
 
@@ -179,6 +179,10 @@ class Node:
         want = t["type"] if t else "linkage_msgs/WireStatus" if name == "wire_status" else None
         if want and getattr(msg_type, "_type", None) != want:
             raise TypeError(f"{name} carries {want}, not {getattr(msg_type, '_type', msg_type)}")
+        if name == "keyboard" and name not in self._chip.topic:
+            self._chip.log("warn", "Subscribed to keyboard, under the chip's namespace, where nothing publishes: the keyboard is /keyboard, one topic for every chip.")
+        if name == "/keyboard" and getattr(msg_type, "_type", None) != "linkage_msgs/KeyEvent":
+            raise TypeError(f"/keyboard carries linkage_msgs/KeyEvent, not {getattr(msg_type, '_type', msg_type)}")
         s = Subscription(self, msg_type, name, callback)
         self._subs.append(s)
         return s

@@ -6,6 +6,7 @@
  *
  * @module
  */
+import { shortcutKey } from '../app/ChipKeyboard';
 import type { DesignDocument } from '../app/DesignDocument';
 import type { SelectionModel } from '../app/SelectionModel';
 import type { SimulationSession } from '../app/SimulationSession';
@@ -207,7 +208,7 @@ export class ToolController {
         if (this.app.bgEditor.key(e)) e.preventDefault(); // Esc leaves, Delete removes the chosen image
         if (e.key !== ' ') return; // (Space still plays: the parallax shows on a moving view too)
       }
-      const k = e.key.toLowerCase();
+      const k = shortcutKey(e).toLowerCase(); // (with Option, the physical key: the shortcuts while the keys go to the chips)
       if ((e.metaKey || e.ctrlKey) && k === 'z') {
         e.preventDefault();
         this.app.undo();

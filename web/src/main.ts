@@ -11,6 +11,7 @@ import { policyProgram } from './programs/ChipProgram';
 import { manifestOf } from './mechanics/chips/topics';
 import { pickManyFiles } from './ui/files';
 import { pythonAssist } from './programs/language/PythonAssist';
+import { ChipKeyboard } from './app/ChipKeyboard';
 import { askDialog } from './ui/dialog';
 import { TrainingPanel } from './panels/training/TrainingPanel';
 import type { EpisodeEntry, RunRecord, RunSource } from './training/RunSource';
@@ -181,6 +182,13 @@ const session: SimulationSession = new SimulationSession({
   },
   get consoleChanged() { return (chip: number) => { inspectorView.chipConsoleChanged(chip); programWindows.consoleChanged(chip); }; },
   get programStopped() { return (e: ChipError) => programWindows.stopped(e); },
+});
+// The keyboard as the chips' teleop node (`/keyboard`), while a run goes and a program listens.
+const chipKeyboard = new ChipKeyboard({
+  session,
+  listening: () => chipSession.listening,
+  key: (e) => chipSession.key(e),
+  modal: () => galleryCtl.gallery.isOpen || !!document.querySelector('.dialog-backdrop'),
 });
 
 // what editing does when a run starts and stops (the tools' and panels' own state)
@@ -919,7 +927,7 @@ const statusBar: StatusBar = new StatusBar({
   get simHeat() { return session.heat; },
   get statusEl() { return statusEl; },
   get steppingText() { return simBlock.steppingText.bind(simBlock); },
-  get chipsText() { return chipSession.realTimeText.bind(chipSession); },
+  get chipsText() { return () => [chipSession.realTimeText(), chipKeyboard.on ? `keys go to the chips · <b>${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌥' : 'Alt'}</b> + key for shortcuts` : ''].filter(Boolean).join(' · '); },
 });
 
 window.addEventListener('resize', viewport.resize.bind(viewport));

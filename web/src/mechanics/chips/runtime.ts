@@ -30,6 +30,17 @@ export interface TickInputs {
   read: Float64Array[];
   /** Names of the chip's wires that snapped since its last tick. */
   snapped: readonly string[];
+  /** Keys pressed and released on the page since its last tick, in order (`/keyboard`). */
+  keys?: readonly KeyEvent[];
+}
+
+/** A key pressed or released (the keyboard's repeats left out). */
+export interface KeyEvent {
+  /** `'w'` (letters in lower case), `'1'`, `'space'`, `'ArrowUp'`: the browser's `key`. */
+  key: string;
+  /** The physical key: `'KeyW'`, `'Space'`: the browser's `code`. */
+  code: string;
+  down: boolean;
 }
 
 /** A chip's commands at a tick. */

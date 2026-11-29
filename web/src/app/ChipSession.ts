@@ -10,9 +10,9 @@
  */
 import type { Cue } from '../audio/sound';
 import { ChipBank, type ChipEvent, type ChipStatus } from '../mechanics/chips/ChipBank';
-import type { ChipError, ChipRuntime, CompiledProgram } from '../mechanics/chips/runtime';
+import type { ChipError, ChipRuntime, CompiledProgram, KeyEvent } from '../mechanics/chips/runtime';
 import { chipLabel, type Design, wireName } from '../mechanics/model';
-import { compileProgram, runsInPython } from '../programs/ChipProgram';
+import { compileProgram, listensToKeyboard, runsInPython } from '../programs/ChipProgram';
 import { blockContext } from '../programs/blocks/blocks';
 import { manifestOf } from '../mechanics/chips/topics';
 import { PolicyRuntime } from '../programs/PolicyRuntime';
@@ -51,6 +51,8 @@ const CONSOLE_LINES = 500;
 export class ChipSession {
   /** The chips of the run in progress; null with no run, or no chips. */
   bank: ChipBank | null = null;
+  /** Whether a program in the run in progress listens to the keyboard (`/keyboard`). */
+  listening = false;
   /** The programs trusted in this browser. */
   readonly trust = new ProgramTrust();
   private python: PyodideRuntime | null = null;
@@ -108,12 +110,19 @@ export class ChipSession {
     const programs = this.programs(d);
     this.runtime = programs.size ? this.runtimeFor(d, programs) : null;
     for (const id of programs.keys()) this.consoles.delete(id);
+    this.listening = (d.chips ?? []).some((c) => programs.has(c.id) && !!c.program && listensToKeyboard(c.program));
     this.bank = new ChipBank(d, sim, this.runtime, programs);
     this.bank.on((e) => this.shown(e));
     this.app.session.gate = this.bank;
   }
 
+  /** A key pressed or released on the page: the run's chips have it at their next ticks. */
+  key(e: KeyEvent) {
+    this.bank?.key(e);
+  }
+
   private stop() {
+    this.listening = false;
     this.bank?.dispose();
     this.bank = null;
     void this.runtime?.reset(); // (the programs end; Python stays loaded for the next Play)

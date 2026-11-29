@@ -8,7 +8,7 @@ import { defaultFriction } from '../mechanics/simulate';
 import { chipArm, chipArmBlocks, chipCar, swingUpPendulum } from '../ui/presets';
 import type { Design, DProgram } from '../mechanics/model';
 import { blockContext, compileBlocks, failingProgram } from './blocks/blocks';
-import { compileProgram, pythonTemplate } from './ChipProgram';
+import { compileProgram, listensToKeyboard, pythonTemplate } from './ChipProgram';
 import { FakeRuntime } from './FakeRuntime';
 import { type ChipLoad, PythonHost, PythonHostRuntime } from './PythonHost';
 
@@ -155,6 +155,29 @@ print(gain * 2, mode, on, linkage.attachment('table.txt').decode(), open('table.
     expect(logs).toEqual(['3.0 hold True 1,2 1,2']);
   });
 
+  it('gives the keyboard (/keyboard): each press and release in order, the keys held, a key named as it went down', () => {
+    const src = `import rclpy
+from rclpy.node import Node
+from linkage_msgs.msg import KeyEvent
+class N(Node):
+    def __init__(self):
+        super().__init__('n')
+        self.create_subscription(KeyEvent, '/keyboard', self.on_key, 10)
+    def on_key(self, msg):
+        print(msg.key, msg.code, msg.down, ','.join(msg.pressed))
+rclpy.init(); rclpy.spin(N())
+`;
+    const keys = [[], [{ key: 'w', code: 'KeyW', down: true }, { key: 'space', code: 'Space', down: true }], [], [{ key: 'W', code: 'KeyW', down: false }]];
+    const { logs, out } = run(src, 4, {}, (k) => ({ ...reading(k * 0.02), keys: keys[k] }));
+    expect(out.flatMap((o) => o.errors)).toEqual([]);
+    expect(logs).toEqual(['w KeyW True w', 'space Space True w,space', 'w KeyW False space']);
+  });
+
+  it('warns of a keyboard topic under the chip, and refuses another message type on /keyboard', () => {
+    expect(run(`import rclpy\nfrom rclpy.node import Node\nfrom linkage_msgs.msg import KeyEvent\nrclpy.init()\nNode('n').create_subscription(KeyEvent, 'keyboard', print, 10)\n`, 1).logs.join('\n')).toMatch(/the keyboard is \/keyboard, one topic for every chip/);
+    expect(run(`import rclpy\nfrom rclpy.node import Node\nfrom std_msgs.msg import Float64\nrclpy.init()\nNode('n').create_subscription(Float64, '/keyboard', print, 10)\n`, 1).out[0].errors[0]).toMatch(/\/keyboard carries linkage_msgs\/KeyEvent, not std_msgs\/Float64/);
+  });
+
   it('gives the same random numbers for the same seed', () => {
     const src = 'import random\nprint(random.random())\n';
     expect(run(src, 0).logs).toEqual(run(src, 0).logs);
@@ -291,6 +314,22 @@ describe('block programs', () => {
     expect(logs[0]).toMatch(/^-?\d+(\.\d+)?$/); // (the arm's angle at the start, in degrees)
     expect(logs.slice(1, 3)).toEqual(['11', '12']);
     expect(logs).not.toContain('loose: never said');
+  });
+
+  it('run on a key pressed, and know which keys are held', async () => {
+    const B = await import('blockly');
+    const { pythonGenerator } = await import('blockly/python');
+    const d = withBlocks([
+      { type: 'chip_on_key', x: 0, y: 0, fields: { KEY: 'space' }, inputs: { DO: { block: say({ type: 'text', fields: { TEXT: 'jump' } }) } } },
+      { type: 'chip_every', x: 0, y: 200, fields: { MS: 20 }, inputs: { DO: { block: say({ type: 'chip_key_held', fields: { KEY: 'ArrowUp' } }) } } },
+    ]);
+    const c = d.chips![0];
+    expect(listensToKeyboard(c.program!)).toBe(true);
+    const source = compileBlocks(B, pythonGenerator, (c.program as Extract<DProgram, { kind: 'blocks' }>).workspace, blockContext(d, c, manifestOf(d, c)));
+    const keys = [[], [{ key: 'space', code: 'Space', down: true }, { key: 'ArrowUp', code: 'ArrowUp', down: true }], [{ key: 'ArrowUp', code: 'ArrowUp', down: false }], []];
+    const { logs, out } = run(source, 4, {}, (k) => ({ ...reading(k * 0.02), keys: keys[k] }));
+    expect(out.flatMap((o) => o.errors)).toEqual([]);
+    expect(logs).toEqual(['jump', 'True', 'False', 'False']); // (key events before the timers, at each tick)
   });
 
   it('stop on the block that failed, and on a block whose wire has gone', async () => {

@@ -5,7 +5,7 @@ from and to the SI units of the chip's topics."""
 import math
 
 import _linkage_host as _host
-from linkage_msgs.msg import WireStatus
+from linkage_msgs.msg import KeyEvent, WireStatus
 from rclpy.node import Node
 from std_msgs.msg import Float64
 
@@ -31,6 +31,8 @@ class Program(Node):
         self._params = {}
         self._start = []
         self._started = False
+        self._on_key = {}
+        self._held = set()
         msg_types = {"sensor_msgs/JointState": "sensor_msgs.msg.JointState", "linkage_msgs/PidState": "linkage_msgs.msg.PidState", "linkage_msgs/BodyState": "linkage_msgs.msg.BodyState"}
         import importlib
 
@@ -41,6 +43,7 @@ class Program(Node):
         for t in c.writes:
             self._out[t["name"]] = self.create_publisher(Float64, t["name"], 10)
         self.create_subscription(WireStatus, "wire_status", self._wires, 10)
+        self.create_subscription(KeyEvent, "/keyboard", self._key, 10)
 
     # ---- events ----
     def on_start(self, handler):
@@ -54,6 +57,16 @@ class Program(Node):
 
     def on_snap(self, wire, handler):
         self._snaps.setdefault(wire, []).append(handler)
+
+    def on_key(self, key, handler):
+        """`key` pressed (`'any'`: any key)."""
+        self._on_key.setdefault(key, []).append(handler)
+
+    def _key(self, msg):
+        self._held = set(msg.pressed)
+        if msg.down:
+            for f in self._on_key.get(msg.key, []) + self._on_key.get("any", []):
+                f()
 
     def _got(self, wire, msg):
         self._state[wire] = msg
@@ -91,6 +104,9 @@ class Program(Node):
 
     def time(self):
         return _host.now()
+
+    def key_held(self, key):
+        return bool(self._held) if key == "any" else key in self._held
 
     def connected(self, wire):
         return self._connected.get(wire, False)

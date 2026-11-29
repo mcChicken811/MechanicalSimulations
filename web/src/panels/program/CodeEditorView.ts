@@ -26,11 +26,11 @@ import { pythonHelp } from './pythonHelp';
 const NODE_MEMBERS = ['create_publisher', 'create_subscription', 'create_timer', 'get_clock', 'get_logger', 'get_name', 'declare_parameter', 'get_parameter', 'destroy_node', 'publish', 'now', 'nanoseconds', 'info', 'warn', 'error', 'debug', 'value', 'cancel', 'attachment'];
 
 /** Names worth offering anywhere: the messages, rclpy's, the stand-in's. */
-const NAMES = ['rclpy', 'Node', 'Float64', 'JointState', 'BodyState', 'PidState', 'WireStatus', 'std_msgs', 'sensor_msgs', 'linkage_msgs', 'linkage', 'spin', 'init', 'shutdown'];
+const NAMES = ['rclpy', 'Node', 'Float64', 'JointState', 'BodyState', 'PidState', 'WireStatus', 'KeyEvent', 'std_msgs', 'sensor_msgs', 'linkage_msgs', 'linkage', 'spin', 'init', 'shutdown'];
 
 /** Completions for a chip: its topics in strings; fields and methods after a dot; names elsewhere (until Jedi is ready, or if it cannot load). */
 export function chipCompletions(manifest: ChipManifest) {
-  const topics = [...manifest.topics.map((t) => ({ label: t.name, detail: `${t.type} · ${t.dir === 'in' ? 'the chip reads' : 'the chip publishes'}` })), { label: 'wire_status', detail: 'linkage_msgs/WireStatus · the chip reads' }];
+  const topics = [...manifest.topics.map((t) => ({ label: t.name, detail: `${t.type} · ${t.dir === 'in' ? 'the chip reads' : 'the chip publishes'}` })), { label: 'wire_status', detail: 'linkage_msgs/WireStatus · the chip reads' }, { label: '/keyboard', detail: 'linkage_msgs/KeyEvent · the page’s keys, for every chip' }];
   const fields = [...new Set(Object.values(MESSAGE_FIELDS).flat().concat(['header', 'name', 'names', 'connected', 'snapped', 'stamp']))];
   return (ctx: CompletionContext): CompletionResult | null => {
     const inString = ctx.matchBefore(/['"][\w/]*$/);

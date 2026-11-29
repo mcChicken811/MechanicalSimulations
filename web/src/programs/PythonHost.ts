@@ -38,7 +38,7 @@ export class PythonHost {
   private readonly host: {
     begin(seed: number): void;
     load(chip: number, manifest: string, source: string, filename: string, params: string, folder: string, files: unknown): string;
-    tick(chip: number, t: number, reads: string, snapped: string): string;
+    tick(chip: number, t: number, reads: string, snapped: string, keys: string): string;
     reset(): void;
   };
   private chips: number[] = [];
@@ -81,7 +81,7 @@ export class PythonHost {
     for (const [chip, input] of inputs) {
       if (!this.chips.includes(chip)) continue;
       const reads = JSON.stringify(input.read.map((r) => Array.from(r, (v) => (Number.isNaN(v) ? null : v))));
-      const out = JSON.parse(this.host.tick(chip, input.t, reads, JSON.stringify(input.snapped))) as TickJson;
+      const out = JSON.parse(this.host.tick(chip, input.t, reads, JSON.stringify(input.snapped), JSON.stringify(input.keys ?? []))) as TickJson;
       res.outputs.set(chip, { write: Float64Array.from(out.write, (v) => (v === null ? NaN : v)) });
       res.logs.push(...out.logs);
       if (out.error) res.errors.push({ chip, message: out.error.message, traceback: out.error.traceback, ...(out.error.block ? { block: out.error.block } : out.error.line ? { line: out.error.line } : {}) });

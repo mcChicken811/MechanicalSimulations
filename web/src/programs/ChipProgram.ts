@@ -72,6 +72,12 @@ export function compileProgram(p: DProgram, blocks?: BlockContext): CompiledProg
 /** Which runtime runs a kind of program: policies in TypeScript, the rest in Python. */
 export const runsInPython = (p: DProgram) => p.kind !== 'policy';
 
+/** Whether a program listens to the keyboard: subscribes to `/keyboard` (Python), or has key blocks. */
+export function listensToKeyboard(p: DProgram): boolean {
+  if (p.kind === 'python') return /['"]\/keyboard['"]/.test(p.source);
+  return p.kind === 'blocks' && /"type":"chip_(on_key|key_held)"/.test(JSON.stringify(p.workspace ?? {}));
+}
+
 /** The parameters a program declares (in Python, or as parameter blocks), with their defaults. */
 export function programParameters(p: DProgram): { name: string; default: string }[] {
   return p.kind === 'python' ? declaredParameters(p.source) : p.kind === 'blocks' ? blockParameters(p.workspace) : [];

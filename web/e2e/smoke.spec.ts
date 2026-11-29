@@ -280,6 +280,55 @@ test('the code editor: editing and saving a program, undo, completion, and an er
   expect(errors).toEqual([]);
 });
 
+test('the keyboard drives a chip while the run goes (/keyboard), and the shortcuts then take Option / Alt', async ({ page }) => {
+  test.setTimeout(120_000);
+  await servePyodide(page);
+  const errors = await open(page);
+  await openExample(page, presets.findIndex((p) => p.name.startsWith('Motor car driven by a chip')));
+  await lab(page, (l) => l.select({ kind: 'chip', id: 0 }));
+  await page.locator('#i-editprog').click();
+  const panel = page.locator('.program-window');
+  await panel.locator('.cm-content').click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.insertText(`import rclpy
+from rclpy.node import Node
+from linkage_msgs.msg import KeyEvent
+
+class Keys(Node):
+    def __init__(self):
+        super().__init__('keys')
+        self.create_subscription(KeyEvent, '/keyboard', self.on_key, 10)
+        self.get_logger().info('ready')
+
+    def on_key(self, msg):
+        self.get_logger().info(f"{msg.key} {'down' if msg.down else 'up'} {msg.pressed}")
+
+rclpy.init()
+rclpy.spin(Keys())
+`);
+  await panel.locator('.pp-close').click(); // (saves it)
+  await page.mouse.click(700, 600);
+  await page.keyboard.press('Space'); // (not running yet: Space plays)
+  await lab(page, (l) => l.select({ kind: 'chip', id: 0 }));
+  const console = page.locator('#i-console');
+  await expect(console).toContainText('ready', { timeout: 60_000 });
+  await expect(page.locator('#status')).toContainText('keys go to the chips');
+  await page.keyboard.down('w');
+  await page.keyboard.down('ArrowUp');
+  await page.keyboard.up('w');
+  await page.keyboard.up('ArrowUp');
+  await page.keyboard.press('r'); // (the chip's now, not Reset)
+  await expect(console).toContainText("w down ['w']");
+  await expect(console).toContainText("ArrowUp down ['w', 'ArrowUp']");
+  await expect(console).toContainText("w up ['ArrowUp']");
+  await expect(console).toContainText('ArrowUp up []');
+  await expect(console).toContainText("r down ['r']");
+  expect(await lab(page, (l) => l.running)).toBe(true);
+  await page.keyboard.press('Alt+r'); // (the shortcut, with Option / Alt)
+  await expect.poll(() => lab(page, (l) => l.sim)).toBeNull();
+  expect(errors).toEqual([]);
+});
+
 /** The middle of the first `word` in the code editor (px), to hover over it. */
 const wordAt = (page: Page, word: string) =>
   page.evaluate((w) => {

@@ -51,7 +51,10 @@ const SENSOR = '#2f9e8f';
 const CHIP = '#8a8f98';
 
 /** The event blocks: each a handler. Anything not under one does nothing (Blockly greys it out). */
-export const HATS = new Set(['chip_on_start', 'chip_every', 'chip_on_update', 'chip_on_snap']);
+export const HATS = new Set(['chip_on_start', 'chip_every', 'chip_on_update', 'chip_on_snap', 'chip_on_key']);
+
+/** The keys a key block can name: as the program sees them (`KeyEvent.key`). */
+const KEYS: [string, string][] = [['space', 'space'], ['↑', 'ArrowUp'], ['↓', 'ArrowDown'], ['←', 'ArrowLeft'], ['→', 'ArrowRight'], ['any key', 'any'], ...[...'abcdefghijklmnopqrstuvwxyz0123456789'].map((c): [string, string] => [c, c])];
 
 /** The context dropdowns are filled from, and wires named in the workspace being loaded (kept even if gone). */
 let current: BlockContext = { manifest: { version: 1, chip: 0, namespace: '/chip_c1', rateHz: 100, topics: [] }, pidScale: {} };
@@ -125,6 +128,7 @@ export function defineChipBlocks(B: Blockly, py: PythonGenerator) {
   hat('chip_every', (b) => b.appendDummyInput().appendField('every').appendField(new B.FieldNumber(100, 1, 60000, 1), 'MS').appendField('ms'), 'Runs this often, rounded to whole ticks of the chip.');
   hat('chip_on_update', (b) => b.appendDummyInput().appendField('when').appendField(wireMenu(B, 'any'), 'WIRE').appendField('updates'), 'Runs at each tick the wire brings a reading.');
   hat('chip_on_snap', (b) => b.appendDummyInput().appendField('when').appendField(wireMenu(B, 'any'), 'WIRE').appendField('snaps'), 'Runs once, when the wire snaps.');
+  hat('chip_on_key', (b) => b.appendDummyInput().appendField('when key').appendField(new B.FieldDropdown(KEYS), 'KEY').appendField('pressed'), 'Runs at the chip’s next tick after the key is pressed on the page while the run goes (the app’s shortcuts then take Option / Alt).');
   const handler = (b: Block, register: (fn: string) => string) => {
     const fn = py.nameDB_!.getDistinctName(`on_${b.type.replace(/^chip_(on_)?/, '')}`, B.Names.NameType.PROCEDURE);
     const vars = B.Variables.allUsedVarModels(b.workspace).map((v) => py.getVariableName(v.getId()));
@@ -138,6 +142,7 @@ export function defineChipBlocks(B: Blockly, py: PythonGenerator) {
   py.forBlock['chip_every'] = (b) => handler(b, (fn) => `p.every(${Number(field(b, 'MS')) / 1000}, ${fn})`);
   py.forBlock['chip_on_update'] = (b) => handler(b, (fn) => `p.on_update(${quote(field(b, 'WIRE'))}, ${fn})`);
   py.forBlock['chip_on_snap'] = (b) => handler(b, (fn) => `p.on_snap(${quote(field(b, 'WIRE'))}, ${fn})`);
+  py.forBlock['chip_on_key'] = (b) => handler(b, (fn) => `p.on_key(${quote(field(b, 'KEY'))}, ${fn})`);
 
   // ---- motors, PID controllers, parts ----
   const value = (b: Block, name: string) => py.valueToCode(b, name, 99) || '0';
@@ -167,6 +172,8 @@ export function defineChipBlocks(B: Blockly, py: PythonGenerator) {
   py.forBlock['chip_part_get'] = (b) => [`p.part(${quote(field(b, 'WIRE'))}, ${quote(field(b, 'FIELD'))})`, O.CALL];
 
   // ---- the chip ----
+  define('chip_key_held', CHIP, 'Whether the key is held down on the page, as of the chip’s last tick.', (b) => b.appendDummyInput().appendField('key').appendField(new B.FieldDropdown(KEYS), 'KEY').appendField('held?'), 'boolean');
+  py.forBlock['chip_key_held'] = (b) => [`p.key_held(${quote(field(b, 'KEY'))})`, O.CALL];
   define('chip_time', CHIP, 'Simulated time since Play (s).', (b) => b.appendDummyInput().appendField('time (s)'), 'number');
   py.forBlock['chip_time'] = () => ['p.time()', O.CALL];
   define('chip_connected', CHIP, 'Whether the wire is still whole.', (b) => b.appendDummyInput().appendField(wireMenu(B, 'any'), 'WIRE').appendField('connected?'), 'boolean');
@@ -187,11 +194,11 @@ export function defineChipBlocks(B: Blockly, py: PythonGenerator) {
 export const TOOLBOX = {
   kind: 'categoryToolbox',
   contents: [
-    { kind: 'category', name: 'Events', colour: EVENT, contents: ['chip_on_start', 'chip_every', 'chip_on_update', 'chip_on_snap'].map((type) => ({ kind: 'block', type })) },
+    { kind: 'category', name: 'Events', colour: EVENT, contents: ['chip_on_start', 'chip_every', 'chip_on_update', 'chip_on_snap', 'chip_on_key'].map((type) => ({ kind: 'block', type })) },
     { kind: 'category', name: 'Motors', colour: MOTOR, contents: [{ kind: 'block', type: 'chip_motor_set', inputs: { VALUE: { shadow: { type: 'math_number', fields: { NUM: 0 } } } } }, { kind: 'block', type: 'chip_motor_get' }] },
     { kind: 'category', name: 'PID', colour: PID, contents: [{ kind: 'block', type: 'chip_pid_set', inputs: { VALUE: { shadow: { type: 'math_number', fields: { NUM: 0 } } } } }, { kind: 'block', type: 'chip_pid_get' }] },
     { kind: 'category', name: 'Sensors', colour: SENSOR, contents: [{ kind: 'block', type: 'chip_part_get' }] },
-    { kind: 'category', name: 'Chip', colour: CHIP, contents: [{ kind: 'block', type: 'chip_time' }, { kind: 'block', type: 'chip_connected' }, { kind: 'block', type: 'chip_say', inputs: { VALUE: { shadow: { type: 'text', fields: { TEXT: 'hello' } } } } }, { kind: 'block', type: 'chip_param' }] },
+    { kind: 'category', name: 'Chip', colour: CHIP, contents: [{ kind: 'block', type: 'chip_time' }, { kind: 'block', type: 'chip_connected' }, { kind: 'block', type: 'chip_key_held' }, { kind: 'block', type: 'chip_say', inputs: { VALUE: { shadow: { type: 'text', fields: { TEXT: 'hello' } } } } }, { kind: 'block', type: 'chip_param' }] },
     { kind: 'sep' },
     { kind: 'category', name: 'Logic', categorystyle: 'logic_category', contents: ['controls_if', 'logic_compare', 'logic_operation', 'logic_negate', 'logic_boolean', 'logic_ternary'].map((type) => ({ kind: 'block', type })) },
     { kind: 'category', name: 'Loops', categorystyle: 'loop_category', contents: ['controls_repeat_ext', 'controls_whileUntil', 'controls_for', 'controls_forEach', 'controls_flow_statements'].map((type) => ({ kind: 'block', type })) },
