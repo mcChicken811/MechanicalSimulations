@@ -6,7 +6,7 @@ A record of how Linkage Lab was built, from the first research question to the c
 
 - **Times** are local time (UTC−5), as in the git log. Change-log entries give the time of the request.
 - **Commits** are listed where a commit matches the work. Everything built on the morning of 24 Nov is in the first commit (15:07), so those entries have no separate hash.
-- **Tests** gives the size of the automated test suite after a change, where it was reported. It grew from 28 to 298.
+- **Tests** gives the size of the automated test suite after a change, where it was reported. It grew from 28 to 304.
 - The [project description](project-description.md) describes how each feature works today. This journal records when and why it arrived.
 
 Contents: [At a glance](#at-a-glance) · [Key findings](#key-findings) · [Bugs resolved](#bugs-resolved) · [Change log](#change-log) · [Decisions that recur](#decisions-that-recur)
@@ -26,6 +26,15 @@ Contents: [At a glance](#at-a-glance) · [Key findings](#key-findings) · [Bugs 
 ## Key findings
 
 Research conclusions, measurements, and things learned about the physics or the platform that shaped the design.
+
+**29 Nov · Custom cursors elsewhere: a set given to the browser, chosen by what is in charge**
+- tldraw's static cursors are prerendered SVGs as CSS custom properties (`--tl-cursor-default`, `--tl-cursor-grab`, …); a tool sets the type when its state is entered (`editor.setCursor({ type: 'cross' })`), and the canvas reads `--tl-cursor`; only its rotated resize cursors are made at run time ([tldraw: cursors](https://tldraw.dev/sdk-features/cursors)). Excalidraw makes its eraser cursor a data URL and caches it.
+- What a CSS cursor still cannot do: WebKit fixed a cursor style change waiting for the mouse to move in 2011, but not a change while a button is held, nor content moving under a still pointer ([WebKit bug 14344](https://bugs.webkit.org/show_bug.cgi?id=14344), split into 53340 to 53342). Browsers take cursors up to 128 px (32 px is safe); Safari draws SVG cursors a little soft (WebKit bug 254197).
+- A page that draws its own cursor and hides the system's (as tried at 13:10) loses to the browser: the system's cursor comes back wherever the page's `cursor: none` does not reach in time, over the drawn one.
+
+**29 Nov · A CSS image cursor is the browser's, not the page's**
+- A `cursor: url(…)` image is decoded by the browser in the background, and the cursor is redrawn at the next mouse event; until both, it shows nothing or the fallback named after it. So switching to a cursor not shown before, with the mouse still (Play, a tool key), can leave none until the mouse moves. Changing it is also up to the page's code to do at the right moments, mouse moves included.
+- Drawing the cursor in the page (the system's hidden with `cursor: none`, an element moved in the `pointermove` handler) shows every change at the next frame, but trails the pointer, and the system's cursor came back over it: given up at 13:40 for a set of SVG cursors decoded at start and set at once by what is in charge (the finding above). Automated browsers (Playwright) show no cursor at all, so such bugs can only be tested through the page's own record of what it drew.
 
 **29 Nov · Swinging up is not balancing: the example's reward, and SAC**
 - The example's spec (PPO, the height as the reward) swings the pendulum up in about 2.5 s but never holds it: near the top only 40 % of an episode, its height over the last 2 s +0.17 m against +0.30 upright. Going round and round scores almost as well as balancing.
@@ -162,6 +171,16 @@ Research conclusions, measurements, and things learned about the physics or the 
 ## Bugs resolved
 
 Each bug with its symptom, its cause and the fix.
+
+**29 Nov · The cursor vanished on Play, and sometimes went back to the system's arrow**
+- *Symptom:* pressing Play, the cursor disappeared until the mouse moved; now and then the tools' cursors showed as the plain system arrow instead.
+- *Cause:* the cursors were CSS `url()` images on the canvas. A browser decodes such an image in the background and redraws the cursor at the next mouse event, so a cursor not shown before (the run's, on Play) showed nothing until a move; meanwhile, and whenever the image was not ready (first use of each cursor and style, or after the browser let it go), the fallback named after the image, `default`, showed. The cursor was also only worked out on mouse moves, so it went stale as parts moved under a still mouse. (macOS also hides the system's cursor while keys are pressed.) Not seen in Playwright, which shows no cursor; found from how the code set it.
+- *Fix:* the cursor layer (Change log, 13:10): the page draws the cursor itself over the drawing, as inline SVG, worked out every frame.
+
+**29 Nov · Esc did not leave the Join tool after a first body was picked**
+- *Symptom:* with Join bodies, after clicking a first body, Esc did nothing: the tool stayed Join (and the pick half done) however often it was pressed.
+- *Cause:* Esc counted the half-done join as under way, so it did not go back to Select, but never cancelled it, unlike every other thing under way.
+- *Fix:* Esc clears the join's first body; a second Esc goes back to Select. Found by the cursor's browser test.
 
 **29 Nov · Right-clicking the drawing selected the whole page (Safari)**
 - *Symptom:* with a Python program window open, a right-click on empty space in the drawing sometimes selected the whole page, in Safari.
@@ -346,6 +365,32 @@ Each bug with its symptom, its cause and the fix.
 ## Change log
 
 ### Saturday 29 November: chips and training
+
+**14:00 · The cursor set everywhere** → [docs/project-description.md](project-description.md#building-a-mechanism), [docs/code-structure.md](code-structure.md#input)
+- Asked why hovering on the inspector turned the cursor back to the system's: the set was given to the drawing alone, the panels kept the browser's. Then asked for the set everywhere.
+- New forms: a text bar, two-headed arrows (sideways, up and down, diagonal) and a plain crosshair. The page defaults to the set's arrow; buttons, menus, checkboxes and links take the pointing hand, fields the text bar; every keyword cursor in style.css became its form (number boxes, graph axes, program windows' title bars, the scrubbing drag); the graph panel sets forms from its code; CodeMirror's text and pointer cursors and Blockly's (blocks to grab, fields, resize handle, the toolbox as a bin) are overridden with forms. Only the browser's own parts keep the system's: scroll bars and the resize corner of a program window.
+- On the way: turning the keyword cursors into forms by script wrote `None` after 21 of them (an empty optional group), which would have dropped those rules; caught before running, fixed.
+- Tests: 304 unit, 67 in the browser (the set's cursor on the inspector, a button, a menu, a number box and a field, the panels' in blueprint; the code editor's text bar; a block's open hand; Play's own form after Python loads).
+
+**13:40 · The cursor as a set of SVG cursors, set by what is in charge; the layer for words only** → [docs/code-structure.md](code-structure.md#input), [docs/project-description.md](project-description.md#building-a-mechanism)
+- Reported: the drawn cursor layer hid the system's cursor, but the system's came back over the drawn one, and it did not handle every situation. Asked to research how this is done elsewhere, and to provide a set of SVG cursors, one per form, with the layer only for text beside the cursor, and the form decided by the code in charge.
+- Researched (see Key findings): tldraw gives the browser prerendered SVG cursors as CSS custom properties (`--tl-cursor-grab`, …), the tool in charge sets the cursor type (`editor.setCursor({ type })`) and the canvas reads one variable; Excalidraw makes its eraser cursor a data URL, cached. WebKit's own bugs say what a CSS cursor still cannot do.
+- Built that way: `panels/cursor/cursorSet` puts every form's SVG (each tool's, the arrow, the hands, move, copy, the wheel's eight frames) on the page as custom properties, once per drawing style under its page class, and decodes them at start. `Cursor` holds the drawing's form: `ToolController` sets it from `CursorPolicy` on pointer events, keys, tool changes and each frame; `ChipSession` sets it busy while Python loads (the wheel over the whole page, turned by naming its frames in turn). `CursorLayer` keeps only the words: the tool's name, and *Loading Python script…*. No cursor is drawn by the page any more, so none can lag the pointer or show beside the system's.
+- Tests: 304 unit (the set: a property per form and frame in each style, hotspots and fallbacks; the wheel's frames), 67 in the browser (the forms and the cursor the browser computes from the set: per tool, at once for keys and Play, the blueprint's by the stylesheet alone, pulling; the wheel on the panels, turning, then gone).
+
+**13:25 · A loading wheel while the chips' Python loads** → [docs/project-description.md](project-description.md#building-a-mechanism)
+- Asked for the cursor to be a loading wheel, with "Loading Python script", while the simulator loads the Python script before running. While a run waits for its chips' Python programs to load (Python itself the first time), the cursor layer draws a turning wheel over the whole page, panels included (the user has likely just pressed Play there), with *Loading Python script…* beside it in the tool's tag; it ends when the programs run. Not while the app asks whether to run a file's programs: then it waits on the user. In the drawing style, like the other cursors; slower, still turning, with reduced motion.
+- Tests: 301 unit (the wheel's picture), 67 in the browser (Python held back 2 s: the wheel, its text, the panels' cursor hidden, all gone once the program runs).
+
+**13:10 · The cursor as a layer of its own: drawn by the page, never gone or reverting** → [docs/code-structure.md](code-structure.md#input), [docs/project-description.md](project-description.md#building-a-mechanism)
+- Reported: the cursor disappeared on Play until the mouse moved, and sometimes went back to the system's arrow; asked to investigate, and to build the cursor more fundamentally, as a separate layer (see Bugs resolved).
+- The cursor is now a layer, `panels/cursor/`: over the drawing the system's cursor is hidden and the page draws its own at the pointer as inline SVG; `tools/CursorPolicy` says what it is at a point (what a press there does), and the layer asks it every frame, redrawing only when it changes. The tool's name rides in the same layer, beside the cursor, and a tool change is seen frame to frame (so the right-click list's one-click use of a tool, given back within the task, shows nothing without a hook in `setTool`). The input code no longer touches the cursor; `ToolCursor` and `ToolTag` are gone.
+- On the way: Esc never left the Join tool once a first body was picked (see Bugs resolved).
+- Tests: 301 unit (the art for every tool and shape in each style; the policy editing, running and replaying), 66 in the browser (the drawn cursor at the pointer, the system's hidden over the drawing and shown over a panel, redrawn without a move for a tool key, the style and Play; pulling; the replay's).
+
+**12:55 · The run's and replays' cursors in the same style** → [docs/project-description.md](project-description.md#building-a-mechanism)
+- Asked for the custom cursors during runs and training replays too. While it runs or is paused: an arrow over empty space, an open hand over a part to pull, a closed hand while pulling, a pointing hand over what a click selects (a spring, chip, lever or PID controller), all in the drawing style. In a replay, which only measures, a part under the mouse shows the pointing hand: before, it showed the grab hand, though a replay's parts cannot be pulled.
+- Tests: 299 unit (the run's cursors in each style), 66 in the browser (a run's arrow, open and closed hand; a replay's pointing hand and arrow).
 
 **12:30 · Each tool has its own cursor, and its name shows beside the cursor when chosen** → [docs/project-description.md](project-description.md#building-a-mechanism), [docs/code-structure.md](code-structure.md#input)
 - Asked for: users often did not notice which tool was chosen and did something they did not expect. Each tool now has its own cursor on the drawing (an arrow, or a crosshair for the drawing tools, with the tool's toolbar icon on a plate), and choosing a tool shows its name and key to the right of the cursor for 3 s before it slides back left into it. Both take the blueprint and pencil styles.

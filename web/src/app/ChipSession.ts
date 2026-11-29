@@ -25,6 +25,8 @@ import type { SimulationSession } from './SimulationSession';
 /** What the chips' session needs from the rest of the app. */
 export interface ChipSessionApp {
   readonly design: Design;
+  /** The run waits for the chips' Python to load ('Loading Python script…'), or no longer (null): the cursor says so. */
+  readonly loading: (text: string | null) => void;
   readonly messages: Messages;
   readonly session: SimulationSession;
   readonly sfx: (c: Cue) => void;
@@ -53,6 +55,10 @@ const CONSOLE_LINES = 500;
 export class ChipSession {
   /** The chips of the run in progress; null with no run, or no chips. */
   bank: ChipBank | null = null;
+  /** Whether the user is being asked whether to run a file's programs. */
+  private asking = false;
+  /** What `loading` was last told. */
+  private loadingTold: string | null = null;
   /** Whether a program in the run in progress listens to the keyboard (`/keyboard`). */
   listening = false;
   /** The programs trusted in this browser. */
@@ -101,6 +107,18 @@ export class ChipSession {
     this.app.consoleChanged(chip);
   }
 
+  /**
+   * What the run is waiting on while the chips' Python programs load (Python itself the first time):
+   * 'Loading Python script…'; null when it is not (or is waiting on the user, asked whether to run a
+   * file's programs).
+   */
+  private loadingText(): string | null {
+    const s = this.app.session;
+    if (!this.bank || !s.sim || s.replay || this.asking) return null;
+    const bank = this.bank;
+    return (this.app.design.chips ?? []).some((c) => c.program && runsInPython(c.program) && bank.status(c.id) === 'loading') ? 'Loading Python script…' : null;
+  }
+
   /** "chips: 0.6× real time" when the programs hold the run back; blank otherwise. */
   realTimeText(): string {
     const s = this.app.session;
@@ -134,6 +152,15 @@ export class ChipSession {
       if (doc) this.setGraph({ chip: ch.id, nodes: [{ name: 'policy', subscribes: [...new Set(doc.observations.map((o) => o.topic))], publishes: doc.actions.map((a) => a.topic), timers: [] }] });
     }
     this.app.session.gate = this.bank;
+    this.loadingChanged();
+  }
+
+  /** Tell the cursor when the run starts or stops waiting for the chips' Python to load. */
+  private loadingChanged() {
+    const text = this.loadingText();
+    if (text === this.loadingTold) return;
+    this.loadingTold = text;
+    this.app.loading(text);
   }
 
   /** A key pressed or released on the page: the run's chips have it at their next ticks. */
@@ -156,6 +183,7 @@ export class ChipSession {
     void this.runtime?.reset(); // (the programs end; Python stays loaded for the next Play)
     this.runtime = null;
     this.app.session.gate = null;
+    this.loadingChanged();
   }
 
   /** The runtime for each chip's program: policies in TypeScript, Python programs in the worker. */
@@ -183,9 +211,16 @@ export class ChipSession {
   private async askUntrusted(): Promise<boolean> {
     const chips = (this.app.design.chips ?? []).filter((c) => c.program && runsInPython(c.program) && !this.trust.trusted(c.program));
     if (!chips.length) return true;
-    const ok = await this.app.askToRun(chips.map((c) => chipLabel(c.id)));
-    if (ok) this.trust.trust(...chips.map((c) => c.program));
-    return ok;
+    this.asking = true;
+    this.loadingChanged(); // (waiting on the user now, not on loading)
+    try {
+      const ok = await this.app.askToRun(chips.map((c) => chipLabel(c.id)));
+      if (ok) this.trust.trust(...chips.map((c) => c.program));
+      return ok;
+    } finally {
+      this.asking = false;
+      this.loadingChanged();
+    }
   }
 
   /** The chips' programs, as their runtimes run them (a block program compiles as it loads). */
@@ -210,6 +245,7 @@ export class ChipSession {
   /** What happened to the chips, shown on the page. */
   private shown(e: ChipEvent) {
     const d = this.app.design;
+    if (e.kind === 'status') this.loadingChanged();
     if (e.kind === 'wire-snapped') {
       const names = e.wires.flatMap((id) => {
         const w = d.wires?.find((x) => x.id === id);

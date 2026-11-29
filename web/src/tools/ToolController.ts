@@ -14,13 +14,14 @@ import type { Viewport } from '../app/Viewport';
 import { allParts } from '../mechanics/fragment';
 import type { CommandPalette } from '../panels/CommandPalette';
 import type { GalleryController } from '../panels/GalleryController';
-import type { ToolTag } from '../panels/ToolTag';
 import type { BackgroundEditor } from '../background/bgeditor';
 import type { Messages } from '../ui/messages';
-import { dimensionAt, toWorld, type Vec } from '../render/render';
+import { toWorld, type Vec } from '../render/render';
 import type { Cue } from '../audio/sound';
 import type { ChipTool } from './ChipTool';
+import type { CursorForm } from '../panels/cursor/cursorArt';
 import type { ConstrainTool } from './ConstrainTool';
+import type { CursorPolicy } from './CursorPolicy';
 import type { DimensionTool } from './DimensionTool';
 import type { DrawTool } from './DrawTool';
 import type { DuplicatePlacement } from './DuplicatePlacement';
@@ -33,7 +34,6 @@ import type { PartTools } from './PartTools';
 import type { RunTool } from './RunTool';
 import type { SelectTool } from './SelectTool';
 import type { Tool } from './Tool';
-import type { ToolCursor, ToolIcon } from './ToolCursor';
 import type { ToolName } from './types';
 import type { WireTool } from './WireTool';
 
@@ -46,11 +46,9 @@ export interface ToolControllerApp {
   readonly canvas: HTMLCanvasElement;
   readonly commands: CommandPalette;
   readonly constrainTool: ConstrainTool;
-  /** Each tool's cursor on the drawing, and its toolbar icon, name and key. */
-  readonly cursors: ToolCursor;
-  readonly toolIcon: (t: ToolName) => ToolIcon | null;
-  /** The tool's name shown beside the cursor when the tool changes. */
-  readonly toolTag: ToolTag;
+  /** The drawing's cursor, set here to the form `cursorPolicy` gives for what a press would do. */
+  readonly cursor: { set(form: CursorForm): void };
+  readonly cursorPolicy: CursorPolicy;
   readonly dimTool: DimensionTool;
   readonly doc: DesignDocument;
   readonly drawTool: DrawTool;
@@ -87,10 +85,6 @@ export class ToolController {
   panning: { last: Vec; start: Vec; right: boolean; moved: boolean } | null = null;
   mouseWorld: Vec;
   readonly toolKeys: Record<string, ToolName>;
-  /** The canvas's cursor as last set (reading it back gives the browser's spelling). */
-  private cursorSet = '';
-  /** The tool before this task's first change, while its tag waits to be shown (null: none waiting). */
-  private tagFrom: ToolName | null = null;
 
   /** Each tool by name (looked up when used: the tools are made after this). */
   private readonly byName: Record<ToolName, Tool> = {
@@ -153,10 +147,12 @@ export class ToolController {
       for (const m of this.modes) if (m.active() && m.press(w, sp) !== false) return;
       if (this.app.session.sim) {
         this.app.runTool.press(w, sp);
+        this.updateCursor(); // (a part grabbed)
         return;
       }
     
       this.toolClick(w, sp);
+      this.updateCursor();
     });
     this.app.canvas.addEventListener('pointermove', (e) => {
       const sp = this.screenOf(e);
@@ -200,6 +196,7 @@ export class ToolController {
       this.app.drawTool.release(sp);
       this.app.selectTool.release(sp);
       this.app.runTool.release(sp);
+      this.updateCursor();
     });
     this.app.canvas.addEventListener(
       'wheel',
@@ -271,6 +268,7 @@ export class ToolController {
         if (this.app.duplicator.active) this.app.duplicator.cancel();
         if (this.app.pidPick) this.app.cancelSensorPick();
         this.app.wireTool.cancel();
+        this.app.joinTool.first = null;
         this.app.drawTool.drawing = null;
         this.app.constrainTool.active = null;
         this.app.groundEd.selected = null;
@@ -285,23 +283,13 @@ export class ToolController {
       } else if (this.toolKeys[k] && !this.app.session.sim && !e.metaKey && !e.ctrlKey) {
         this.setTool(this.toolKeys[k]);
       }
+      this.updateCursor(); // (a copy started or cancelled, a run started or stopped)
     });
   }
 
-  /** Set the drawing's cursor for what the pointer would do now: the tool's own while editing. */
+  /** Set the drawing's cursor to what a press at the pointer would do now (on pointer events, keys, tool changes and each frame). */
   updateCursor() {
-    const c = this.cursorNow();
-    if (c === this.cursorSet) return;
-    this.cursorSet = c;
-    this.app.canvas.style.cursor = c;
-  }
-
-  private cursorNow(): string {
-    const { session, runTool, selModel, dimTool, duplicator } = this.app;
-    if (session.sim) return runTool.grab ? 'grabbing' : selModel.hover?.kind === 'spring' ? 'pointer' : selModel.hover ? 'grab' : 'default';
-    if (duplicator.active) return 'copy';
-    if (this.tool === 'dimension' && this.lastPointer && (dimTool.pressing?.live || (dimTool.digits() !== null && dimensionAt(this.app.viewport.view, dimTool.scene(), this.lastPointer.sp) !== null))) return 'move';
-    return this.app.cursors.of(this.tool);
+    this.app.cursor.set(this.app.cursorPolicy.at(this.lastPointer?.sp ?? [-1e6, -1e6])); // (no pointer yet: the tool's own)
   }
 
   screenOf(e: PointerEvent | WheelEvent): Vec {
@@ -320,16 +308,6 @@ export class ToolController {
     this.app.constrainTool.active = null;
     this.app.groundEd.selected = null;
     if (t !== 'select') this.app.selModel.multi = null;
-    if (this.tagFrom === null && t !== this.tool) {
-      // shown once the task is done, if the tool is still another (the right-click list uses one and goes back)
-      this.tagFrom = this.tool;
-      queueMicrotask(() => {
-        const from = this.tagFrom;
-        this.tagFrom = null;
-        const icon = this.app.toolIcon(this.tool);
-        if (this.tool !== from && icon) this.app.toolTag.show(icon.label, icon.key);
-      });
-    }
     this.tool = t;
     this.updateCursor();
     this.app.joinTool.first = null;

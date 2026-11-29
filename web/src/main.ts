@@ -78,8 +78,10 @@ import { PidControllers } from './tools/PidControllers';
 import { Inspector } from './panels/inspector/Inspector';
 import { CommandRegistry } from './panels/CommandRegistry';
 import { JointTrail, TRAIL_SECONDS } from './app/JointTrail';
-import { iconsFromToolbar, ToolCursor } from './tools/ToolCursor';
-import { ToolTag } from './panels/ToolTag';
+import { CursorLayer, iconsFromToolbar } from './panels/cursor/CursorLayer';
+import { Cursor } from './panels/cursor/Cursor';
+import { installCursorSet } from './panels/cursor/cursorSet';
+import { CursorPolicy } from './tools/CursorPolicy';
 import { FrameLoop } from './app/FrameLoop';
 
 
@@ -170,6 +172,7 @@ const session: SimulationSession = new SimulationSession({
   get trail() { return jointTrail.path; },
 });const chipSession: ChipSession = new ChipSession({
   get design() { return doc.design; },
+  get loading() { return (text: string | null) => cursor.busy(text); },
   get messages() { return messages; },
   get session() { return session; },
   get sfx() { return sfx; },
@@ -207,7 +210,6 @@ session.on('started', () => {
   groundEd.selected = null;
   inspectorView.render();
   sideBar.refreshControls();
-  toolCtl.updateCursor(); // (the run's own cursors)
 });
 session.on('stopped', () => {
   graphs.close();
@@ -262,13 +264,30 @@ const wireTool: WireTool = new WireTool({
   get selModel() { return selModel; },
   get sfx() { return sfx; },
 });
+// the cursor (panels/cursor): the browser's, from a set of SVG cursors in the drawing style; its form
+// set by what is in charge (the input below, the chips while Python loads); words beside it, the layer's
 const toolIcon = iconsFromToolbar(document);
-const toolCursor = new ToolCursor(toolIcon, () => bgBlock.uiInk ?? 'plain');
-const toolTag = new ToolTag();
-const toolCtl: ToolController = new ToolController({
-  get cursors() { return toolCursor; },
+installCursorSet(toolIcon);
+const cursorLayer = new CursorLayer({
+  get tool() { return () => toolCtl.tool; },
+  get editing() { return () => !session.sim; },
   get toolIcon() { return toolIcon; },
-  get toolTag() { return toolTag; },
+});
+const cursor = new Cursor(canvas, cursorLayer);
+const cursorPolicy = new CursorPolicy({
+  get tool() { return () => toolCtl.tool; },
+  get sim() { return () => !!session.sim; },
+  get replay() { return () => !!session.replay; },
+  get pulling() { return () => !!runTool.grab; },
+  get placingCopy() { return () => !!duplicator.active; },
+  get editingBackground() { return () => bgBlock.bgEditor.active; },
+  get locate() { return locate; },
+  get dimTool() { return dimTool; },
+  get view() { return () => viewport.view; },
+});
+const toolCtl: ToolController = new ToolController({
+  get cursor() { return cursor; },
+  get cursorPolicy() { return cursorPolicy; },
   get chipTool() { return chipTool; },
   get wireTool() { return wireTool; },
   get runTool() { return runTool; },
@@ -677,6 +696,7 @@ const programWindows: ProgramWindows = new ProgramWindows({
   get zoom() { return () => viewport.view.scale; },
 });
 $<HTMLCanvasElement>('#canvas').after(programWindows.el); // (under the panels, over the drawing)
+
 session.on('started', () => programWindows.runChanged());
 session.on('stopped', () => programWindows.runChanged());
 const galleryCtl: GalleryController = new GalleryController({
@@ -967,5 +987,9 @@ Object.assign(window, {
     toScreen: (v: Vec) => toScreen(viewport.view, v),
     /** The code editor's Python help (Jedi): off, loading, ready or failed. */
     get pythonHelp() { return pythonAssist.state; },
+    /** The cursor drawn over the drawing ('tool:bar', 'grab', …; '' for none), and whether the tool's name is out. */
+    /** The drawing's cursor form ('tool:bar', 'grab', 'loading', …), and the text beside the cursor while out. */
+    get cursor() { return cursor.current; },
+    get cursorTag() { return cursorLayer.text; },
   },
 });

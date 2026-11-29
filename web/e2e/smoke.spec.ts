@@ -222,6 +222,7 @@ test('the code editor: editing and saving a program, undo, completion, and an er
   const panel = page.locator('.program-window');
   await expect(panel).toBeVisible();
   await expect(panel.locator('.cm-content')).toContainText('class Driver(Node):');
+  expect(await panel.locator('.cm-content').evaluate((e) => getComputedStyle(e).cursor)).toMatch(/^url\("data:image\/svg\+xml,.*"\) 8 12, text$/); // (the set's text bar)
   // an edit, kept with Ctrl/⌘+S: one undo step
   await panel.locator('.cm-content').click();
   await page.keyboard.press('ControlOrMeta+End');
@@ -525,6 +526,7 @@ test('the block editor: a new block program, its toolbox, running blocks, and a 
   const panel = page.locator('.program-window');
   await expect(panel.locator('.blocklySvg')).toBeVisible({ timeout: 20_000 });
   await expect(panel).toContainText('set PID');
+  expect(await panel.locator('.blocklyDraggable').first().evaluate((e) => getComputedStyle(e).cursor)).toMatch(/^url\("data:image\/svg\+xml,.*"\) 12 13, grab$/); // (the set's open hand on a block)
   await page.mouse.click(700, 700);
   await page.keyboard.press('Space');
   await expect(panel.locator('.pp-console')).toContainText('error (°):', { timeout: 30_000 });
@@ -622,6 +624,21 @@ test('opening a training run and replaying a recorded episode', async ({ page })
   await expect(page.locator('#status')).toContainText('Paused on evaluation episode 1');
   const q = await lab(page, (l) => (l.sim ? [...l.sim.q] : null));
   expect(q![0]).toBeCloseTo(frames[n - 1].q[0], 9); // the last recorded frame
+  // a replay's cursors: a part is measured with a click, not pulled (a pointing hand); the arrow elsewhere
+  const replayCursor = () => lab(page, (l) => (l as unknown as { cursor: string }).cursor);
+  const ends = await lab(page, (l) => {
+    const bar = l.design.links[0];
+    return [bar.a, bar.b].map((id) => l.design.points.find((p) => p.id === id)!).map((p) => l.toScreen([p.x, p.y]));
+  });
+  const overEnd: string[] = [];
+  for (const [x, y] of ends) {
+    await page.mouse.move(x, y);
+    await page.waitForTimeout(50); // (a frame draws it)
+    overEnd.push(await replayCursor());
+  }
+  expect(overEnd).toContain('point'); // (the pivot: it stays where it is drawn)
+  await page.mouse.move(1000, 120);
+  await expect.poll(replayCursor).toBe('arrow');
   await page.locator('#show-run').click();
   await expect(page.locator('#training-panel')).toBeVisible();
   // the checkpoint onto the chip, and the policy driving the motor
@@ -740,47 +757,58 @@ test('the right-click list, the gallery and the drawing styles', async ({ page }
   expect(errors).toEqual([]);
 });
 
-test('each tool has its own cursor, and its name shows beside the cursor for 3 s when chosen', async ({ page }) => {
+test("the cursor: each tool its own from the set, the run's, and the tool's name beside it for 3 s when chosen", async ({ page }) => {
   const errors = await open(page);
-  const cursor = () => page.locator('#canvas').evaluate((c) => (c as HTMLCanvasElement).style.cursor);
-  const tag = page.locator('#tool-tag');
+  /** The form the drawing's cursor is set to ('tool:bar', 'grab', …). */
+  const cursor = () => lab(page, (l) => (l as unknown as { cursor: string }).cursor);
+  /** The cursor the browser shows on the drawing, as computed from the set. */
+  const shown = () => page.locator('#canvas').evaluate((c) => getComputedStyle(c).cursor);
+  const tag = page.locator('#cursor-layer .cl-tag');
   await page.mouse.move(900, 300);
-  const select = await cursor();
-  expect(select).toMatch(/^url\("data:image\/svg\+xml,.*\) 2 2, default$/);
+  await expect.poll(cursor).toBe('tool:select');
+  expect(await shown()).toMatch(/^url\("data:image\/svg\+xml,.*"\) 2 2, default$/);
+  // the set everywhere: the panels' arrow, a button's pointing hand, a number box's sideways drag, a field's text bar
+  const css = (sel: string) => page.locator(sel).first().evaluate((e) => getComputedStyle(e).cursor);
+  expect(await css('#inspector')).toMatch(/^url\("data:image\/svg\+xml,.*"\) 2 2, default$/);
+  expect(await css('#play')).toMatch(/^url\("data:image\/svg\+xml,.*"\) 9 2, pointer$/);
+  expect(await css('#bg-kind')).toMatch(/\) 9 2, pointer$/); // (a menu)
+  expect(await css('input[type="number"]:not(:disabled)')).toMatch(/^url\("data:image\/svg\+xml,.*"\) 12 12, ew-resize$/);
+  expect(await css('#palette input')).toMatch(/^url\("data:image\/svg\+xml,.*"\) 8 12, text$/);
   await expect(tag).not.toHaveClass(/out/); // (none at the start)
   await page.keyboard.press('b');
-  expect(await cursor()).toMatch(/\) 10 10, crosshair$/); // (a drawing tool: a crosshair, at once, without moving)
+  expect(await cursor()).toBe('tool:bar'); // at once, without moving
+  expect(await shown()).toMatch(/\) 10 10, crosshair$/);
   await expect(tag).toHaveClass(/out/);
   await expect(tag.locator('.tt-name')).toHaveText('Draw bar');
   await expect(tag.locator('kbd')).toHaveText('B');
-  const box = (await tag.boundingBox())!;
-  expect(box.x).toBeGreaterThan(900); // right of the cursor
+  expect((await tag.boundingBox())!.x).toBeGreaterThan(900); // right of the cursor
   await page.mouse.move(700, 400); // it follows the pointer
-  await expect.poll(async () => (await tag.boundingBox())!.x).toBeLessThan(800);
-  const pins = new Set<string>();
-  for (const k of ['f', 'x', 'd']) {
+  expect((await tag.boundingBox())!.x).toBeLessThan(800);
+  const seen = new Set<string>();
+  for (const [k, t] of [['f', 'pin'], ['x', 'slider'], ['d', 'delete']]) {
     await page.keyboard.press(k);
-    pins.add(await cursor());
+    expect(await cursor()).toBe(`tool:${t}`);
+    seen.add(await shown());
   }
-  expect(pins.size).toBe(3);
+  expect(seen.size).toBe(3);
   await expect(tag.locator('.tt-name')).toHaveText('Delete');
   await page.waitForTimeout(3300);
   await expect(tag).not.toHaveClass(/out/); // back into the cursor after 3 s
-  // the drawing style: the blueprint's cursors and tag
-  const plainDelete = await cursor();
+  // the drawing style: the set's blueprint cursors, by the stylesheet alone
+  const plain = await shown();
   const plainBg = await tag.locator('.tt-pill').evaluate((e) => getComputedStyle(e).backgroundColor);
   await page.evaluate(() => {
     const el = document.getElementById('bg-kind') as HTMLSelectElement;
     el.value = 'blueprint';
     el.dispatchEvent(new Event('change', { bubbles: true }));
   });
-  await page.mouse.move(705, 405);
-  expect(await cursor()).not.toBe(plainDelete);
+  expect(await shown()).not.toBe(plain);
+  expect(await shown()).toContain(encodeURIComponent('#1e4882')); // (blueprint blue)
+  expect(await css('#inspector')).toContain(encodeURIComponent('#1e4882')); // (the panels' too)
   expect(await tag.locator('.tt-pill').evaluate((e) => getComputedStyle(e).backgroundColor)).not.toBe(plainBg);
   // Esc goes back to Select, and says so; the right-click list's use of a tool for one click shows nothing
   await page.keyboard.press('Escape');
   await expect(tag.locator('.tt-name')).toHaveText('Select');
-  expect(await cursor()).not.toBe(select); // (the blueprint's arrow)
   await page.waitForTimeout(3300);
   await openExample(page, presets.findIndex((p) => p.name === 'Gear train with crank weight'));
   const joint = await lab(page, (l) => l.design.points.find((p) => !(p as unknown as { mass: number }).mass)!.id);
@@ -794,7 +822,7 @@ test('each tool has its own cursor, and its name shows beside the cursor for 3 s
   await page.keyboard.press('Enter');
   expect(await page.evaluate((id) => (window as unknown as { linkageLab: Lab }).linkageLab.design.points.find((p) => p.id === id) as unknown as { mass: number }, joint).then((p) => p.mass)).toBeGreaterThan(0);
   await page.waitForTimeout(100);
-  await expect(tag).not.toHaveClass(/out/); // (Mass, then Select again: no change to tell)
+  await expect(tag).not.toHaveClass(/out/); // (Mass, then Select again within the task: no change to tell)
   // an entry that leaves its tool chosen for the next click does show it
   const [bx, by] = await barMid(page, await lab(page, (l) => l.design.links[0].id));
   await page.mouse.click(bx, by, { button: 'right' });
@@ -802,6 +830,64 @@ test('each tool has its own cursor, and its name shows beside the cursor for 3 s
   await page.keyboard.press('Enter');
   await expect(tag).toHaveClass(/out/);
   await expect(tag.locator('.tt-name')).toHaveText('Join bodies');
+  // Play with the pointer still: the run's cursor at once
+  await page.keyboard.press('Escape'); // (the join half done)
+  await page.keyboard.press('Escape'); // (back to Select)
+  await page.mouse.move(1000, 120);
+  expect(await cursor()).toBe('tool:select');
+  await page.keyboard.press('Space');
+  expect(await cursor()).toBe('arrow');
+  expect(await shown()).toMatch(/\) 2 2, default$/);
+  await page.keyboard.press('Space'); // (paused)
+  const [gx, gy] = await lab(page, (l) => {
+    const g = l.design.gears.find((x) => !x.propeller)!;
+    const c = l.design.points.find((x) => x.id === g.center)!;
+    return l.toScreen([c.x + 0.6 * g.radius, c.y]); // (on its disk: it turns in place)
+  });
+  await page.mouse.move(gx, gy);
+  expect(await cursor()).toBe('grab');
+  expect(await shown()).toMatch(/\) 12 13, grab$/);
+  await page.mouse.down();
+  expect(await cursor()).toBe('grabbing');
+  await page.mouse.move(gx + 20, gy + 10);
+  expect(await shown()).toMatch(/\) 12 14, grabbing$/);
+  await page.mouse.up();
+  await page.keyboard.press('r');
+  await expect.poll(cursor).toBe('tool:select');
+  expect(errors).toEqual([]);
+});
+
+test('the cursor is a turning wheel while the chips’ Python loads, saying so', async ({ page }) => {
+  test.setTimeout(90_000);
+  await servePyodide(page);
+  // Python's core held back 2 s, so the loading is seen (routes run newest first: this one, then servePyodide's)
+  await page.context().route(/cdn\.jsdelivr\.net\/pyodide\/v[\d.]+\/full\/pyodide\.asm\.wasm$/, async (route) => {
+    await new Promise((r) => setTimeout(r, 2000));
+    await route.fallback();
+  });
+  const errors = await open(page);
+  const cursor = () => lab(page, (l) => (l as unknown as { cursor: string }).cursor);
+  const tagText = () => lab(page, (l) => (l as unknown as { cursorTag: string }).cursorTag);
+  await openExample(page, presets.findIndex((p) => p.name === 'Robot-arm joint swept by a chip’s Python program'));
+  await page.mouse.move(1000, 120);
+  await expect.poll(cursor).toBe('tool:select');
+  await page.keyboard.press('Space');
+  await expect.poll(cursor).toBe('loading');
+  await expect.poll(tagText).toBe('Loading Python script…');
+  const playCursor = () => page.locator('#play').evaluate((b) => getComputedStyle(b).cursor);
+  expect(await playCursor()).toMatch(/^url\("data:image\/svg\+xml,.*"\) 16 16, progress$/); // (the wheel on the panels too)
+  const frames = new Set<string>();
+  for (let k = 0; k < 4; k++) {
+    frames.add(await page.evaluate(() => document.documentElement.style.getPropertyValue('--cursor-loading')));
+    await page.waitForTimeout(110);
+  }
+  expect(frames.size).toBeGreaterThan(1); // it turns
+  // loaded: the program runs, and the run's cursor and the system's on the panels come back
+  await expect.poll(cursor, { timeout: 60_000 }).toBe('arrow');
+  await expect.poll(tagText).toBe('');
+  expect(await playCursor()).toMatch(/\) 9 2, pointer$/); // (its own form again)
+  expect(await lab(page, (l) => l.simError)).toBeNull();
+  await page.keyboard.press('r');
   expect(errors).toEqual([]);
 });
 

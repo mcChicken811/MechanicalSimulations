@@ -35,6 +35,40 @@
   box-sizing: border-box;
 }
 
+/* the cursor set everywhere (panels/cursor/cursorSet): the arrow by default, the pointing hand on
+   what is clicked, the text bar on what is typed in; the rules below name the other forms */
+html {
+  cursor: var(--cursor-arrow);
+}
+button,
+select,
+summary,
+a[href],
+input[type='checkbox'],
+input[type='radio'],
+input[type='range'],
+input[type='color'],
+input[type='file'],
+label:has(> input[type='checkbox'], > input[type='radio']) {
+  cursor: var(--cursor-point);
+}
+input:not([type]),
+input[type='text'],
+input[type='search'],
+input[type='number'],
+input[type='email'],
+input[type='password'],
+textarea,
+[contenteditable]:not([contenteditable='false']) {
+  cursor: var(--cursor-text);
+}
+button:disabled,
+select:disabled,
+input:disabled,
+textarea:disabled {
+  cursor: var(--cursor-arrow);
+}
+
 html,
 body {
   margin: 0;
@@ -213,7 +247,7 @@ select {
   background: var(--field);
   border-radius: 8px;
   padding: 6px 8px;
-  cursor: pointer;
+  cursor: var(--cursor-point);
 }
 
 button:hover:not(:disabled),
@@ -224,7 +258,7 @@ select:hover {
 
 button:disabled {
   opacity: 0.4;
-  cursor: default;
+  cursor: var(--cursor-arrow);
 }
 
 button.primary {
@@ -279,18 +313,74 @@ kbd {
   padding: 0 4px;
 }
 
-/* the tool's name beside the cursor when the tool changes (panels/ToolTag.ts): it slides out of the
-   cursor to the right and back into it, clipped at the box's left edge */
-#tool-tag {
+/* the cursor (panels/cursor): the browser's, its forms a set of SVG cursors as custom properties
+   (cursorSet: --cursor-tool-bar, --cursor-grab, …, redefined for each drawing style); the canvas
+   names one. Busy (the chips' Python loading): the wheel over the whole page, its frame turned by
+   --cursor-loading. The cursor layer only adds words beside the cursor, sliding out to the right and
+   back in, clipped at its box's left edge. */
+html.cursor-busy,
+html.cursor-busy * {
+  cursor: var(--cursor-loading) !important;
+}
+#cursor-layer {
   position: fixed;
   left: 0;
   top: 0;
-  z-index: 60;
+  width: 0;
+  height: 0;
+  z-index: 10000; /* over everything: it rides with the pointer */
   pointer-events: none;
+}
+#cursor-layer .cl-tag {
+  position: absolute;
+  left: 31px; /* right of the cursor's picture, level with its plate */
+  top: 13px;
   overflow: hidden;
   padding: 2px 6px 6px 0; /* room for the shadow (none at the left: the edge it hides behind) */
 }
-#tool-tag .tt-pill {
+/* the code and block editors' own cursors, as forms of the set (their rules come later on the page, so these win by !important) */
+.cm-content {
+  cursor: var(--cursor-text) !important;
+}
+.cm-tooltip li,
+.cm-tooltip button,
+.cm-foldGutter span,
+.blocklyDeleteIcon,
+.blocklyFoldoutIcon,
+.blocklyToastCloseButton {
+  cursor: var(--cursor-point) !important;
+}
+.blocklyDraggable {
+  cursor: var(--cursor-grab) !important;
+}
+.blocklyDraggable:active,
+.blocklyDragging,
+.blocklyDragging .blocklyField,
+.blocklyDragging .blocklyIconGroup,
+.blocklyToolboxGrab {
+  cursor: var(--cursor-grabbing) !important;
+}
+.blocklyInputField,
+.blocklyHtmlInput {
+  cursor: var(--cursor-text) !important;
+}
+.blocklyFlyoutButton,
+.blocklyFlyoutLabel,
+.blocklyToolboxCategoryLabel {
+  cursor: var(--cursor-arrow) !important;
+}
+.blocklyResizeHandle {
+  cursor: var(--cursor-nwse-resize) !important;
+}
+.blocklyToolboxDelete,
+.blocklyToolboxDelete .blocklyToolboxCategoryLabel {
+  cursor: var(--cursor-tool-delete) !important; /* (a block dropped here is deleted) */
+}
+#cursor-layer .cl-tag.busy {
+  left: 21px; /* beside the wheel, level with its centre */
+  top: -13px;
+}
+#cursor-layer .tt-pill {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -305,34 +395,34 @@ kbd {
   transform: translateX(calc(-100% - 8px));
   transition: transform 0.4s ease-in;
 }
-#tool-tag.out .tt-pill {
+#cursor-layer .cl-tag.out .tt-pill {
   transform: none;
   transition: transform 0.22s ease-out;
 }
-#tool-tag kbd {
+#cursor-layer kbd {
   margin-left: 0;
   font-weight: 400;
 }
-#tool-tag kbd[hidden] {
+#cursor-layer kbd[hidden] {
   display: none;
 }
-html.theme-sketch #tool-tag .tt-pill {
+html.theme-sketch #cursor-layer .tt-pill {
   border: 1.3px solid var(--line);
   border-radius: 255px 12px 225px 12px / 12px 225px 12px 255px;
   font-weight: 400;
 }
-html.theme-blueprint #tool-tag .tt-pill {
+html.theme-blueprint #cursor-layer .tt-pill {
   border-color: var(--line-strong);
   border-radius: 2px;
 }
 @media (prefers-reduced-motion: reduce) {
-  #tool-tag .tt-pill,
-  #tool-tag.out .tt-pill {
+  #cursor-layer .tt-pill,
+  #cursor-layer .cl-tag.out .tt-pill {
     transform: none;
     opacity: 0;
     transition: opacity 0.15s;
   }
-  #tool-tag.out .tt-pill {
+  #cursor-layer .cl-tag.out .tt-pill {
     opacity: 1;
   }
 }
@@ -525,7 +615,7 @@ details {
 }
 
 summary {
-  cursor: pointer;
+  cursor: var(--cursor-point);
   font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -573,7 +663,7 @@ table.params td {
 }
 
 #inspector summary {
-  cursor: pointer;
+  cursor: var(--cursor-point);
 }
 
 #inspector h4 {
@@ -741,14 +831,14 @@ table.params td {
   background: none;
   border: none;
   padding: 0 6px;
-  cursor: pointer;
+  cursor: var(--cursor-point);
 }
 
 #levers .lever-track {
   position: relative;
   width: 34px;
   height: 128px;
-  cursor: ns-resize;
+  cursor: var(--cursor-ns-resize);
   touch-action: none;
 }
 
@@ -896,7 +986,7 @@ table.params td {
   border: none;
   border-radius: 6px;
   background: none;
-  cursor: pointer;
+  cursor: var(--cursor-point);
 }
 
 #sensor-menu button span,
@@ -948,7 +1038,7 @@ table.params td {
   border: none;
   border-radius: 6px;
   background: none;
-  cursor: pointer;
+  cursor: var(--cursor-point);
 }
 
 #ic-menu button span {
@@ -992,7 +1082,7 @@ table.params td {
 
 /* ---- number boxes are dragged sideways to change them (see ui/scrub.ts) ---- */
 input[type='number']:not(:focus):not(:disabled) {
-  cursor: ew-resize;
+  cursor: var(--cursor-ew-resize);
 }
 
 input[type='number'] {
@@ -1008,7 +1098,7 @@ input[type='number']::-webkit-outer-spin-button {
 
 body.scrubbing,
 body.scrubbing * {
-  cursor: ew-resize !important;
+  cursor: var(--cursor-ew-resize) !important;
   user-select: none;
 }
 
@@ -1032,7 +1122,7 @@ body.scrubbing * {
   border: none;
   border-radius: 6px;
   background: none;
-  cursor: pointer;
+  cursor: var(--cursor-point);
 }
 
 #inspector .m-row:hover {
@@ -1124,7 +1214,7 @@ body.scrubbing * {
   width: 24px;
   height: 22px;
   padding: 0;
-  cursor: pointer;
+  cursor: var(--cursor-point);
   font-size: 13px;
   line-height: 1;
 }
@@ -1133,7 +1223,7 @@ body.scrubbing * {
   flex: 1;
   width: 100%;
   min-height: 0;
-  cursor: crosshair;
+  cursor: var(--cursor-cross);
 }
 
 /* the status bar's energy figures: buttons for their graphs */
@@ -1145,7 +1235,7 @@ body.scrubbing * {
   padding: 1px 4px;
   margin: 0 -4px;
   border-radius: 5px;
-  cursor: pointer;
+  cursor: var(--cursor-point);
 }
 
 #status .st-q:hover {
@@ -1278,7 +1368,7 @@ body.scrubbing * {
   gap: 6px;
   padding: 4px 6px;
   border-radius: 6px;
-  cursor: pointer;
+  cursor: var(--cursor-point);
   font-size: 12.5px;
 }
 
@@ -1312,7 +1402,7 @@ body.scrubbing * {
 
 /* a value worked right in its row: a slider or number box, and what it reads */
 #palette .p-item.p-value {
-  cursor: default;
+  cursor: var(--cursor-arrow);
 }
 
 #palette .p-value input[type='range'] {
@@ -1617,7 +1707,7 @@ body.scrubbing * {
   background: var(--panel);
   font-size: 11.5px;
   color: var(--muted);
-  cursor: pointer;
+  cursor: var(--cursor-point);
   user-select: none;
 }
 
@@ -1628,12 +1718,12 @@ body.scrubbing * {
   flex: none;
   border: 1px solid var(--line);
   border-radius: 8px;
-  cursor: grab;
+  cursor: var(--cursor-grab);
   touch-action: none;
 }
 
 #gallery .g-preview:active {
-  cursor: grabbing;
+  cursor: var(--cursor-grabbing);
 }
 
 #gallery .g-detail h3 {
@@ -1883,7 +1973,7 @@ body.scrubbing * {
   border: 1px solid var(--line);
   border-radius: 8px;
   font-size: 12px;
-  cursor: pointer;
+  cursor: var(--cursor-point);
 }
 
 #bg-editor .be-layer.on {
@@ -2233,13 +2323,13 @@ html[class*='theme-'] input[type='range'] {
   display: flex;
   align-items: center;
   gap: 8px;
-  cursor: grab;
+  cursor: var(--cursor-grab);
   user-select: none;
   flex: none;
 }
 
 .program-window .pp-head:active {
-  cursor: grabbing;
+  cursor: var(--cursor-grabbing);
 }
 
 .program-window .pp-name {

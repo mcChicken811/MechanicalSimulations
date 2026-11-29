@@ -1,6 +1,6 @@
 # Code structure
 
-How the web app's source in `web/src/` fits together: which modules exist, what each one is for, and how they depend on each other. It reflects the code as of 29 November 2026, after the refactoring described in [refactoring-proposal.md](refactoring-proposal.md): 161 modules (about 32,400 lines) plus 27 unit-test files and the browser smoke test; the Python package in `python/`; and the C++ engine in `cpp/`.
+How the web app's source in `web/src/` fits together: which modules exist, what each one is for, and how they depend on each other. It reflects the code as of 29 November 2026, after the refactoring described in [refactoring-proposal.md](refactoring-proposal.md): 164 modules (about 32,500 lines) plus 28 unit-test files and the browser smoke test; the Python package in `python/`; and the C++ engine in `cpp/`.
 
 The diagrams are written in Mermaid, which GitHub renders. In VS Code they need a Mermaid preview extension.
 
@@ -166,7 +166,7 @@ Two canvases are stacked: `#bg-gl` (the background, WebGL) behind `#canvas` (the
 3. Otherwise, while a run exists, to `RunTool` (pull a part, measure it, select a lever or controller).
 4. Otherwise, to the tool in use, looked up by name: `SelectTool`, `DrawTool` (bar, rack, spring, gear, wheel, propeller), `JoinTool`, `ConstrainTool` (pin, slider), `DimensionTool`, `InitialStateTool`, or one of `PartTools` (delete, mass, motor, lever, PID, lock gear, free).
 
-Each move also sets the drawing's cursor (`updateCursor`, and on a tool change): while editing, the tool's own from `ToolCursor`, unless a copy is being placed or a dimension can be dragged; while running, the run's (grab, grabbing). A change of tool that lasts past the task that made it (not the right-click list's one-click use of a tool) shows its name beside the cursor (`ToolTag`).
+**The cursor** is the browser's, from a set of SVG cursors, one per form (`panels/cursor/cursorSet`, drawn by `cursorArt`): CSS custom properties (`--cursor-tool-bar`, `--cursor-grab`, …), redefined under each drawing style's page class, as tldraw does. The code in charge names a form, and the `Cursor` sets the canvas's `cursor` to it: `ToolController` sets the form `CursorPolicy` gives for what a press at the pointer would do, on every pointer event, key and tool change, and each frame (`FrameLoop`, as parts move under a still pointer); `ChipSession` sets it busy while a run waits for the chips' Python to load (`Cursor.busy`): the wheel over the whole page (`html.cursor-busy`), its eight frames named in turn through `--cursor-loading`. The rest of the page names its forms too: style.css gives the set's arrow by default, the pointing hand on buttons, menus and checkboxes, the text bar on fields, and a form in place of every keyword cursor (number boxes, graph axes, the program windows' title bars); the code and block editors' few cursor rules are overridden with forms (their styles come later on the page); the graph panel sets forms from its code. The images are decoded at start, so none waits when first shown. `CursorLayer` adds only words beside the cursor: the tool's name when the tool changes between two frames while editing (the right-click list's one-click use of a tool, given back within the task, is never seen by a frame), and "Loading Python script…" while busy.
 
 Moves and releases go to the tools with something under way (a part being drawn, a drag, a selection box, a rail's direction, a dimension being dragged).
 
@@ -211,7 +211,7 @@ Sizes are lines of code.
 |---|---:|---|
 | `DesignDocument.ts` | 149 | The design as a document: kept in the browser, brought up to date when read (`normaliseDesign`), its undo history, whether it is saved, its title |
 | `SimulationSession.ts` | 402 | A run: start, play and pause, step in real time through its step gate (the chips' ticks), or replay a recorded episode in its place; rebuild on a setting change, break bars and carry on, stop; its events. The run's setup is its `RunCore` |
-| `ChipSession.ts`, `ChipKeyboard.ts` | 238, 78 | The page's side of the chips: compiles their programs, makes the run's `ChipBank` with each chip on the runtime for its kind (policies in TypeScript, Python in the worker) and puts it in as the step gate, follows rebuilds; asks before running programs that came in a file; whether a program listens to the keyboard, and the keys for the run's chips; each chip's ROS graph as its program reports it (a policy's made here: one node); each chip's console; what happens (snapped wires, errors with their line, a stuck program pausing the run), the status lights and the chips' real-time factor. `ChipKeyboard`: the keyboard as the chips' teleop node (see [Input](#input)); a key still held when the page loses the keyboard is released |
+| `ChipSession.ts`, `ChipKeyboard.ts` | 274, 78 | The page's side of the chips: compiles their programs, makes the run's `ChipBank` with each chip on the runtime for its kind (policies in TypeScript, Python in the worker) and puts it in as the step gate, follows rebuilds; asks before running programs that came in a file; whether a program listens to the keyboard, and the keys for the run's chips; each chip's ROS graph as its program reports it (a policy's made here: one node); each chip's console; telling the cursor when the run starts and stops waiting for the chips' Python to load (not while asking whether to run a file's programs); what happens (snapped wires, errors with their line, a stuck program pausing the run), the status lights and the chips' real-time factor. `ChipKeyboard`: the keyboard as the chips' teleop node (see [Input](#input)); a key still held when the page loses the keyboard is released |
 | `ReplayDriver.ts` | 57 | Replaying a recorded episode: the simulator set to the recorded state (between ticks, linearly, for drawing), each frame recorded as it passes |
 | `Deriver.ts` | 166 | The current derivation, worked out after each edit (or at once for Play), and typesetting it into the equations panel |
 | `History.ts` | 93 | The run's record, frame by frame, for graphs and the joint forces (a replay's frames recorded as they pass) |
@@ -229,8 +229,8 @@ Sizes are lines of code.
 |---|---:|---|
 | `Tool.ts` | 13 | The interface every tool has: `press(w, sp)` |
 | `types.ts` | 16 | `ToolName`, `DrawingKind`, `MeshTarget` |
-| `ToolController.ts` | 340 | Routes pointer and key input (see [Input](#input)); the drawing's cursor for what a press would do, and the tool's name beside it when the tool changes for good |
-| `ToolCursor.ts` | 108 | Each tool's cursor: an arrow, or a crosshair for the drawing tools, with the tool's toolbar icon on a plate, as an SVG image in the page's drawing style (plain, blueprint, pencil); the toolbar's icons, names and keys |
+| `ToolController.ts` | 318 | Routes pointer and key input (see [Input](#input)); in charge of the drawing's cursor form (`updateCursor`, from `CursorPolicy`) |
+| `CursorPolicy.ts` | 57 | Which cursor form fits a point, now: what a press there would do (the tool's own while editing; a copy being placed, a dimension to drag; while running, what `RunTool.press` does: pull, select, or only measure in a replay); `ToolController` sets the cursor to it |
 | `SelectTool.ts` | 169 | Picking (stepping through stacked parts), dragging joints, groups and waypoints, box selection |
 | `DrawTool.ts` | 238 | Drawing bars, racks, springs, gears, wheels and propellers, snapping into mesh |
 | `JoinTool.ts` | 62 | Joining two bodies into one, or separating them |
@@ -259,7 +259,7 @@ Sizes are lines of code.
 | `program/ProgramWindows.ts`, `program/ProgramWindow.ts` | 145, 256 | The chips' program windows, one per chip, in the drawing: each window's corner a point of the world, placed every frame as the view moves (its size in pixels), with a pointer to its chip; dragged by its title bar, resized from its corner, collapsed to its program's name (then scaled with the zoom, its normal size under the mouse); edits committed (one undo step) on Ctrl/⌘+S, on leaving it and on closing; the line or block where the program stopped; following undo |
 | `program/ProgramEditor.ts`, `program/CodeEditorView.ts` | 25, 103 | `ProgramEditor`, what a program window holds (named so as not to clash with CodeMirror's `EditorView`); the Python editor (CodeMirror 6): highlighting, Tab taking a suggestion or indenting by four spaces, long lines scrolled sideways, suggestions at once and on the page (not cut off by the window), the chip's topics completed in strings (and its own completions of fields and methods until Jedi is ready), the error's line marked |
 | `program/pythonHelp.ts` | 198 | Jedi's help in the code editor, as VS Code gives it: completions with their docs beside the list; signature help on `(` and `,` (above the line, the parameter being typed in bold with its description, following the cursor through the call; Esc, leaving the call or the editor closes it; Ctrl/⌘+Shift+Space opens it); hover (300 ms) |
-| `graphs/GraphPanel.ts` | 455 | The graph panel: its state, lazy loading, mouse and placement |
+| `graphs/GraphPanel.ts` | 456 | The graph panel: its state, lazy loading, mouse and placement |
 | `graphs/Plotter.ts` | 576 | Drawing a time graph, a phase plot or a beam diagram on a canvas |
 | `side/SideBar.ts` | 247 | The top block, tool buttons, foldable blocks, the equations panel's fold, sliding panels, the message bar's instruction |
 | `side/SimulationBlock.ts` | 129 | Integrator, step, tolerance, drag, pull stiffness, speed, friction, gravity |
@@ -267,7 +267,10 @@ Sizes are lines of code.
 | `side/ViewBlock.ts`, `side/SoundBlock.ts` | 31, 44 | Labels and following; sound and volume |
 | `side/ProjectFiles.ts` | 261 | Saving, loading and importing designs and projects; exporting a mechanism package for training |
 | `LeverDock.ts` | 196 | The lever dock |
-| `ToolTag.ts` | 68 | The tool's name and key beside the cursor when the tool changes: out to the right for 3 s, then back left into the cursor, following the pointer; styled by the page's drawing style |
+| `cursor/Cursor.ts` | 66 | The drawing's cursor form, set by the code in charge (the input; the chips while Python loads: busy, the wheel page-wide, turned frame by frame); it decides nothing itself |
+| `cursor/cursorSet.ts` | 76 | The cursor set: every form's SVG as a CSS custom property, one block per drawing style, with its hotspot and a system cursor of the same meaning as fallback; installed and decoded at start; `cursorValue(form)`. The whole page names its forms from it (style.css; the graph panel from its code) |
+| `cursor/CursorLayer.ts` | 127 | Words beside the cursor, following the pointer: the tool's name when the tool changes while editing (out 3 s, then back in), what the page is busy with while it is; the toolbar's icons, names and keys |
+| `cursor/cursorArt.ts` | 183 | The cursors' pictures (32 px SVG) with where the click lands: each tool's (arrow or crosshair, its toolbar icon on a plate) and the shapes (arrow, pointing, open and closed hands, move, copy, text bar, two-headed arrows, crosshair, the loading wheel in eight frames), in the page's drawing style (plain, blueprint, pencil) |
 | `StatusBar.ts` | 128 | The status bar (a replay: which episode, how far through; the chips' real-time factor when their programs hold the run back) |
 | `GalleryController.ts` | 211 | The user's saved projects and the examples, as the gallery shows them |
 | `CommandPalette.ts` | 318 | The right-click list's generic and per-part entries, and opening it |
@@ -427,7 +430,7 @@ Its tests (`python/tests/`, pytest) cover the package header, specs and rewards,
 
 ## main.ts
 
-`main.ts` (971 lines) makes the objects in an order where each one's constructor only uses what exists already; everything else is reached through getters, when it is first used. Most of its length is these getters, one per dependency, which keep each class's dependencies explicit. Its own functions coordinate several objects at once:
+`main.ts` (995 lines) makes the objects in an order where each one's constructor only uses what exists already; everything else is reached through getters, when it is first used. Most of its length is these getters, one per dependency, which keep each class's dependencies explicit. Its own functions coordinate several objects at once:
 
 - `designChanged`: after any edit, the design is marked unsaved, the ground gives way under what moved, the design is kept, the equations are derived again and the inspector redrawn.
 - `undo`, `openPreset` (an example), `togglePlay` (ending what editing was under way first).
@@ -436,7 +439,7 @@ Its tests (`python/tests/`, pytest) cover the package header, specs and rewards,
 
 ## Tests
 
-Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.spec.ts` (Playwright), opens every example and runs it, and works the inspector (every kind of part), the side bar learning when to hide, graphs, phase plots, a beam diagram, drawing, undo, pulling, the right-click list (every block's entries), the gallery, the drawing styles, each tool's cursor and its name beside the cursor (in the blueprint style too, and not for the right-click list's one-click use of a tool), a chip wired to a joint whose wire snaps, the code editor (Tab, suggestions, errors) and its Python help (signatures while typing a call, hover, suggestions' docs), a chip driven by the keyboard (and Option for the shortcuts meanwhile), a running chip's ROS graph (and its wire snapping; a chip clicked while it runs), exporting a mechanism package, opening a training run, replaying its episode and loading its checkpoint onto the chip, describing a training run in the spec editor and saving its spec, and (with the Python environment) training on the local server through the editor, followed live, on the built page. It reaches the app through `window.linkageLab`, set at the end of `main.ts`.
+Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.spec.ts` (Playwright), opens every example and runs it, and works the inspector (every kind of part), the side bar learning when to hide, graphs, phase plots, a beam diagram, drawing, undo, pulling, the right-click list (every block's entries), the gallery, the drawing styles, the cursor (each tool's from the set, at once for a tool key and Play, the blueprint style's by the stylesheet alone; the set on the panels, a button, a menu, a number box and a field, in the code editor and on blocks), the tool's name beside it (and not for the right-click list's one-click use of a tool), a run's cursors (arrow, open and closed hand), a replay's (a pointing hand over a part), the loading wheel while the chips' Python loads (on the panels too, turning, with its text, gone once the program runs), a chip wired to a joint whose wire snaps, the code editor (Tab, suggestions, errors) and its Python help (signatures while typing a call, hover, suggestions' docs), a chip driven by the keyboard (and Option for the shortcuts meanwhile), a running chip's ROS graph (and its wire snapping; a chip clicked while it runs), exporting a mechanism package, opening a training run, replaying its episode and loading its checkpoint onto the chip, describing a training run in the spec editor and saving its spec, and (with the Python environment) training on the local server through the editor, followed live, on the built page. It reaches the app through `window.linkageLab`, set at the end of `main.ts`.
 
 | Test | Lines | Covers |
 |---|---:|---|
@@ -461,11 +464,12 @@ Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.
 | `background/weather.test.ts` | 159 | Weather spells, triggers, snow |
 | `background/soundscape.test.ts` | 57 | Background sounds |
 | `render/inkstyle.test.ts` | 130 | Drawing styles and joined-body hover, propellers included |
-| `tools/ToolCursor.test.ts` | 43 | A cursor per tool in each drawing style, its hotspot and fallback, the icon on its plate |
+| `panels/cursor/cursorArt.test.ts` | 72 | A picture per form in each drawing style, where its click lands, the wheel's frames, the icon's classes made attributes; the set: a custom property per form and frame in each style, hotspots and fallbacks |
+| `tools/CursorPolicy.test.ts` | 51 | The cursor for what a press does: editing (the tool, a copy, the background), running (pull, select, arrow, pulling), replaying (measure) |
 | `ui/measure.test.ts` | 53 | Engineering units: prefixes, rounding, fixed width |
 | `ui/hideTiming.test.ts` | 88 | The best delay for given away times; learning, bounds, memory, the cap |
 | `ui/eomLatex.test.ts` | 33 | Typesetting |
-| `e2e/smoke.spec.ts` | 930 | The built page in Chromium (above), with Pyodide served from `node_modules` in place of the CDN |
+| `e2e/smoke.spec.ts` | 1,016 | The built page in Chromium (above), with Pyodide served from `node_modules` in place of the CDN |
 
 ## API reference
 

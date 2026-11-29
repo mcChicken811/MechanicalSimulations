@@ -248,5 +248,6 @@ export class FrameLoop {
     this.app.programWindows.place();
     this.app.statusBar.render();
     this.app.sideBar.blockSummaries();
+    this.app.toolCtl.updateCursor(); // (parts move under a still pointer)
   }
 }

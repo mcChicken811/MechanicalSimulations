@@ -5,6 +5,7 @@
  *
  * @module
  */
+import { cursorValue } from '../cursor/cursorSet';
 import type { History } from '../../app/History';
 import { peak, type BeamQ, type BeamView } from '../../mechanics/beam';
 import { pointLabel, type Design } from '../../mechanics/model';
@@ -166,7 +167,7 @@ export class GraphPanel {
       g.hoverX = e.offsetX;
       g.hoverY = e.offsetY;
       if (g.extra.length) {
-        this.canvas.style.cursor = g.extra.length === 2 ? (this.phaseDrag ? 'grabbing' : 'grab') : 'crosshair';
+        this.canvas.style.cursor = cursorValue(g.extra.length === 2 ? (this.phaseDrag ? 'grabbing' : 'grab') : 'cross');
         if (this.phaseDrag) {
           g.rot = { yaw: this.phaseDrag.yaw + (e.offsetX - this.phaseDrag.x) * 0.01, pitch: Math.max(-1.5, Math.min(1.5, this.phaseDrag.pitch + (e.offsetY - this.phaseDrag.y) * 0.01)) };
         }
@@ -174,7 +175,7 @@ export class GraphPanel {
       }
       const l = g.layout;
       const zone = this.zone(e.offsetX, e.offsetY);
-      this.canvas.style.cursor = g.drag ? (g.drag.mode === 'y' ? 'ns-resize' : 'grabbing') : zone === 'y' ? 'ns-resize' : zone === 'x' && !g.beam ? 'ew-resize' : 'crosshair';
+      this.canvas.style.cursor = cursorValue(g.drag ? (g.drag.mode === 'y' ? 'ns-resize' : 'grabbing') : zone === 'y' ? 'ns-resize' : zone === 'x' && !g.beam ? 'ew-resize' : 'cross');
       if (!g.drag || !l) return;
       const pw = l.W - l.L - l.R;
       if (g.drag.mode === 'pan') this.setEnd(g.drag.end - ((e.offsetX - g.drag.x) / pw) * (l.b - l.a)); // the plot moves with the mouse
