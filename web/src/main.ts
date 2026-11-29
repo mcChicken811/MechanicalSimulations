@@ -655,6 +655,7 @@ const programWindows: ProgramWindows = new ProgramWindows({
   },
   get toScreen() { return (v: Vec) => toScreen(viewport.view, v); },
   get toWorld() { return (p: Vec) => toWorld(viewport.view, p); },
+  get zoom() { return () => viewport.view.scale; },
 });
 $<HTMLCanvasElement>('#canvas').after(programWindows.el); // (under the panels, over the drawing)
 session.on('started', () => programWindows.runChanged());

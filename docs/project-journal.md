@@ -289,6 +289,10 @@ Each bug with its symptom, its cause and the fix.
 
 ### Saturday 29 November: chips and training
 
+**03:10 · Collapsed program windows scale with the drawing**
+- A collapsed program window now grows and shrinks with the zoom, as the drawing does (relative to the zoom it was opened at, kept between 0.2× and 3×), and comes back to its normal size under the mouse; its pointer follows the size it is drawn at. Open windows keep their size in pixels.
+- Tests: 274 unit, 61 in the browser (the window test also zooms a collapsed window out and hovers it).
+
 **03:02 · Program windows in the drawing** → [docs/project-description.md](project-description.md#chips-and-wires), [docs/code-structure.md](code-structure.md#panels-the-page)
 - The program panel (Python and blocks alike) becomes a window per chip that is part of the drawing: its corner is a point of the world, so it pans and zooms with the machine (its size stays in pixels, for the editors' sake), and a dashed pointer runs from its nearest edge to the chip running its program, following the chip as it moves. It drags by its title bar, resizes from its corner, and collapses to a small rectangle with the program's name. The windows lie under the app's panels, as the drawing does.
 - Tests: 274 unit, 61 in the browser (1 new: a window's pointer on its chip, following a zoom, a drag, collapsing and opening out).

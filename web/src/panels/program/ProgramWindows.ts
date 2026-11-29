@@ -79,12 +79,15 @@ export class ProgramWindows {
   /** Place the windows for the view as it is now, and point each at its chip (every frame). */
   place() {
     for (const [chip, w] of this.windows) {
-      const r = w.rect();
-      const t = `translate(${Math.round(r.x)}px, ${Math.round(r.y)}px)`;
-      if (w.el.style.transform !== t) w.el.style.transform = t;
+      const [x, y] = this.app.toScreen(w.at);
+      const t = `${Math.round(x)}px ${Math.round(y)}px`;
+      if (w.el.style.translate !== t) w.el.style.translate = t;
+      const k = w.scale().toFixed(3); // (CSS scales a collapsed window by it, except under the mouse)
+      if (w.el.style.getPropertyValue('--k') !== k) w.el.style.setProperty('--k', k);
       const c = this.app.chips().find((x) => x.id === chip);
       const at = c && this.app.chipAt(c);
-      this.point(chip, at ? this.app.toScreen(at) : null, r);
+      const b = w.el.getBoundingClientRect(); // (as drawn: scaled, or growing back under the mouse)
+      this.point(chip, at ? this.app.toScreen(at) : null, { x: b.left, y: b.top, w: b.width, h: b.height });
     }
   }
 

@@ -291,14 +291,26 @@ test('a program window stays in the drawing as the view moves, drags, collapses 
   const [cx2, cy2] = await chipOnScreen();
   const [px2, py2] = await pointerEnd();
   expect(Math.hypot(px2 - cx2, py2 - cy2)).toBeLessThan(2);
-  // collapsed to a small rectangle with the program's name, and opened out to its size again
+  // collapsed to a small rectangle with the program's name, drawn at the zoom (out, since it opened)
   await win.locator('.pp-fold').click();
   await expect(win).toHaveClass(/collapsed/);
   await expect(win).toContainText('C1 · driver.py');
+  await page.mouse.move(800, 640);
+  await page.waitForTimeout(300);
+  const natural = await win.evaluate((e) => [(e as HTMLElement).offsetWidth, (e as HTMLElement).offsetHeight]);
   const small = await box();
-  expect(small.height).toBeLessThan(50);
-  expect(small.width).toBeLessThan(moved.width);
+  expect(natural[1]).toBeLessThan(50);
+  expect(natural[0]).toBeLessThan(moved.width);
+  expect(small.width).toBeLessThan(natural[0] * 0.9);
   await expect(page.locator('.pw-line')).toBeVisible(); // (still pointing at its chip)
+  // zoomed out further it shrinks with the drawing; under the mouse it is its normal size
+  await page.mouse.wheel(0, 300);
+  await page.waitForTimeout(300);
+  const smaller = await box();
+  expect(smaller.width).toBeLessThan(small.width * 0.95);
+  await page.mouse.move(smaller.x + 4, smaller.y + 4);
+  await page.waitForTimeout(300);
+  expect((await box()).width).toBeCloseTo(natural[0], 0);
   await win.locator('.pp-head').dblclick({ position: { x: 20, y: 10 } });
   await expect(win).not.toHaveClass(/collapsed/);
   expect((await box()).height).toBeCloseTo(moved.height, 0);

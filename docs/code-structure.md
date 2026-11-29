@@ -248,7 +248,7 @@ Sizes are lines of code.
 | `inspector/Inspector.ts` | 534 | Which section shows; a lever's, PID controller's and propeller's inspector; the measurements while it runs |
 | `inspector/JointSection.ts`, `BarSection.ts`, `SpringSection.ts`, `GearSection.ts`, `GroundSection.ts`, `GroupSection.ts`, `ChipSection.ts`, `WireSection.ts` | 38–197 | A section of the inspector per kind of part (a chip's with its program: new, upload, download, files, parameters, console; and its wires; a wire's with its name and length) |
 | `program/BlockEditorView.ts` | 76 | The block editor (Blockly, `zelos`): the toolbox, the chip's wires in its dropdowns, the page's colours, the failed block marked |
-| `program/ProgramWindows.ts`, `program/ProgramWindow.ts` | 136, 232 | The chips' program windows, one per chip, in the drawing: each window's corner a point of the world, placed every frame as the view moves (its size in pixels), with a pointer to its chip; dragged by its title bar, resized from its corner, collapsed to its program's name; edits committed (one undo step) on Ctrl/⌘+S, on leaving it and on closing; the line or block where the program stopped; following undo |
+| `program/ProgramWindows.ts`, `program/ProgramWindow.ts` | 139, 237 | The chips' program windows, one per chip, in the drawing: each window's corner a point of the world, placed every frame as the view moves (its size in pixels), with a pointer to its chip; dragged by its title bar, resized from its corner, collapsed to its program's name (then scaled with the zoom, its normal size under the mouse); edits committed (one undo step) on Ctrl/⌘+S, on leaving it and on closing; the line or block where the program stopped; following undo |
 | `program/ProgramEditor.ts`, `program/CodeEditorView.ts` | 25, 84 | `ProgramEditor`, what a program window holds (named so as not to clash with CodeMirror's `EditorView`); the Python editor (CodeMirror 6): highlighting, completion of the chip's topics and message fields, the error's line marked |
 | `graphs/GraphPanel.ts` | 455 | The graph panel: its state, lazy loading, mouse and placement |
 | `graphs/Plotter.ts` | 576 | Drawing a time graph, a phase plot or a beam diagram on a canvas |
@@ -415,7 +415,7 @@ Its tests (`python/tests/`, pytest) cover the package header, specs and rewards,
 
 ## main.ts
 
-`main.ts` (949 lines) makes the objects in an order where each one's constructor only uses what exists already; everything else is reached through getters, when it is first used. Most of its length is these getters, one per dependency, which keep each class's dependencies explicit. Its own functions coordinate several objects at once:
+`main.ts` (950 lines) makes the objects in an order where each one's constructor only uses what exists already; everything else is reached through getters, when it is first used. Most of its length is these getters, one per dependency, which keep each class's dependencies explicit. Its own functions coordinate several objects at once:
 
 - `designChanged`: after any edit, the design is marked unsaved, the ground gives way under what moved, the design is kept, the equations are derived again and the inspector redrawn.
 - `undo`, `openPreset` (an example), `togglePlay` (ending what editing was under way first).
@@ -449,7 +449,7 @@ Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.
 | `ui/measure.test.ts` | 53 | Engineering units: prefixes, rounding, fixed width |
 | `ui/hideTiming.test.ts` | 88 | The best delay for given away times; learning, bounds, memory, the cap |
 | `ui/eomLatex.test.ts` | 33 | Typesetting |
-| `e2e/smoke.spec.ts` | 658 | The built page in Chromium (above), with Pyodide served from `node_modules` in place of the CDN |
+| `e2e/smoke.spec.ts` | 670 | The built page in Chromium (above), with Pyodide served from `node_modules` in place of the CDN |
 
 ## API reference
 

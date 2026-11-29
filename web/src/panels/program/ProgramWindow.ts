@@ -1,9 +1,10 @@
 /**
  * A chip's program window: its program in its editor (the code editor for Python, the block editor
  * for blocks), with the chip's console under it. It sits in the drawing, not on the screen: its
- * corner is a point of the world, so it moves with the machine as the view pans and zooms (its
- * size stays in pixels, so the editor stays readable). Drag its title bar to move it, its corner to
- * resize it; it collapses to a small rectangle with the program's name. Edits join the drawing
+ * corner is a point of the world, so it moves with the machine as the view pans and zooms (open,
+ * its size stays in pixels, so the editor stays readable). Drag its title bar to move it, its corner
+ * to resize it; it collapses to a small rectangle with the program's name, which grows and shrinks
+ * with the zoom as the drawing does, and comes back to its normal size under the mouse. Edits join the drawing
  * (one undo step) when committed: on Ctrl/⌘+S, on leaving the window, and on closing it; they
  * apply at the next Play.
  *
@@ -35,6 +36,8 @@ export interface ProgramWindowApp {
   /** World ↔ screen (px), with the view as it is now. */
   readonly toScreen: (v: Vec) => Vec;
   readonly toWorld: (p: Vec) => Vec;
+  /** The view's zoom (px per m). */
+  readonly zoom: () => number;
 }
 
 /** A program's name, as its collapsed window shows it. */
@@ -48,6 +51,8 @@ export class ProgramWindow {
   readonly el: HTMLDivElement;
   /** The window's top-left corner, in the world (m). */
   at: Vec;
+  /** The zoom it was opened at: collapsed, it is drawn at the zoom now over this. */
+  readonly openedAt: number;
   collapsed = false;
   private editor: ProgramEditor | null = null;
   /** The program as last committed (or opened). */
@@ -64,6 +69,7 @@ export class ProgramWindow {
     private readonly raise: (w: ProgramWindow) => void,
   ) {
     this.at = at;
+    this.openedAt = app.zoom();
     this.el = document.createElement('div');
     this.el.className = 'program-window panel';
     this.el.dataset.chip = String(chip);
@@ -135,10 +141,9 @@ export class ProgramWindow {
     }
   }
 
-  /** Where the window is on screen now, and its size (px). */
-  rect(): { x: number; y: number; w: number; h: number } {
-    const [x, y] = this.app.toScreen(this.at);
-    return { x, y, w: this.el.offsetWidth, h: this.el.offsetHeight };
+  /** How much a collapsed window is scaled for the zoom now (1 open). */
+  scale(): number {
+    return this.collapsed ? Math.min(3, Math.max(0.2, this.app.zoom() / this.openedAt)) : 1;
   }
 
   /** Keep the edits: the chip's program becomes the edited one. */

@@ -2106,6 +2106,8 @@ html[class*='theme-'] input[type='range'] {
   position: absolute;
   left: 0;
   top: 0;
+  transform-origin: 0 0;
+  transition: scale 0.15s ease-out; /* (only the scale: the position follows the view every frame) */
   pointer-events: auto;
   width: 560px;
   height: 440px;
@@ -2156,14 +2158,20 @@ html[class*='theme-'] input[type='range'] {
   gap: 6px;
 }
 
-/* collapsed: a small rectangle with the program's name (the size it had comes back when opened out) */
+/* collapsed: a small rectangle with the program's name, scaled with the zoom like the drawing (--k,
+   set each frame) and its normal size under the mouse; the size it had open comes back when opened out */
 .program-window.collapsed {
+  scale: var(--k, 1);
   width: auto !important;
   height: auto !important;
   min-width: 0;
   min-height: 0;
   resize: none;
   padding: 5px 8px;
+}
+
+.program-window.collapsed:hover {
+  scale: 1;
 }
 
 .program-window.collapsed .pp-body,
