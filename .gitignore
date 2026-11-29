@@ -3,3 +3,14 @@ node_modules/
 docs/api/
 test-results/
 playwright-report/
+# Python: the virtual environment, caches, builds
+python/.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+# C++ builds
+cpp/build/
+# training runs written by the tools
+runs/
+# Vite and Vitest caches
+.vite/

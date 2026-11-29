@@ -9,12 +9,12 @@
     "**/*.test.ts"
   ],
   "tsconfig": "tsconfig.json",
-  "out": "docs/api",
-  "readme": "README.md",
+  "out": "../docs/api",
+  "readme": "../README.md",
   "projectDocuments": [
-    "docs/introduction.md",
-    "docs/code-structure.md",
-    "docs/code-style.md"
+    "../docs/introduction.md",
+    "../docs/code-structure.md",
+    "../docs/code-style.md"
   ],
   "sort": [
     "source-order"

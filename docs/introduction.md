@@ -10,13 +10,14 @@
 
 | Path | What it holds |
 |---|---|
-| `src/` | All source code, one job per class (see [code-structure.md](code-structure.md)). `app/` holds the app's state and lifecycle (the document, the run, the view), `tools/` the input on the drawing, `panels/` the page's panels, `render/` the drawing of the machine, `background/` the backgrounds, `audio/` the sound, `ui/` small widgets and the examples, `mechanics/` the physics, `cas/` the algebra kernel; `main.ts` puts them together. Tests sit beside the code as `*.test.ts`. |
-| `dist/index.html` | The built app, one file with everything inside. It is committed, so it runs straight after cloning. |
+| `web/` | The web app, the whole of what the browser runs; every `npm` command runs from here. |
+| `web/src/` | All of its source code, one job per class (see [code-structure.md](code-structure.md)). `app/` holds the app's state and lifecycle (the document, the run, the view), `tools/` the input on the drawing, `panels/` the page's panels, `render/` the drawing of the machine, `background/` the backgrounds, `audio/` the sound, `ui/` small widgets and the examples, `mechanics/` the physics, `cas/` the algebra kernel; `main.ts` puts them together. Tests sit beside the code as `*.test.ts`. |
+| `web/dist/index.html` | The built app, one file with everything inside. It is committed, so it runs straight after cloning. |
 | `docs/` | The documentation listed below. |
 | `docs/api/` | The generated API reference (made by `npm run docs`, not committed). |
-| `e2e/` | The browser smoke test (Playwright): every example opens and runs, and the main ways of working with the app, on the built page. |
-| `tools/docs/` | The TypeDoc package used by `npm run docs` (kept apart because it needs TypeScript 6). |
-| `package.json`, `tsconfig.json`, `vite.config.ts`, `playwright.config.ts`, `typedoc.json` | Scripts and dependencies; compiler, build and test settings; smoke test settings; API reference settings. |
+| `web/e2e/` | The browser smoke test (Playwright): every example opens and runs, and the main ways of working with the app, on the built page. |
+| `web/tools/docs/` | The TypeDoc package used by `npm run docs` (kept apart because it needs TypeScript 6). |
+| `web/package.json`, `tsconfig.json`, `vite.config.ts`, `playwright.config.ts`, `typedoc.json` | Scripts and dependencies; compiler, build and test settings; smoke test settings; API reference settings. |
 
 ## Documentation
 
@@ -37,31 +38,33 @@
 
 ## Commands
 
-To just use the app, open `dist/index.html` in a browser; nothing else is needed.
+To just use the app, open `web/dist/index.html` in a browser; nothing else is needed.
 
 To work on the code you need [Node.js](https://nodejs.org/) 22.12 or newer. Install once:
 
 ```bash
 git clone https://github.com/mcChicken811/MechanicalSimulations.git
-cd MechanicalSimulations
+cd MechanicalSimulations/web
 npm install
 ```
 
+Run these from `web/`:
+
 | Command | What it does |
 |---|---|
-| `npm run dev` | Starts a development server (usually http://localhost:5173) that reloads on every change in `src/`. |
-| `npm run build` | Type-checks, then builds `dist/index.html`. Run it after changing the source, before committing. |
+| `npm run dev` | Starts a development server (usually http://localhost:5173) that reloads on every change in `web/src/`. |
+| `npm run build` | Type-checks, then builds `web/dist/index.html`. Run it after changing the source, before committing. |
 | `npm test` | Runs all the unit tests once (Vitest). |
 | `npm run test:e2e` | Builds, then runs the browser smoke test (Playwright, in Chromium). Run it before committing a change to the app. |
 | `npm run typecheck` | Type-checks without building. |
-| `npm run preview` | Serves the built `dist/` locally. |
-| `npm run docs` | Generates the API reference into `docs/api/`. The first run installs TypeDoc into `tools/docs/`. |
+| `npm run preview` | Serves the built `web/dist/` locally. |
+| `npm run docs` | Generates the API reference into `docs/api/`. The first run installs TypeDoc into `web/tools/docs/`. |
 
-**Running some tests:** Vitest runs from `src/`, so name test files relative to it, for example `npx vitest run mechanics/beam`. Use `npx vitest` to rerun tests as files change.
+**Running some tests:** Vitest runs from `web/src/`, so name test files relative to it, for example `npx vitest run mechanics/beam`. Use `npx vitest` to rerun tests as files change.
 
-**The smoke test** opens `dist/index.html` from disk, so build first (`npm run test:e2e` does). Playwright is pinned to 1.61, whose Chromium is revision 1228; if that browser isn't installed, `npx playwright install chromium` fetches it. `npx playwright test -g "Tower Bridge"` runs the tests whose names match.
+**The smoke test** opens `web/dist/index.html` from disk, so build first (`npm run test:e2e` does). Playwright is pinned to 1.61, whose Chromium is revision 1228; if that browser isn't installed, `npx playwright install chromium` fetches it. `npx playwright test -g "Tower Bridge"` runs the tests whose names match.
 
-**Opening the source page directly won't work:** `src/index.html` loads TypeScript, which only the dev server or the build can compile. Use `npm run dev`, or build and open `dist/index.html`.
+**Opening the source page directly won't work:** `web/src/index.html` loads TypeScript, which only the dev server or the build can compile. Use `npm run dev`, or build and open `web/dist/index.html`.
 
 ## Keeping the documentation current
 

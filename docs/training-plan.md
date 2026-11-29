@@ -97,8 +97,8 @@ What an engine needs to run a design, written by the browser (`exportPackage`, D
 | **Settings** | integrator, step, tolerance, gravity, air drag, friction, ground; the initial state (q, q̇ after the initial rates are applied and projected) |
 | **Chips** | each chip's manifest, anchors, wires (ends, lengths) and sensor specs |
 
-- **Equations as tables.** Every equation is stored the way [codegen.ts](../src/cas/codegen.ts) already reduces it: a list of atoms (sin, cos or a power of a linear combination of coordinates), computed once per evaluation, then each output as a sum of terms (a coefficient, parameter indices, atom indices). An engine evaluates the tables directly. No compiler is needed, so the Python package installs like any other.
-- **Parameters stay adjustable.** Masses, bar lengths, gear radii, spring stiffnesses, gravity and motor torques are symbolic parameters of the derivation ([derive.ts](../src/mechanics/derive.ts)), so an engine can vary them per episode without deriving again. A change of topology needs a new package.
+- **Equations as tables.** Every equation is stored the way [codegen.ts](../web/src/cas/codegen.ts) already reduces it: a list of atoms (sin, cos or a power of a linear combination of coordinates), computed once per evaluation, then each output as a sum of terms (a coefficient, parameter indices, atom indices). An engine evaluates the tables directly. No compiler is needed, so the Python package installs like any other.
+- **Parameters stay adjustable.** Masses, bar lengths, gear radii, spring stiffnesses, gravity and motor torques are symbolic parameters of the derivation ([derive.ts](../web/src/mechanics/derive.ts)), so an engine can vary them per episode without deriving again. A change of topology needs a new package.
 - **The container:** an uncompressed zip (`.llpkg`) of a JSON header and `.npy` arrays: the same container as recorded episodes, written and read by one small module in TypeScript and by NumPy in Python. An 80-link ring (93,000 terms) is a few MB.
 
 ## The training spec
@@ -257,11 +257,11 @@ A third program kind, beside Python and blocks: `PolicyProgram` implements `Chip
 
 **Layers:** `training/` sits beside `programs/`: it knows `mechanics/` and nothing above it; it uses `fetch` and `WebSocket` and no other DOM.
 
-**C++ (`engine/`, new):** `tables.hpp` (evaluation), `simulator.hpp` (state, KKT, projection, bookkeeping), `elements/` (one file per force element), `stepper.hpp`, `chips.hpp` (sensors, wires, I/O, ticks), `batch.hpp` (`BatchEnv`, the thread pool), `fdlibm/`, `bindings.cpp` (nanobind), `tests/`.
+**C++ (`cpp/`, new):** `tables.hpp` (evaluation), `simulator.hpp` (state, KKT, projection, bookkeeping), `elements/` (one file per force element), `stepper.hpp`, `chips.hpp` (sensors, wires, I/O, ticks), `batch.hpp` (`BatchEnv`, the thread pool), `fdlibm/`, `bindings.cpp` (nanobind), `tests/`.
 
 **Python (`python/linkage_lab/`, new):** as in [The Python package](#the-python-package).
 
-**Repository:** `engine/` and `python/` at the top level, beside `src/`; their builds are separate from the app's, and the app's build does not need them.
+**Repository:** three top-level folders, one per language: `web/` (the app), `python/` and `cpp/`. Their builds are separate; the app's build needs neither of the others.
 
 ## Interfaces
 
@@ -345,7 +345,7 @@ Numbered after the chips plan's phases; the [roadmap](programmable-chips-plan.md
 | **T4. Policies on chips** | `PolicyProgram`, Load onto chip…, manifest checks, Check in browser. The offline loop is complete: describe, train, look back, deploy. |
 | **T5. The local server** | `linkage-lab serve` serving the app; authentication; `RunManager`; the API and the live channel; `ServerSource`; Start, Stop, Pause in the panel; the live environment. |
 | **T6. The spec editor** | The Training panel's forms; reward terms and endings from blocks (with chips phase C5 done). |
-| **T7. The C++ engine** | `engine/`, the conformance suite, `BatchEnv` with threads, `CppEngine`, wheels. Measured against Node; the numbers go in the journal. |
+| **T7. The C++ engine** | `cpp/`, the conformance suite, `BatchEnv` with threads, `CppEngine`, wheels. Measured against Node; the numbers go in the journal. |
 | **T8. Compiled equations** (if needed) | Generating and compiling C++ for a design's equations, for big mechanisms. |
 
 ## Risks

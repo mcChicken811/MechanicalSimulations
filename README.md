@@ -15,7 +15,7 @@ You only need Git and a web browser:
 git clone https://github.com/mcChicken811/MechanicalSimulations.git
 ```
 
-Then open `MechanicalSimulations/dist/index.html` in your browser, for example by double-clicking it. That's all: the page is one self-contained file and needs no install, server or internet connection.
+Then open `MechanicalSimulations/web/dist/index.html` in your browser, for example by double-clicking it. That's all: the page is one self-contained file and needs no install, server or internet connection.
 
 To change the code, follow the installation steps below.
 
@@ -25,9 +25,11 @@ You need [Node.js](https://nodejs.org/) **22.12 or newer**, which includes npm.
 
 ```bash
 git clone https://github.com/mcChicken811/MechanicalSimulations.git
-cd MechanicalSimulations
+cd MechanicalSimulations/web
 npm install
 ```
+
+The web app lives in `web/`; run every `npm` command below from there.
 
 ### Open it as a single file
 
@@ -35,9 +37,9 @@ npm install
 npm run build
 ```
 
-This writes one self-contained file, `dist/index.html`, which is committed to the repository so that it works straight after cloning. The scripts, styles and math fonts are all inside it. Open it directly in a browser by double-clicking it; it needs no server and no internet connection, so you can copy it anywhere. Run `npm run build` again after changing the source.
+This writes one self-contained file, `web/dist/index.html`, which is committed to the repository so that it works straight after cloning. The scripts, styles and math fonts are all inside it. Open it directly in a browser by double-clicking it; it needs no server and no internet connection, so you can copy it anywhere. Run `npm run build` again after changing the source.
 
-`src/index.html` is the source page and won't work if you open it directly, because browsers can't run the TypeScript it loads.
+`web/src/index.html` is the source page and won't work if you open it directly, because browsers can't run the TypeScript it loads.
 
 ### Development server
 
@@ -45,7 +47,7 @@ This writes one self-contained file, `dist/index.html`, which is committed to th
 npm run dev
 ```
 
-Open the address it prints (usually http://localhost:5173). The page reloads when you edit files in `src/`.
+Open the address it prints (usually http://localhost:5173). The page reloads when you edit files in `web/src/`.
 
 ### Other scripts
 
@@ -54,7 +56,7 @@ Open the address it prints (usually http://localhost:5173). The page reloads whe
 | `npm test` | Runs the unit tests (Vitest). |
 | `npm run test:e2e` | Builds, then runs the browser smoke test (Playwright). |
 | `npm run typecheck` | Type-checks the project without building. |
-| `npm run preview` | Serves the built `dist/` folder locally. |
+| `npm run preview` | Serves the built `web/dist/` folder locally. |
 | `npm run docs` | Generates the API reference from the code's doc comments (TypeDoc) into `docs/api/`; open `docs/api/index.html`. |
 
 ## Documentation
@@ -72,20 +74,21 @@ Open the address it prints (usually http://localhost:5173). The page reloads whe
 ## Project layout
 
 ```
-src/
-  main.ts       the composition root: makes the objects, connects them, starts the frame loop
-  app/          the app's state and lifecycle: document and undo, the run, equations, view, selection, frame loop
-  tools/        input on the drawing: one class per tool, and what routes input to them
-  panels/       the page: inspector, graphs, side-panel blocks, lever dock, status bar, gallery, right-click list
-  render/       drawing the machine: the scene, a renderer per kind of part, blueprint and pencil styles
-  background/   scenes, weather and the WebGL painter
-  audio/        sound effects and the soundscape
-  ui/           small widgets, the equations panel and the example mechanisms
-  mechanics/    design model, equation derivation, simulator (force elements, integrators), beam analysis, tests
-  cas/          small computer-algebra kernel: trig polynomials, LaTeX, code generation
-e2e/            the browser smoke test (Playwright)
-docs/           introduction, project description, code structure, journal, reports
-dist/           the built app: one self-contained index.html
+web/              the web app (TypeScript): everything the browser runs
+  src/
+    main.ts       the composition root: makes the objects, connects them, starts the frame loop
+    app/          the app's state and lifecycle: document and undo, the run, equations, view, selection, frame loop
+    tools/        input on the drawing: one class per tool, and what routes input to them
+    panels/       the page: inspector, graphs, side-panel blocks, lever dock, status bar, gallery, right-click list
+    render/       drawing the machine: the scene, a renderer per kind of part, blueprint and pencil styles
+    background/   scenes, weather and the WebGL painter
+    audio/        sound effects and the soundscape
+    ui/           small widgets, the equations panel and the example mechanisms
+    mechanics/    design model, equation derivation, simulator (force elements, integrators), beam analysis, tests
+    cas/          small computer-algebra kernel: trig polynomials, LaTeX, code generation
+  e2e/            the browser smoke test (Playwright)
+  dist/           the built app: one self-contained index.html
+docs/             introduction, project description, code structure, journal, plans, reports
 ```
 
 ## License

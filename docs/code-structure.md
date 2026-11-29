@@ -1,6 +1,6 @@
 # Code structure
 
-How the source in `src/` fits together: which modules exist, what each one is for, and how they depend on each other. It reflects the code as of 28 November 2026, after the refactoring described in [refactoring-proposal.md](refactoring-proposal.md): 99 modules (about 23,800 lines) plus 12 unit-test files and the browser smoke test (about 3,100 lines).
+How the web app's source in `web/src/` fits together: which modules exist, what each one is for, and how they depend on each other. It reflects the code as of 28 November 2026, after the refactoring described in [refactoring-proposal.md](refactoring-proposal.md): 99 modules (about 23,800 lines) plus 12 unit-test files and the browser smoke test (about 3,100 lines).
 
 The diagrams are written in Mermaid, which GitHub renders. In VS Code they need a Mermaid preview extension.
 
@@ -323,7 +323,7 @@ Sizes are lines of code.
 
 ## Tests
 
-Unit tests (Vitest) sit beside the code. The browser smoke test, `e2e/smoke.spec.ts` (Playwright), opens every example and runs it, and works the inspector (every kind of part), the side bar learning when to hide, graphs, phase plots, a beam diagram, drawing, undo, pulling, the right-click list (every block's entries), the gallery and the drawing styles on the built page. It reaches the app through `window.linkageLab`, set at the end of `main.ts`.
+Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.spec.ts` (Playwright), opens every example and runs it, and works the inspector (every kind of part), the side bar learning when to hide, graphs, phase plots, a beam diagram, drawing, undo, pulling, the right-click list (every block's entries), the gallery and the drawing styles on the built page. It reaches the app through `window.linkageLab`, set at the end of `main.ts`.
 
 | Test | Lines | Covers |
 |---|---:|---|
@@ -346,8 +346,8 @@ Unit tests (Vitest) sit beside the code. The browser smoke test, `e2e/smoke.spec
 
 `npm run docs` generates an HTML reference of every module, class, function and type from the code's `/** … */` doc comments, with [TypeDoc](https://typedoc.org). It writes to `docs/api/` (not committed); open `docs/api/index.html`.
 
-- **Configuration:** `typedoc.json` at the root.
-- **Its own TypeScript:** TypeDoc needs TypeScript 6, while the app builds with TypeScript 7, so TypeDoc lives in its own small package, `tools/docs/`, which `npm run docs` installs on first use. TypeScript 6 is stricter about types inferred in a cycle, which is why the objects in `main.ts` have their types written out.
+- **Configuration:** `web/typedoc.json`.
+- **Its own TypeScript:** TypeDoc needs TypeScript 6, while the app builds with TypeScript 7, so TypeDoc lives in its own small package, `web/tools/docs/`, which `npm run docs` installs on first use. TypeScript 6 is stricter about types inferred in a cycle, which is why the objects in `main.ts` have their types written out.
 - **Module descriptions:** a file's opening doc comment describes the module only if it ends with an `@module` tag. Every file has one; give new files one too, or the comment attaches to the first export instead.
 
 ## Where it is still tangled

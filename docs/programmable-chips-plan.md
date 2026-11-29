@@ -223,7 +223,7 @@ if __name__ == '__main__':
 
 ## Running in step
 
-The simulator steps in bursts: each frame it runs the whole steps of real time owed since the last (about 16 at 60 Hz, [SimulationSession.advance](../src/app/SimulationSession.ts)). A program left to run beside it would see time jump and act late by different amounts each run. So the run never steps past a chip's tick until the chip has answered it.
+The simulator steps in bursts: each frame it runs the whole steps of real time owed since the last (about 16 at 60 Hz, [SimulationSession.advance](../web/src/app/SimulationSession.ts)). A program left to run beside it would see time jump and act late by different amounts each run. So the run never steps past a chip's tick until the chip has answered it.
 
 ```mermaid
 sequenceDiagram

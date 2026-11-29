@@ -264,6 +264,11 @@ Each bug with its symptom, its cause and the fix.
 
 ## Change log
 
+### Saturday 29 November: chips and training
+
+**00:04 · The web app moves into `web/`**
+- The repository now has one top-level folder per language, as the training plan needs: `web/` (the app: `src/`, `e2e/`, `dist/`, its package and settings), with `python/` and `cpp/` to come. Every `npm` command runs from `web/`, and the built app is `web/dist/index.html`. Nothing in the app changed: 222 unit tests and 48 browser tests pass from the new place.
+
 ### Friday 28 November: interface, files, backgrounds and rendering
 
 **23:50 · Training plan, and one roadmap with the chips** → [docs/training-plan.md](training-plan.md), [docs/programmable-chips-plan.md](programmable-chips-plan.md#roadmap-chips-then-training)

@@ -19,7 +19,7 @@ The examples include a **human leg swing** built from the biomechanics literatur
 - **Swing:** passive, as in Mochon & McMahon's ballistic walking (J. Biomech., 1980).
 - **Extension stop:** the posterior capsule, modelled as a tension-only spring that goes taut at full extension.
 
-The sources and every assumption are listed in the comment above `humanLeg` in `src/ui/presets.ts`.
+The sources and every assumption are listed in the comment above `humanLeg` in `web/src/ui/presets.ts`.
 
 There is also a **whole human hand**, flattened into the plane of the palm as in planar grasping models. All five digits bend at every joint, but within the drawing plane: the fingers curl towards the thumb and the thumb towards the fingers.
 - **Bones:** phalanx lengths and widths, and the knuckle positions on the palm, from Cerruti et al. (IEEE ICRA 2015), scaled to a 19 cm hand.
@@ -286,7 +286,7 @@ Other controls:
     - **What counts as coming back:** resting on the panel for 0.3 s, pressing on it, or reaching it within 1.5 s of bringing it out from the edge. Passing over it, or flinging the mouse against the edge, does not.
     - **Fixed:** the message bar and the status bar keep 3 seconds: they are read, not used with the mouse, so how long you stay away from them says nothing.
   - **Coming out by themselves:** the message bar comes out whenever there's something new to say, and the inspector whenever you pick a different part to inspect.
-  - **Messages:** every message goes through one place, the message system (`src/ui/messages.ts`). There is the standing instruction for what you are doing (the tool, a pick half done, running or paused) and passing notices (copied, a bar broke, warnings), shown long enough to read before the instruction returns. Simulation errors also appear there in red, besides in the status bar.
+  - **Messages:** every message goes through one place, the message system (`web/src/ui/messages.ts`). There is the standing instruction for what you are doing (the tool, a pick half done, running or paused) and passing notices (copied, a bar broke, warnings), shown long enough to read before the instruction returns. Simulation errors also appear there in red, besides in the status bar.
   - **Never while in use:** a panel stays while the mouse is over it, while a press that began on it is held (dragging a slider or number box out past its edge), and while the keyboard is in one of its boxes or menus.
 - **Right-click** the drawing for a search list of everything in the side panel: tools, Play, Step and Reset, every setting and switch (beam colouring, deflection, breaking, friction, ground…), sliders and number boxes, and the examples.
   - **Opening:** the list opens at the mouse with its search box ready, so just type. Every word must appear in an entry, and entries that start with what you typed come first. A check mark shows what is on, and shortcuts and current values show on the right.
