@@ -146,12 +146,13 @@ export class SideBar {
       this.showEomFolded(folded);
       localStorage.setItem(EOM_KEY, String(!folded));
     });
-    // the panels used with the mouse learn when to go from how long this user stays away from them
+    // the panels used with the mouse (the side bar, equations, inspector, lever dock) learn when to go from how long this user stays away from them
     // (ui/hideTiming.ts); the inspector is read without the mouse too, so never sooner than 3 s;
     // the message bar and status bar, only read, keep 3 s
     const learned = (name: string, o: Partial<AdaptiveOptions> = {}) => new AdaptiveHideTiming(new LocalAwayStore(`linkage-lab:away:${name}`), o);
     autoHide(this.eomWrap, 'right', { part: 'start', timing: learned('equations') });
     autoHide($<HTMLElement>('#toolbar'), 'left', { timing: learned('side-bar') });
+    autoHide($<HTMLElement>('#levers'), 'bottom', { part: 'span', timing: learned('levers') }); // the lever dock: down, off the bottom edge alongside it
     // the status bar (down, off the bottom edge) and the inspector (the bottom of the right edge)
     autoHide(this.app.statusEl, 'bottom');
     this.app.inspectorPanel = autoHide(this.app.inspectorEl, 'right', { part: 'end', timing: learned('inspector', { min: 3 }) });

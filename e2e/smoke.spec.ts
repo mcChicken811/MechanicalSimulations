@@ -223,3 +223,32 @@ test('the side bar learns when to hide from how long the user stays away', async
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('linkage-lab:away:side-bar') ?? '[]').length)).toBe(13);
   expect(errors).toEqual([]);
 });
+
+test('the lever dock slides away and comes back like the other panels', async ({ page }) => {
+  const errors = await open(page);
+  const drone = presets.findIndex((p) => p.name.startsWith('Twin-rotor drone'));
+  const dock = page.locator('#levers');
+  /** The bottom tabs shown under the dock's span (the status bar has one on the same edge, further left). */
+  const tabsUnder = (x0: number, x1: number) =>
+    page.evaluate(([a, b]) => [...document.querySelectorAll('.edge-tab.bottom.shown')].filter((t) => { const r = t.getBoundingClientRect(); const c = (r.left + r.right) / 2; return c >= a && c <= b; }).length, [x0, x1]);
+  await openExample(page, drone);
+  await page.mouse.move(600, 300);
+  await expect(dock).toBeVisible();
+  await page.waitForTimeout(3600);
+  await expect(dock).toHaveClass(/away-bottom/); // gone after the delay (3 s to begin with)
+  const span = await dock.evaluate((el) => { const r = el.getBoundingClientRect(); return [r.left, r.right]; });
+  expect(await tabsUnder(span[0], span[1])).toBe(1);
+  const box = { x: span[0], width: span[1] - span[0] };
+  await page.mouse.move(box.x + box.width / 2, 895); // the bottom edge, alongside it
+  await expect(dock).not.toHaveClass(/away-bottom/);
+  // an example with no levers: no dock, and no tab for it
+  await openExample(page, presets.findIndex((p) => p.name === 'Four-bar linkage'));
+  await expect(dock).toBeHidden();
+  await page.waitForTimeout(3600);
+  expect(await tabsUnder(span[0], span[1])).toBe(0);
+  // levers again: out it comes
+  await openExample(page, drone);
+  await expect(dock).toBeVisible();
+  await expect(dock).not.toHaveClass(/away-bottom/);
+  expect(errors).toEqual([]);
+});

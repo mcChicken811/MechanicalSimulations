@@ -273,12 +273,13 @@ Other controls:
     - the equations panel to the right;
     - the inspector to the right;
     - the message bar up;
-    - the status bar down.
+    - the status bar down;
+    - the lever dock down (when there are levers).
   - **Bringing them back:** move the mouse to the panel's part of its edge and it slides back in, going again the same while after the mouse leaves. Each part:
     - the side bar and the equations panel: the top of their edge, down to the panel's height or 40% of the screen;
     - the inspector: the bottom of the right edge;
-    - the message bar and the status bar: the stretch of the top or bottom edge alongside them.
-  - **Learning when to go:** the side bar, the equations panel and the inspector learn how long to wait from how you use them. Each keeps how long you stay away after leaving it (your last 60 times, in the browser; an hour away counts as a minute), and waits as long as is worth it:
+    - the message bar, the status bar and the lever dock: the stretch of the top or bottom edge alongside them.
+  - **Learning when to go:** the side bar, the equations panel, the inspector and the lever dock learn how long to wait from how you use them. Each keeps how long you stay away after leaving it (your last 60 times, in the browser; an hour away counts as a minute), and waits as long as is worth it:
     - **The trade-off:** a panel left out while you are away is in the way a little all the time; one that has gone costs you a trip to the edge if you come back. Coming back once is counted as worth 5 seconds of a panel in the way. So if you usually come back within a few seconds, it waits for you; if you usually go off and work on the drawing, it goes sooner.
     - **How:** it picks the wait with the least expected cost over your recent times, the latest counting most (half as much after 20 more), as for deciding when to spin down an idle disk (Krishnan, Long and Vitter, 1995).
     - **Bounds:** 1.5 to 12 seconds (the inspector never less than 3, as you read it without the mouse). It keeps 3 seconds until it has 8 times to go on.
@@ -475,6 +476,7 @@ The equations panel shows the torque. To drive a bar, such as a crank, join a ge
 - **Working it:** drag the handle up for forward (anticlockwise), down for reverse, or leave it in the middle for none. Double-click the slot to centre it. It works while the simulation runs, and the lever on the housing tilts to match.
 - **Torque:** τ = position × scale, where the position runs from −1 to +1 and the **scale** is the torque at full throw. Select the lever, by clicking it on the housing or the label above its control, to set the scale and colour, centre it or remove it. While a motor has a lever, the lever sets its torque in place of the gear inspector's torque.
 - **Speed:** with a no-load speed Ω, the falloff stays b = scale/Ω as the lever moves, as in a DC motor whose voltage the lever sets. So the lever sets the top speed too, position × Ω, and in the middle the motor brakes against being turned.
+- **Out of the way:** like the other panels, the dock slides down off the bottom edge when the mouse has been away from it a while, learning how long from how you use it (see *Learning when to go*); the bottom edge alongside it brings it back. It stays while a lever is held.
 - **Many levers:** their controls line up side by side. When there are more than fit, the dock scrolls sideways (with a trackpad, the scroll bar, or the mouse wheel), and the edges with controls scrolled out of view fade out.
 - **Under the hood:** moving a lever while the simulation runs only changes the torque parameter, so nothing is derived again and the motion carries on smoothly.
 

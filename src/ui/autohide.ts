@@ -11,6 +11,9 @@
  *    in the panel's part of it, brings it back (as does `show()`, for news: a new message, a part
  *    picked to inspect), and it goes again 3 s after the mouse leaves (or never comes over it).
  *
+ * A panel its owner hides (`hidden`, as the lever dock with no levers) neither slides nor shows its
+ * tab meanwhile; shown again, it comes out and goes after the delay as usual.
+ *
  * Its part of the edge: 'start' runs from the top (or left) down to the panel's far side, or 40 %
  * of the screen if that is more; 'end' the same from the bottom (or right); 'span' just alongside
  * the panel. Two panels on one edge (the equations at the top right, the inspector at the bottom
@@ -109,7 +112,7 @@ export function autoHide(el: HTMLElement, side: Side, opts: { timing?: HideTimin
     }, timing.delay());
   };
   const hide = () => {
-    if (hidden) return;
+    if (hidden || el.hidden) return; // (hidden by its owner: nothing to slide away)
     placeTab();
     hidden = true;
     el.classList.add(`away-${side}`);
@@ -169,6 +172,18 @@ export function autoHide(el: HTMLElement, side: Side, opts: { timing?: HideTimin
     if (hidden && inZone(e.clientX, e.clientY)) summon();
   });
   document.addEventListener('pointerleave', () => (pointer = null));
+  // hidden or shown by its owner: out of the way meanwhile, then out and timed as when it first came
+  new MutationObserver(() => {
+    if (el.hidden) {
+      clearTimeout(timer);
+      dropReturn();
+      if (hidden) {
+        hidden = false;
+        el.classList.remove(`away-${side}`);
+        tab.classList.remove('shown');
+      }
+    } else show();
+  }).observe(el, { attributes: true, attributeFilter: ['hidden'] });
   arm(); // at first: there, then away unless the mouse comes to it
 
   return {

@@ -243,6 +243,9 @@ Each bug with its symptom, its cause and the fix.
 
 ### Friday 28 November: interface, files, backgrounds and rendering
 
+**20:30 · The lever dock slides away too**
+- Down off the bottom edge, with a learned delay like the side bar's. `autoHide` now leaves alone a panel its owner hides (the dock with no levers): no tab meanwhile, and out again when it reappears. A smoke test covers it.
+
 **20:05 · Panels learn when to slide away** (`ui/hideTiming.ts`)
 - The side bar, the equations panel and the inspector choose their delay from how long this user stays away after leaving them: the wait with the least expected cost, where a panel in the way costs a little all the time and coming back to a hidden one costs 5 s' worth, over the last 60 away times (recent ones weighted most). 3 s until it has 8 to go on; 1.5–12 s (the inspector at least 3 s). The message and status bars keep 3 s.
 - `autoHide` delegates the timing to a `HideTiming` (fixed or adaptive) and only reports leaving and real returns (a pointer passing over, or flung at the edge, does not count). Tests: 216, and a smoke test of the side bar learning.
