@@ -64,3 +64,12 @@ def test_bad_expressions_say_where(swing_pkg, swing_spec):
         swing_spec["reward"] = [{"weight": 1, "expr": expr}]
         with pytest.raises(SpecError, match=msg):
             RewardModel(TrainingSpec.from_dict(swing_spec), pkg)
+
+
+def test_the_command_line_exports_an_example_by_name(tmp_path):
+    """`linkage-lab export --example NAME OUT`: its options go to the headless app as they are."""
+    from linkage_lab.cli import main
+    from linkage_lab.package import read_package
+
+    assert main(["export", "--example", "Pendulum to swing up", str(tmp_path / "s.llpkg"), "--friction", "on"]) == 0
+    assert read_package(tmp_path / "s.llpkg").settings["friction"]["enabled"]

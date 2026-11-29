@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -52,3 +53,34 @@ def test_ppo_learns_to_swing_the_pendulum_up(swing_pkg, swing_spec, tmp_path):
     store = TrainingRun(spec, read_package(swing_pkg), tmp_path / "run", workers=2).run()
     best = json.loads((store.folder / "run.json").read_text())["best"]["return"]
     assert best > 0.0  # hanging still scores −300 over 6 s; above 0 it spends most of the episode up
+
+
+def test_the_balancing_spec_fits_the_example(swing_pkg):
+    """examples/swing_up_balance.json: SAC, a reward for being up and still there; checked against the example's package."""
+    from linkage_lab.reward import RewardModel
+
+    spec = TrainingSpec.load(Path(__file__).resolve().parents[1] / "examples" / "swing_up_balance.json")
+    pkg = read_package(swing_pkg)
+    spec.check(pkg)
+    assert spec.algorithm == "sac" and len(RewardModel(spec, pkg).terms) == 3
+
+
+@pytest.mark.slow
+def test_sac_learns_to_swing_the_pendulum_up_and_hold_it(swing_pkg, tmp_path):
+    """Learning for real: the balancing spec swings the pendulum up within 3 s and holds it there (its centre's height
+    over the last 2 s of every evaluation episode within 1 cm of upright, 0.3 m), on the C++ engine if it is built."""
+    import importlib.util
+
+    import numpy as np
+
+    d = json.loads((Path(__file__).resolve().parents[1] / "examples" / "swing_up_balance.json").read_text())
+    if importlib.util.find_spec("linkage_engine"):
+        d["engine"] = "cpp"
+    store = TrainingRun(TrainingSpec.from_dict(d), read_package(swing_pkg), tmp_path / "run", workers=4).run()
+    evals = [e for e in json.loads((store.folder / "episodes" / "index.json").read_text()) if e["kind"] == "eval"]
+    last = [e for e in evals if e["step"] == evals[-1]["step"]]
+    for e in last:
+        z = np.load(store.folder / "episodes" / e["file"])
+        t, y = z["t"], z["obs"][:, 4]  # bar_1/state y: −0.3 m hanging, +0.3 m upright
+        assert t[np.argmax(y > 0.27)] < 3.0 and (y > 0.27).any()
+        assert abs(y[t >= t[-1] - 2].mean() - 0.3) < 0.01

@@ -27,6 +27,11 @@ Contents: [At a glance](#at-a-glance) · [Key findings](#key-findings) · [Bugs 
 
 Research conclusions, measurements, and things learned about the physics or the platform that shaped the design.
 
+**29 Nov · Swinging up is not balancing: the example's reward, and SAC**
+- The example's spec (PPO, the height as the reward) swings the pendulum up in about 2.5 s but never holds it: near the top only 40 % of an episode, its height over the last 2 s +0.17 m against +0.30 upright. Going round and round scores almost as well as balancing.
+- Rewarding stillness only near the top (−0.02 ω² while y > 0.2 m), a small torque cost and 8 s episodes, with SAC: every evaluation swings up in 2.2 to 2.9 s and holds within 1 cm of upright, for three seeds of three, by 40,000 steps (about 2 minutes, the C++ engine in four threads).
+- SAC with four environments took one gradient step per four transitions (Stable-Baselines3's default, one per call): at 60,000 steps it had barely begun. `gradient_steps: 4` learns from every transition.
+
 **29 Nov · The C++ engine against V8: whose arithmetic, to the last bit**
 - Compared with V8 on 20,000 to 300,000 random inputs: the C library's `hypot` rounds 38 % of them differently (V8 scales by the largest and sums with Kahan compensation; written so in C++, it matches every one), `sin` and `cos` about 3 % (V8 uses fdlibm's), `exp` 5 % (used only for joint temperatures), `pow` none.
 - With the fixed-step integrators those last bits stay last bits: every example agrees within 10⁻¹² for 0.1 s and 10⁻⁹ over 2 s, ground contact, rims, peaks, propellers, end stops and friction included (the two chaotic ones over 0.5 s). With RK45 they do not: it takes a sub-step when its error estimate is at most 1, and where the estimate is that close to 1 a last bit decides, so one engine takes one sub-step and the other two. The runs then part by about the tolerance, 10⁻⁶: the rimless wheel is identical to 4 × 10⁻¹⁶ until 0.8 s, then 8 × 10⁻⁷. Bit-for-bit runs with RK45 would need V8's own sine and cosine in C++.
@@ -157,6 +162,11 @@ Research conclusions, measurements, and things learned about the physics or the 
 ## Bugs resolved
 
 Each bug with its symptom, its cause and the fix.
+
+**29 Nov · `linkage-lab export --example` refused**
+- *Symptom:* `linkage-lab export --example "Pendulum to swing up" swing.llpkg`, as the README and the training guide give it, stopped with "unrecognized arguments: --example".
+- *Cause:* the command passed its arguments on with argparse's REMAINDER, which cannot start with an option.
+- *Fix:* `export`'s arguments go to the headless app as they are; a test runs the command with `--example`.
 
 **29 Nov · The command line packaged a project without its settings**
 - *Symptom:* `linkage-lab export` of a saved project wrote a package with friction off, RK4, a 1 ms step and no air drag, whatever the project's Simulation block said; the app's own Export package used them.
@@ -326,6 +336,11 @@ Each bug with its symptom, its cause and the fix.
 ## Change log
 
 ### Saturday 29 November: chips and training
+
+**10:35 · A training setup for the swing-up that balances** → [docs/training-guide.md](training-guide.md#the-examples-two-specs)
+- Asked for a training setup for the swing-up example that works. Trained the example's own spec: it swings up but never holds (see Key findings). `python/examples/swing_up_balance.json`: SAC, the height, the turn rate squared near the top only, a small torque cost, 8 s episodes, `gradient_steps` 4; swings up in 2.2 to 2.9 s and holds upright, three seeds of three, in about 2 minutes.
+- On the way: `linkage-lab export --example` refused (see Bugs resolved).
+- Tests: 291 unit, 63 in the browser; Python 107 (the export command; the balancing spec against the package) and, marked slow, the balancing spec trained for real and checked to hold the pendulum upright.
 
 **10:20 · Training simulates everything the app does: the C++ engine complete** → [docs/training-plan.md](training-plan.md#as-built-so-far), [docs/code-structure.md](code-structure.md#cpp-the-c-training-engine)
 - Asked whether training supports every physics setting of the project, and to make it so. Audited: the Node engine runs the app's own physics, so it did already (bars breaking aside, an app setting training leaves off on purpose); the C++ engine refused ground contact, slider end stops, propellers, friction and RK45; and the command line packaged a project without its Simulation block settings (see Bugs resolved).

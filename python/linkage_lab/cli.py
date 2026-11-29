@@ -59,6 +59,10 @@ def _serve(port: int, runs: Path, workers: int, browser: bool) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else list(argv)
+    if args[:1] == ["export"] and not {"-h", "--help"} & set(args[1:2]):
+        # its options are the headless app's, passed on as they are (argparse cannot pass on a remainder that starts with an option, as --example does)
+        return _node(args)
     ap = argparse.ArgumentParser(prog="linkage-lab", description="Train controllers for Linkage Lab mechanisms (docs/training-plan.md).")
     sub = ap.add_subparsers(dest="cmd", required=True)
     t = sub.add_parser("train", help="train a policy for a chip, into a run folder")
@@ -77,7 +81,7 @@ def main(argv: list[str] | None = None) -> int:
     sv.add_argument("--runs", default="runs", help="the folder runs are kept in (default runs/)")
     sv.add_argument("--workers", type=int, default=1, help="Node processes per run")
     sv.add_argument("--no-browser", action="store_true", help="don't open the app in the browser")
-    a = ap.parse_args(argv)
+    a = ap.parse_args(args)
 
     if a.cmd == "examples":
         return _node(["examples"])

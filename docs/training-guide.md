@@ -68,13 +68,24 @@ This is the easiest way: you describe, start and watch training without leaving 
    ```
    It opens the app in your browser, served from your own computer. The page's address carries a token, so only this computer, with that address, can use the server. Runs are kept in `python/runs/`.
 2. **Open the mechanism:** for the example, open **Pendulum to swing up, with a chip for training** from the gallery.
-3. **Describe the training:** in the side panel, open the **Training** block and press **Start training…**. The spec editor opens for the drawing's chip, filled in to start from (see [Describing the training](#describing-the-training)). For the example, you can load `python/examples/swing_up.json` with **Load spec…**.
+3. **Describe the training:** in the side panel, open the **Training** block and press **Start training…**. The spec editor opens for the drawing's chip, filled in to start from (see [Describing the training](#describing-the-training)). For the example, load `python/examples/swing_up_balance.json` with **Load spec…** (see [The example's two specs](#the-examples-two-specs)).
 4. **Start:** press **Start training**. The drawing, with the Simulation block's settings (integrator, step, gravity, drag, friction), is sent to the server with the description.
 5. **Watch:** the Training panel shows the learning curve growing, and recorded episodes and checkpoints as they are written (see [Following and looking back](#following-and-looking-back)).
 
 Training goes on if you close the page. Open the app from the server again and press **Runs** to find it. One run trains at a time; others you start wait their turn.
 
-The example trains in about a minute on a laptop (300,000 steps with PPO), and its best policy swings the pendulum up in about 3 seconds.
+The balancing spec trains in about 2 minutes on a laptop (60,000 steps with SAC, the C++ engine in four threads), and its policy swings the pendulum up in 2.2 to 2.9 seconds and holds it upright.
+
+### The example's two specs
+
+| | `swing_up.json` | `swing_up_balance.json` |
+|---|---|---|
+| What it learns | to swing up: about 40 % of each episode near the top, never settling | to swing up in 2.2 to 2.9 s and hold it upright (within 1 cm, over the last 2 s) |
+| Algorithm | PPO, 300,000 steps (about 30 s) | SAC, 60,000 steps (about 2 minutes) |
+| Reward | the height | the height; the turn rate squared, only near the top (−0.02 × ω² while y > 0.2 m), so staying still up there pays; the torque squared (−0.05) |
+| Episode | 6 s | 8 s, so holding is worth more than one more swing |
+
+Why the first never balances: its reward is the height alone, so a pendulum going round and round scores almost as well as one held at the top, and PPO settles for that. Rewarding stillness near the top (not everywhere, or it would never swing up) makes holding the best answer. SAC learns this kind of smooth control from far fewer steps than PPO. With several environments it takes one learning step per call by default, so `gradient_steps` is set to the number of environments (4) to learn from every transition. All three seeds tried learned it by 40,000 steps.
 
 ## Describing the training
 
@@ -147,7 +158,7 @@ Without the server, or on another computer:
 2. **Save the spec:** describe it in the spec editor (**New training…** in the Training block) and press **Save spec…**, or write the JSON yourself (see [The spec file](#the-spec-file)).
 3. **Train:**
    ```bash
-   .venv/bin/linkage-lab train examples/swing_up.json swing.llpkg --workers 2
+   .venv/bin/linkage-lab train examples/swing_up_balance.json swing.llpkg --engine cpp --workers 4
    ```
    - `--workers`: Node processes to spread the environments over (with `--engine cpp`, threads).
    - `--engine node|cpp`: overrides the spec's engine.
