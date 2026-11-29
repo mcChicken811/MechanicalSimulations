@@ -1,17 +1,22 @@
 /**
  * The page's side of the chips during a run: when a run with chips starts, it makes their
- * `ChipBank` (with the runtime for their programs: trained policies, so far) and puts it in the run as
- * its step gate; it follows the run into new simulators; and it turns what happens to the chips
- * into messages, sounds and the chips' status lights.
+ * `ChipBank`, with each chip's program on the runtime for its kind (trained policies in
+ * TypeScript, Python in the chips' worker), and puts it in the run as its step gate; it follows the
+ * run into new simulators; it keeps each chip's console; and it turns what happens to the chips
+ * into messages, sounds and the chips' status lights. It asks before running programs that came
+ * in a design file, and pauses the run if a program stops answering.
  *
  * @module
  */
 import type { Cue } from '../audio/sound';
 import { ChipBank, type ChipEvent, type ChipStatus } from '../mechanics/chips/ChipBank';
 import type { ChipRuntime, CompiledProgram } from '../mechanics/chips/runtime';
-import { compileProgram } from '../programs/ChipProgram';
-import { PolicyRuntime } from '../programs/PolicyRuntime';
 import { chipLabel, type Design, wireName } from '../mechanics/model';
+import { compileProgram, runsInPython } from '../programs/ChipProgram';
+import { PolicyRuntime } from '../programs/PolicyRuntime';
+import { ProgramTrust } from '../programs/ProgramTrust';
+import { PyodideRuntime } from '../programs/PyodideRuntime';
+import { RoutingRuntime } from '../programs/RoutingRuntime';
 import type { Messages } from '../ui/messages';
 import type { SimulationSession } from './SimulationSession';
 
@@ -21,12 +26,34 @@ export interface ChipSessionApp {
   readonly messages: Messages;
   readonly session: SimulationSession;
   readonly sfx: (c: Cue) => void;
+  /** The run's speed (1: real time). */
+  readonly speed: number;
+  /** Ask whether to run programs that came in a design file (the chips named); true to run them. */
+  readonly askToRun: (chips: string[]) => Promise<boolean>;
+  /** A chip's console changed (its inspector shows it). */
+  readonly consoleChanged: (chip: number) => void;
 }
+
+/** A line in a chip's console. */
+export interface ConsoleLine {
+  level: 'info' | 'warn' | 'error';
+  text: string;
+}
+
+/** Lines kept per chip. */
+const CONSOLE_LINES = 500;
 
 /** The chips of the run, for the page. */
 export class ChipSession {
   /** The chips of the run in progress; null with no run, or no chips. */
   bank: ChipBank | null = null;
+  /** The programs trusted in this browser. */
+  readonly trust = new ProgramTrust();
+  private python: PyodideRuntime | null = null;
+  private runtime: ChipRuntime | null = null;
+  private readonly consoles = new Map<number, ConsoleLine[]>();
+  /** Real time and simulated time, sampled each frame, and whether the run was held at a tick. */
+  private samples: { wall: number; t: number; held: boolean }[] = [];
 
   constructor(private readonly app: ChipSessionApp) {
     app.session.on('started', () => this.start());
@@ -44,13 +71,40 @@ export class ChipSession {
     return this.bank?.wires.stretch(wire) ?? NaN;
   }
 
+  /** A chip's console: what its program printed and logged, and its errors, this run and the last. */
+  console(chip: number): readonly ConsoleLine[] {
+    return this.consoles.get(chip) ?? [];
+  }
+
+  clearConsole(chip: number) {
+    this.consoles.delete(chip);
+    this.app.consoleChanged(chip);
+  }
+
+  /** "chips: 0.6× real time" when the programs hold the run back; blank otherwise. */
+  realTimeText(): string {
+    const s = this.app.session;
+    if (!this.bank || !this.python || !s.running || !s.sim) {
+      this.samples.length = 0;
+      return '';
+    }
+    const now = performance.now() / 1000;
+    this.samples.push({ wall: now, t: s.sim.t, held: s.held });
+    while (this.samples.length > 2 && now - this.samples[1].wall > 2) this.samples.shift();
+    const first = this.samples[0];
+    if (now - first.wall < 1 || !this.samples.some((x) => x.held)) return '';
+    const f = (s.sim.t - first.t) / ((now - first.wall) * this.app.speed);
+    return f < 0.95 ? `chips: <b>${f.toFixed(f < 0.1 ? 2 : 1)}×</b> real time` : '';
+  }
+
   private start() {
     const d = this.app.design;
     const sim = this.app.session.sim;
     if (!sim || !d.chips?.length || this.app.session.replay) return; // (a replay runs no chips: it is a record)
     const programs = this.programs(d);
-    const runtime: ChipRuntime | null = programs.size ? new PolicyRuntime() : null;
-    this.bank = new ChipBank(d, sim, runtime, programs);
+    this.runtime = programs.size ? this.runtimeFor(d, programs) : null;
+    for (const id of programs.keys()) this.consoles.delete(id);
+    this.bank = new ChipBank(d, sim, this.runtime, programs);
     this.bank.on((e) => this.shown(e));
     this.app.session.gate = this.bank;
   }
@@ -58,18 +112,59 @@ export class ChipSession {
   private stop() {
     this.bank?.dispose();
     this.bank = null;
+    void this.runtime?.reset(); // (the programs end; Python stays loaded for the next Play)
+    this.runtime = null;
     this.app.session.gate = null;
   }
 
-  /** The chips' programs a runtime can run (policies, so far; a Python program waits for chips phase C3). */
+  /** The runtime for each chip's program: policies in TypeScript, Python programs in the worker. */
+  private runtimeFor(d: Design, programs: ReadonlyMap<number, CompiledProgram>): ChipRuntime {
+    const route = new Map<number, ChipRuntime>();
+    let policies: PolicyRuntime | null = null;
+    for (const id of programs.keys()) {
+      const p = d.chips!.find((c) => c.id === id)!.program!;
+      route.set(id, runsInPython(p) ? this.pythonRuntime() : (policies ??= new PolicyRuntime()));
+    }
+    return new RoutingRuntime(route);
+  }
+
+  /** The chips' Python, made the first time a run needs it. */
+  private pythonRuntime(): PyodideRuntime {
+    return (this.python ??= new PyodideRuntime({
+      ask: () => this.askUntrusted(),
+      stage: (s) => {
+        if (s === 'python') this.app.messages.notify('Loading Python for the chips’ programs (the first time: about 13 MB, then kept)…');
+        else if (s === 'packages') this.app.messages.notify('Loading the packages the programs import…');
+      },
+    }));
+  }
+
+  /** Ask about programs not trusted in this browser (from a design file) before they first run. */
+  private async askUntrusted(): Promise<boolean> {
+    const chips = (this.app.design.chips ?? []).filter((c) => c.program && runsInPython(c.program) && !this.trust.trusted(c.program));
+    if (!chips.length) return true;
+    const ok = await this.app.askToRun(chips.map((c) => chipLabel(c.id)));
+    if (ok) this.trust.trust(...chips.map((c) => c.program));
+    return ok;
+  }
+
+  /** The chips' programs a runtime can run (a block program waits for chips phase C5). */
   private programs(d: Design): Map<number, CompiledProgram> {
     const out = new Map<number, CompiledProgram>();
     for (const c of d.chips ?? []) {
       const p = c.program && compileProgram(c.program);
       if (p) out.set(c.id, p);
-      else if (c.program) this.app.messages.notify(`Chip ${chipLabel(c.id)}'s ${c.program.kind} program cannot run in this version (only trained policies can, so far).`);
+      else if (c.program) this.app.messages.notify(`Chip ${chipLabel(c.id)}'s ${c.program.kind} program cannot run in this version.`);
     }
     return out;
+  }
+
+  private say(chip: number, ...lines: ConsoleLine[]) {
+    const list = this.consoles.get(chip) ?? [];
+    list.push(...lines);
+    if (list.length > CONSOLE_LINES) list.splice(0, list.length - CONSOLE_LINES);
+    this.consoles.set(chip, list);
+    this.app.consoleChanged(chip);
   }
 
   /** What happened to the chips, shown on the page. */
@@ -83,8 +178,16 @@ export class ChipSession {
       const one = e.wires.length === 1;
       this.app.messages.notify(`Wire ${names.join(' and ')} snapped: stretched past ${one ? 'its' : 'their'} length. Nothing passes along ${one ? 'it' : 'them'} until Reset.`);
       this.app.sfx('snap');
+    } else if (e.kind === 'log') {
+      this.say(e.log.chip, { level: e.log.level, text: e.log.text });
     } else if (e.kind === 'error') {
-      this.app.messages.notify(`Chip ${chipLabel(e.error.chip)}'s program stopped${e.error.line ? ` at line ${e.error.line}` : ''}: ${e.error.message}. What it drives is cut off.`);
+      const err = e.error;
+      this.say(err.chip, ...(err.traceback || err.message).trimEnd().split('\n').map((text) => ({ level: 'error' as const, text })));
+      const where = err.line ? ` at line ${err.line}` : '';
+      if (err.stuck) {
+        this.app.session.pause();
+        this.app.messages.notify(`Chip ${chipLabel(err.chip)}'s program stopped: ${err.message}. The run is paused; Reset, then Play, starts the programs again.`, 'error');
+      } else this.app.messages.notify(`Chip ${chipLabel(err.chip)}'s program stopped${where}: ${err.message}. What it drives is cut off.`);
       this.app.sfx('error');
     }
   }

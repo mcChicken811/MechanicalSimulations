@@ -1612,6 +1612,132 @@ function swingUpPendulum() {
 		}]
 	};
 }
+/** A robot-arm joint's program: its PID controller's target swept as a sine, set by two parameters. */
+var ARM_PROGRAM = `"""Sweeps the arm: sets its PID controller's target to a sine (rad), 50 times a second."""
+
+import math
+
+import rclpy
+from rclpy.node import Node
+from std_msgs.msg import Float64
+from linkage_msgs.msg import PidState
+
+
+class Sweep(Node):
+    def __init__(self):
+        super().__init__('sweep')
+        self.amplitude = self.declare_parameter('amplitude', 0.6).value  # rad
+        self.period = self.declare_parameter('period', 4.0).value  # s
+        self.target = self.create_publisher(Float64, 'pid_g1/target', 10)
+        self.create_subscription(PidState, 'pid_g1/state', self.on_state, 10)
+        self.create_timer(0.02, self.tick)
+        self.error = 0.0
+
+    def on_state(self, msg):
+        self.error = msg.error
+
+    def tick(self):
+        t = self.get_clock().now().nanoseconds * 1e-9
+        self.target.publish(Float64(data=self.amplitude * math.sin(2 * math.pi * t / self.period)))
+        if round(t * 50) % 50 == 0:
+            self.get_logger().info(f't = {t:.0f} s: {math.degrees(self.error):+.1f}° from the target')
+
+
+def main():
+    rclpy.init()
+    rclpy.spin(Sweep())
+
+
+if __name__ == '__main__':
+    main()
+`;
+/** The robot-arm joint, its PID controller's target set by a chip's Python program in place of a lever. */
+function chipArm() {
+	const d = pidArm();
+	delete d.gears[0].motor.pid.lever;
+	d.chips = [{
+		id: 0,
+		on: null,
+		at: [-.35, -.3],
+		rateHz: 50,
+		program: {
+			kind: "python",
+			source: ARM_PROGRAM,
+			fileName: "sweep.py"
+		}
+	}];
+	d.wires = [{
+		id: 0,
+		chip: 0,
+		to: {
+			kind: "pid",
+			gear: 0
+		},
+		length: 5
+	}];
+	return d;
+}
+/** The car's program: holds its wheel's speed, and says when its wire snaps. */
+var CAR_PROGRAM = `"""Drives the car at a steady speed until its wire snaps (then the motor is cut off)."""
+
+import rclpy
+from rclpy.node import Node
+from std_msgs.msg import Float64
+from sensor_msgs.msg import JointState
+from linkage_msgs.msg import WireStatus
+
+TARGET = -8.0  # rad/s: the wheel turning clockwise, about 1.2 m/s
+
+
+class Driver(Node):
+    def __init__(self):
+        super().__init__('driver')
+        self.torque = self.create_publisher(Float64, 'motor_g1/command', 10)
+        self.create_subscription(JointState, 'motor_g1/state', self.on_motor, 10)
+        self.create_subscription(WireStatus, 'wire_status', self.on_wires, 10)
+
+    def on_motor(self, msg):
+        speed = msg.velocity[0]
+        self.torque.publish(Float64(data=max(-2.5, min(2.5, 1.5 * (TARGET - speed)))))
+
+    def on_wires(self, msg):
+        if msg.snapped:
+            self.get_logger().warn(f'wire {msg.snapped[0]} snapped: the car coasts from here')
+
+
+def main():
+    rclpy.init()
+    rclpy.spin(Driver())
+
+
+if __name__ == '__main__':
+    main()
+`;
+/** The motor car driven by a chip on the ground, through a 4 m wire that snaps as the car drives off. */
+function chipCar() {
+	const d = motorCar();
+	d.chips = [{
+		id: 0,
+		on: null,
+		at: [-1.2, .3],
+		rateHz: 50,
+		program: {
+			kind: "python",
+			source: CAR_PROGRAM,
+			fileName: "driver.py"
+		}
+	}];
+	d.wires = [{
+		id: 0,
+		chip: 0,
+		to: {
+			kind: "motor",
+			gear: 0
+		},
+		length: 4
+	}];
+	return d;
+}
 /**
 * Tower Bridge, London (1894), at about 1:25: its two bascules open for a ship. Each leaf is a
 * deck welded to a tail that carries a counterweight below the road, turning on a trunnion at the
@@ -2676,6 +2802,17 @@ var presets = [
 		follow: true
 	},
 	{
+		name: "Robot-arm joint swept by a chip’s Python program",
+		group: "Basics",
+		build: () => chipArm()
+	},
+	{
+		name: "Motor car driven by a chip until its wire snaps",
+		group: "Basics",
+		build: () => chipCar(),
+		follow: true
+	},
+	{
 		name: "Pendulum on a vertical rail",
 		group: "Basics",
 		build: () => ({
@@ -2731,6 +2868,8 @@ var DESCRIPTIONS = {
 	"Twin-rotor drone with a lever per motor": "A drone with two propellers, each motor worked by its own lever in the dock: fly it by hand. The view follows it.",
 	"Robot-arm joint held by a PID controller": "A motor on a fixed axle holds an arm at the angle its lever sets, through a PID controller, against gravity and a swinging forearm.",
 	"Motor car with cruise control (PID on its speed)": "The motor car with a PID controller holding its speed over the hills.",
+	"Robot-arm joint swept by a chip’s Python program": "The robot-arm joint with a chip in place of its lever: the chip's Python program (a ROS 2 node) sets the PID controller's target to a sine, and logs how far the arm lags. Its amplitude and period are parameters, set in the chip's inspector.",
+	"Motor car driven by a chip until its wire snaps": "The motor car driven by a chip on the ground: its Python program holds the wheel's speed through the motor's state. The wire is 4 m long, so it snaps as the car drives away; the program is told, and the motor, cut off, stops pulling.",
 	"Pendulum on a vertical rail": "A pendulum hanging from a block that slides on a vertical rail."
 };
 for (const p of presets) p.description ??= DESCRIPTIONS[p.name];
@@ -7830,10 +7969,12 @@ var ChipBank = class {
 		}, (err) => {
 			if (!current()) return;
 			this.pending = null;
+			const stuck = err?.stuck === true;
 			for (const id of ticked) this.crash({
 				chip: id,
 				message: String(err instanceof Error ? err.message : err),
-				traceback: ""
+				traceback: "",
+				...stuck ? { stuck } : {}
 			});
 		});
 		return this.pending;

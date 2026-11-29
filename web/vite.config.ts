@@ -1,3 +1,4 @@
+import { cpSync, mkdirSync } from 'node:fs';
 import type { Plugin } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 import { defineConfig } from 'vitest/config';
@@ -17,13 +18,37 @@ function katexWoff2Only(): Plugin {
   };
 }
 
+/**
+ * Copies of the libraries chips load when they need them (programs/assets.ts), beside the page in
+ * dist/vendor/: Pyodide's core (Python) and Blockly's scripts (block programs). Used when the page is
+ * served; a page opened from disk loads them from the CDN. Not in git (about 13 MB).
+ */
+function vendorFiles(): Plugin {
+  const files: Record<string, string[]> = {
+    pyodide: ['pyodide.mjs', 'pyodide.asm.mjs', 'pyodide.asm.wasm', 'python_stdlib.zip', 'pyodide-lock.json'],
+    blockly: ['blockly_compressed.js', 'blocks_compressed.js', 'python_compressed.js', 'msg/en.js', 'media'],
+  };
+  return {
+    name: 'vendor-files',
+    apply: 'build',
+    closeBundle() {
+      for (const [lib, names] of Object.entries(files))
+        for (const n of names) {
+          const to = `dist/vendor/${lib}/${n}`;
+          mkdirSync(to.slice(0, to.lastIndexOf('/')), { recursive: true });
+          cpSync(`node_modules/${lib}/${n}`, to, { recursive: true });
+        }
+    },
+  };
+}
+
 // The whole app (index.html included) lives in src/.
 // `npm run build` produces one self-contained dist/index.html (scripts, styles and
-// fonts inlined), so it can be opened straight from disk without a web server.
+// fonts inlined), so it can be opened straight from disk without a web server; and dist/vendor/.
 export default defineConfig({
   root: 'src',
   cacheDir: '../node_modules/.vite',
-  plugins: [katexWoff2Only(), viteSingleFile()],
+  plugins: [katexWoff2Only(), viteSingleFile(), vendorFiles()],
   build: {
     outDir: '../dist',
     emptyOutDir: true,

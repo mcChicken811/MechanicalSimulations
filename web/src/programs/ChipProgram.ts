@@ -1,12 +1,13 @@
 /**
  * Chips' programs as the design keeps them (`DProgram`: plain data, files as base64) and as a
- * runtime runs them (`CompiledProgram`: bytes). Policy programs so far; Python and block programs
- * come with the chips plan's phases C3 to C5.
+ * runtime runs them (`CompiledProgram`: Python source, files as bytes). Policies run in TypeScript
+ * (`PolicyRuntime`), Python programs in Pyodide (`PyodideRuntime`); block programs compile to Python.
  *
  * @module
  */
 import type { CompiledProgram } from '../mechanics/chips/runtime';
 import type { DProgram } from '../mechanics/model';
+import { type ChipManifest, readTopics, type Topic, writeTopics } from '../mechanics/chips/topics';
 import type { PolicyDoc } from './PolicyNetwork';
 
 /** Bytes as base64 (in pieces, so large files don't overflow the call stack). */
@@ -40,8 +41,62 @@ export function policyDoc(p: DProgram | null): PolicyDoc | null {
   }
 }
 
-/** A program as a runtime runs it: its files as bytes. Null for a kind with no runtime yet (Python, blocks). */
+/** A program as a runtime runs it: its source, its files as bytes, its parameters. Null for a kind with no runtime yet (blocks). */
 export function compileProgram(p: DProgram): CompiledProgram | null {
-  if (p.kind !== 'policy') return null;
-  return { source: '', attachments: (p.attachments ?? []).map((a) => ({ name: a.name, data: fromBase64(a.data) })) };
+  const attachments = (p.attachments ?? []).map((a) => ({ name: a.name, data: fromBase64(a.data) }));
+  if (p.kind === 'policy') return { source: '', attachments };
+  if (p.kind === 'python') return { source: p.source, attachments, params: { ...p.parameters } };
+  return null;
+}
+
+/** Which runtime runs a kind of program: policies in TypeScript, the rest in Python. */
+export const runsInPython = (p: DProgram) => p.kind !== 'policy';
+
+/** The parameters a Python program declares (`declare_parameter('name', default)`), with their defaults as written. */
+export function declaredParameters(source: string): { name: string; default: string }[] {
+  const out: { name: string; default: string }[] = [];
+  for (const m of source.matchAll(/declare_parameter\(\s*['"]([\w.]+)['"]\s*(?:,\s*([^,)]+))?/g)) if (!out.some((p) => p.name === m[1])) out.push({ name: m[1], default: (m[2] ?? '').trim() });
+  return out;
+}
+
+/** A new Python program for a chip: a node wired to its topics, ready to fill in. */
+export function pythonTemplate(manifest: ChipManifest): string {
+  const outs = writeTopics(manifest);
+  const ins = readTopics(manifest);
+  const cls = (t: Topic) => t.type.split('/')[1];
+  const imports = [...new Set([...outs, ...ins].map((t) => t.type))].sort();
+  const attr = (t: Topic) => t.name.replace(/\/.*$/, '').replace(/\W/g, '_');
+  const lines = [
+    `"""Chip ${manifest.namespace.slice(6).toUpperCase()}'s program: a ROS 2 node. It runs at the chip's ticks (${manifest.rateHz} Hz), in simulated time."""`,
+    '',
+    'import rclpy',
+    'from rclpy.node import Node',
+    ...imports.map((t) => `from ${t.split('/')[0]}.msg import ${t.split('/')[1]}`),
+    '',
+    '',
+    'class Controller(Node):',
+    '    def __init__(self):',
+    "        super().__init__('controller')",
+    ...outs.map((t) => `        self.${attr(t)} = self.create_publisher(${cls(t)}, '${t.name}', 10)`),
+    ...ins.map((t) => `        self.create_subscription(${cls(t)}, '${t.name}', self.on_${attr(t)}, 10)`),
+    `        self.create_timer(${(1 / manifest.rateHz).toPrecision(3).replace(/\.?0+$/, '')}, self.tick)`,
+    '',
+    ...ins.flatMap((t) => [`    def on_${attr(t)}(self, msg):`, `        self.${attr(t)}_state = msg  # ${t.fields.join(', ')}`, '']),
+    '    def tick(self):',
+    ...(outs.length ? outs.map((t) => `        self.${attr(t)}.publish(Float64(data=0.0))  # ${t.name.endsWith('/command') ? 'torque, N·m' : 'target, SI units'}`) : ['        pass']),
+    '',
+    '',
+    'def main():',
+    '    rclpy.init()',
+    '    node = Controller()',
+    '    rclpy.spin(node)',
+    '    node.destroy_node()',
+    '    rclpy.shutdown()',
+    '',
+    '',
+    "if __name__ == '__main__':",
+    '    main()',
+    '',
+  ];
+  return lines.join('\n');
 }

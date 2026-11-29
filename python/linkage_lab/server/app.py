@@ -86,6 +86,15 @@ def create_app(runs: RunManager, token: str, hosts: set[str], page: Path | None)
             return HTMLResponse("<p>The app is not built: run <code>npm run build</code> in web/.</p>", status_code=500)
         return FileResponse(page, media_type="text/html")
 
+    @app.get("/vendor/{path:path}")
+    async def vendor(path: str) -> Any:
+        """The libraries chips load beside the page (web/dist/vendor/: Pyodide, Blockly), if the app was built with them."""
+        root = (page.parent / "vendor").resolve() if page else None
+        f = (root / path).resolve() if root else None
+        if not f or not f.is_file() or root not in f.parents:
+            raise HTTPException(404, f"no {path}")
+        return FileResponse(f, media_type="application/wasm" if f.suffix == ".wasm" else None)
+
     @app.get("/api/info")
     async def info() -> dict[str, Any]:
         return {"server": "linkage-lab", "version": __version__, "versions": versions(), "formats": SERVER_FORMATS, "algorithms": ["ppo", "sac"], "engines": engines(), "devices": devices(), "runs": str(runs.root)}

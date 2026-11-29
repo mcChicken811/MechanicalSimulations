@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { readFile, writeFile } from 'node:fs/promises';
 import { presets } from '../src/ui/presets';
 
 /** The built page, opened from disk as a user would. */
@@ -17,8 +18,23 @@ type Lab = {
   running: boolean;
   simError: string | null;
   openExample: (i: number) => void;
+  select: (s: { kind: string; id: number } | null) => void;
   toScreen: (v: [number, number]) => [number, number];
 };
+
+/** Pyodide's files served from node_modules in place of the CDN, so the tests run offline. */
+async function servePyodide(page: Page) {
+  const dir = new URL('../node_modules/pyodide/', import.meta.url);
+  await page.context().route(/cdn\.jsdelivr\.net\/pyodide\/v[\d.]+\/full\/(.+)$/, async (route) => {
+    const name = new URL(route.request().url()).pathname.split('/').pop()!;
+    const type = name.endsWith('.wasm') ? 'application/wasm' : name.endsWith('.js') || name.endsWith('.mjs') ? 'text/javascript' : name.endsWith('.json') ? 'application/json' : 'application/zip';
+    try {
+      await route.fulfill({ body: await readFile(decodeURIComponent(new URL(name, dir).pathname)), contentType: type, headers: { 'access-control-allow-origin': '*' } });
+    } catch {
+      await route.fulfill({ status: 404 });
+    }
+  });
+}
 
 /** Opens the page and collects its errors: every test ends by checking there were none. */
 async function open(page: Page): Promise<string[]> {
@@ -50,6 +66,7 @@ async function barMid(page: Page, id: number): Promise<[number, number]> {
 test.describe('every example opens and runs', () => {
   presets.forEach((p, i) => {
     test(p.name, async ({ page }) => {
+      await servePyodide(page); // (the examples with Python programs)
       const errors = await open(page);
       await openExample(page, i);
       await page.keyboard.press('Space');
@@ -146,6 +163,54 @@ test('a chip on a bar, wired to a joint, and its wire snapping when stretched', 
   expect(errors).toEqual([]);
 });
 
+test('a Python program uploaded to a chip drives its motor; errors, stuck programs and programs from files', async ({ page }) => {
+  test.setTimeout(90_000);
+  await servePyodide(page);
+  const errors = await open(page);
+  await openExample(page, presets.findIndex((p) => p.name.startsWith('Pendulum to swing up')));
+  await lab(page, (l) => l.select({ kind: 'chip', id: 0 }));
+  const upload = async (name: string, source: string) => {
+    const file = test.info().outputPath(name);
+    await writeFile(file, source);
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('#i-uploadprog').click()]);
+    await chooser.setFiles(file);
+    await expect(page.locator('#hint')).toContainText(`${name} is chip C1's program`);
+  };
+  const node = (tick: string) => `import rclpy\nfrom rclpy.node import Node\nfrom std_msgs.msg import Float64\n\nclass Push(Node):\n    def __init__(self):\n        super().__init__('push')\n        self.out = self.create_publisher(Float64, 'motor_g1/command', 10)\n        self.create_timer(0.02, self.tick)\n        self.get_logger().info('ready')\n\n    def tick(self):\n${tick}\n\nrclpy.init()\nrclpy.spin(Push())\n`;
+  // a constant push: the pendulum swings from rest, and the console shows what the node logged
+  await upload('push.py', node('        self.out.publish(Float64(data=0.8))'));
+  await page.keyboard.press('Space');
+  await expect(page.locator('#i-console')).toContainText('[INFO] [push]: ready', { timeout: 30_000 });
+  await page.waitForTimeout(500);
+  expect(await lab(page, (l) => (l.sim ? Math.abs(l.sim.qd[0]) : 0))).toBeGreaterThan(0.1);
+  await page.keyboard.press('r');
+  // a program cannot reach the network
+  await upload('net.py', "import js\nprint('network:', [n for n in ('fetch', 'XMLHttpRequest', 'WebSocket', 'importScripts') if hasattr(js, n)])\n");
+  await page.keyboard.press('Space');
+  await expect(page.locator('#i-console')).toContainText('network: []', { timeout: 10_000 });
+  await page.keyboard.press('r');
+  // an error: the message bar gives its line, the console its traceback
+  await upload('broken.py', node('        self.out.publish(Float64(data=1 / 0))'));
+  await page.keyboard.press('Space');
+  await expect(page.locator('#hint')).toContainText("Chip C1's program stopped at line 13: ZeroDivisionError: division by zero", { timeout: 10_000 });
+  await expect(page.locator('#i-console')).toContainText('Traceback');
+  await page.keyboard.press('r');
+  // a program that never returns: Python is stopped and the run paused
+  await upload('stuck.py', node('        while True:\n            pass'));
+  await page.keyboard.press('Space');
+  await expect(page.locator('#hint')).toContainText('did not answer within 50 ms', { timeout: 10_000 });
+  expect(await lab(page, (l) => l.running)).toBe(false);
+  await page.keyboard.press('r');
+  // a program that came with the design (not written or uploaded here) is asked about first
+  await lab(page, (l) => ((l.design.chips![0].program as unknown as { source: string }).source += '\n# from a file\n'));
+  await page.keyboard.press('Space');
+  await expect(page.locator('.dialog')).toContainText('Run the programs in this design?', { timeout: 10_000 });
+  await page.locator('.dialog button[data-id="cancel"]').click();
+  await expect(page.locator('#hint')).toContainText('you chose not to run the programs');
+  await page.keyboard.press('r');
+  expect(errors).toEqual([]);
+});
+
 test('exporting a mechanism package for training', async ({ page }) => {
   const errors = await open(page);
   await openExample(page, 0);
@@ -167,7 +232,7 @@ test('opening a training run and replaying a recorded episode', async ({ page })
   const { writeNpz, writeZip } = await import('../src/mechanics/io/npz');
   const { swingUpPendulum } = await import('../src/ui/presets');
   const { defaultFriction } = await import('../src/mechanics/simulate');
-  const { writeFile } = await import('node:fs/promises');
+
   const settings = { gravity: 9.81, damping: 0, friction: defaultFriction(), integrator: 'rk4' as const, step: 0.001, tolerance: 1e-6 };
   const pkg = buildPackage(swingUpPendulum(), settings);
   const bytes = packPackage(pkg);
@@ -233,7 +298,7 @@ test('opening a training run and replaying a recorded episode', async ({ page })
 test('training on the local server, followed live, and its policy on the chip', async ({ page }) => {
   const { spawn } = await import('node:child_process');
   const { existsSync } = await import('node:fs');
-  const { writeFile } = await import('node:fs/promises');
+
   const cli = new URL('../../python/.venv/bin/linkage-lab', import.meta.url).pathname;
   test.skip(!existsSync(cli), 'the Python environment is not set up (python/.venv)');
   test.setTimeout(180_000);

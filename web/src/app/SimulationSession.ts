@@ -193,6 +193,19 @@ export class SimulationSession {
     this.emit('started');
   }
 
+  /** Whether the run is held at a gate (a chip's tick not yet answered). */
+  get held(): boolean {
+    return this.waiting !== null;
+  }
+
+  /** Pause the run, as the Pause button does. */
+  pause() {
+    if (!this.running) return;
+    this.running = false;
+    this.app.refreshControls();
+    this.emit('toggled');
+  }
+
   /** Play (starting a run if there is none) or pause; a replay at its end starts again. */
   togglePlay() {
     if (!this.sim) this.start();

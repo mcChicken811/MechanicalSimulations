@@ -61,7 +61,7 @@ describe('policies', () => {
     const p = policyProgram('best', json, npz);
     expect(policyDoc(p)?.evalReturn).toBe(5);
     expect(compileProgram(p)!.attachments.map((a) => a.name)).toEqual(['best.json', 'best.npz']);
-    expect(compileProgram({ kind: 'python', source: '' })).toBeNull();
+    expect(compileProgram({ kind: 'blocks', workspace: {} })).toBeNull(); // (until block programs compile)
   });
 
   it('drive the chip, and a run checked against its own record parts by nothing', async () => {

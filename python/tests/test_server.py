@@ -88,3 +88,16 @@ def test_a_run_can_be_stopped(server, swing_pkg, swing_spec):
     time.sleep(2)  # past starting up
     assert client.post(f"/api/runs/{run_id}/stop", headers=auth()).status_code == 200
     assert wait_for(client, run_id, ("stopped", "finished", "failed"))["status"] == "stopped"
+
+
+def test_the_libraries_beside_the_page_are_served_but_nothing_outside_them(server, tmp_path):
+    client, _ = server
+    (tmp_path / "vendor" / "pyodide").mkdir(parents=True)
+    (tmp_path / "vendor" / "pyodide" / "pyodide.asm.wasm").write_bytes(b"\0asm")
+    (tmp_path / "secret.txt").write_text("not for the web")
+    r = client.get("/vendor/pyodide/pyodide.asm.wasm")
+    assert r.status_code == 200 and r.content == b"\0asm" and r.headers["content-type"] == "application/wasm"
+    assert client.get("/vendor/../secret.txt").status_code == 404
+    assert client.get("/vendor/%2e%2e/secret.txt").status_code == 404
+    assert client.get("/vendor/pyodide/missing.js").status_code == 404
+    assert client.get("/vendor/pyodide/pyodide.asm.wasm", headers={"Host": "attacker.example"}).status_code == 403

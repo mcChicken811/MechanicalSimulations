@@ -204,8 +204,8 @@ Sizes are lines of code.
 | Module | Lines | Role |
 |---|---:|---|
 | `DesignDocument.ts` | 149 | The design as a document: kept in the browser, brought up to date when read (`normaliseDesign`), its undo history, whether it is saved, its title |
-| `SimulationSession.ts` | 389 | A run: start, play and pause, step in real time through its step gate (the chips' ticks), or replay a recorded episode in its place; rebuild on a setting change, break bars and carry on, stop; its events. The run's setup is its `RunCore` |
-| `ChipSession.ts` | 91 | The page's side of the chips: compiles their programs (trained policies, so far), makes the run's `ChipBank` with a `PolicyRuntime` and puts it in as the step gate, follows rebuilds, shows what happens (snapped wires, errors) and the status lights |
+| `SimulationSession.ts` | 402 | A run: start, play and pause, step in real time through its step gate (the chips' ticks), or replay a recorded episode in its place; rebuild on a setting change, break bars and carry on, stop; its events. The run's setup is its `RunCore` |
+| `ChipSession.ts` | 194 | The page's side of the chips: compiles their programs, makes the run's `ChipBank` with each chip on the runtime for its kind (policies in TypeScript, Python in the worker) and puts it in as the step gate, follows rebuilds; asks before running programs that came in a file; each chip's console; what happens (snapped wires, errors with their line, a stuck program pausing the run), the status lights and the chips' real-time factor |
 | `ReplayDriver.ts` | 57 | Replaying a recorded episode: the simulator set to the recorded state (between ticks, linearly, for drawing), each frame recorded as it passes |
 | `Deriver.ts` | 166 | The current derivation, worked out after each edit (or at once for Play), and typesetting it into the equations panel |
 | `History.ts` | 93 | The run's record, frame by frame, for graphs and the joint forces (a replay's frames recorded as they pass) |
@@ -246,7 +246,7 @@ Sizes are lines of code.
 | Module | Lines | Role |
 |---|---:|---|
 | `inspector/Inspector.ts` | 534 | Which section shows; a lever's, PID controller's and propeller's inspector; the measurements while it runs |
-| `inspector/JointSection.ts`, `BarSection.ts`, `SpringSection.ts`, `GearSection.ts`, `GroundSection.ts`, `GroupSection.ts`, `ChipSection.ts`, `WireSection.ts` | 38–152 | A section of the inspector per kind of part (a chip's with its wires; a wire's with its name and length) |
+| `inspector/JointSection.ts`, `BarSection.ts`, `SpringSection.ts`, `GearSection.ts`, `GroundSection.ts`, `GroupSection.ts`, `ChipSection.ts`, `WireSection.ts` | 38–187 | A section of the inspector per kind of part (a chip's with its program: new, upload, download, files, parameters, console; and its wires; a wire's with its name and length) |
 | `graphs/GraphPanel.ts` | 455 | The graph panel: its state, lazy loading, mouse and placement |
 | `graphs/Plotter.ts` | 576 | Drawing a time graph, a phase plot or a beam diagram on a canvas |
 | `side/SideBar.ts` | 247 | The top block, tool buttons, foldable blocks, the equations panel's fold, sliding panels, the message bar's instruction |
@@ -255,7 +255,7 @@ Sizes are lines of code.
 | `side/ViewBlock.ts`, `side/SoundBlock.ts` | 31, 44 | Labels and following; sound and volume |
 | `side/ProjectFiles.ts` | 261 | Saving, loading and importing designs and projects; exporting a mechanism package for training |
 | `LeverDock.ts` | 196 | The lever dock |
-| `StatusBar.ts` | 115 | The status bar (a replay: which episode, how far through) |
+| `StatusBar.ts` | 118 | The status bar (a replay: which episode, how far through; the chips' real-time factor when their programs hold the run back) |
 | `GalleryController.ts` | 211 | The user's saved projects and the examples, as the gallery shows them |
 | `CommandPalette.ts` | 318 | The right-click list's generic and per-part entries, and opening it |
 | `CommandRegistry.ts` | 25 | The sources of the right-click list's other entries |
@@ -326,7 +326,14 @@ Sizes are lines of code.
 | `FakeRuntime.ts` | 59 | A runtime of TypeScript functions, answering at once or by promise, for tests |
 | `PolicyNetwork.ts` | 118 | A trained policy's NumPy form read and evaluated (normalise, dense layers, squash, scale), and bound to a chip's manifest |
 | `PolicyRuntime.ts` | 67 | Chips whose programs are policies: each tick, observations from the chip's readings, commands back, synchronously |
-| `ChipProgram.ts` | 47 | Programs as the design keeps them (files as base64) and as a runtime runs them; policy programs |
+| `ChipProgram.ts` | 102 | Programs as the design keeps them (files as base64) and as a runtime runs them; which runtime runs each kind; a new Python program made for a chip's topics; the parameters a program declares |
+| `PythonHost.ts` | 130 | Chips' Python programs on a Pyodide interpreter: the stand-in written into its file system, programs loaded, ticks run (readings and commands as JSON lists); `PythonHostRuntime`, the same answering at once, in this thread (tests) |
+| `PyodideRuntime.ts` | 128 | The chips' worker from the page: loading (with its stages), ticks with a 50 ms limit, Python stopped and restarted when a program does not answer |
+| `worker/chipWorker.ts`, `worker/protocol.ts` | 78, 24 | The worker (a classic one, without `importScripts`, which Pyodide refuses): Pyodide loaded with `import()`, the network taken away before programs run; the messages between it and the page |
+| `RoutingRuntime.ts` | 43 | Several runtimes as one, each chip on the runtime for its kind |
+| `ProgramTrust.ts` | 60 | Which programs this browser has run before (fingerprints in its storage), so those that came in a file are asked about first |
+| `assets.ts` | 41 | Where Pyodide and Blockly load from: `vendor/` beside a served page, else the CDN; their versions |
+| `python/` | 1,039 (Python) | The `rclpy` stand-in: `_linkage_host.py` (each chip's program in a namespace of its own; subscriptions, then timers, at its ticks; console, simulated time, errors with their line), `rclpy/` (`Node`, publishers, subscriptions, timers, clock, logger, parameters, executors; services and actions refused by name), the messages (`std_msgs`, `sensor_msgs`, `linkage_msgs`, `builtin_interfaces`), `linkage` (attached files) |
 
 ### `training/` and `panels/training/`: training runs in the app
 
@@ -358,7 +365,7 @@ Built into `web/dist/headless.mjs` by `npm run build` (`vite.headless.config.ts`
 
 | Module | Lines | Role |
 |---|---:|---|
-| `ui/presets.ts` | 1,181 | The example mechanisms and their descriptions |
+| `ui/presets.ts` | 1,304 | The example mechanisms and their descriptions (two with chips' Python programs) |
 | `ui/measure.ts` | 290 | What can be measured on a part, and values in engineering units |
 | `ui/gallery.ts` | 408 | The gallery panel |
 | `ui/palette.ts` | 246 | The right-click search list |
@@ -404,7 +411,7 @@ Its tests (`python/tests/`, pytest) cover the package header, specs and rewards,
 
 ## main.ts
 
-`main.ts` (891 lines) makes the objects in an order where each one's constructor only uses what exists already; everything else is reached through getters, when it is first used. Most of its length is these getters, one per dependency, which keep each class's dependencies explicit. Its own functions coordinate several objects at once:
+`main.ts` (913 lines) makes the objects in an order where each one's constructor only uses what exists already; everything else is reached through getters, when it is first used. Most of its length is these getters, one per dependency, which keep each class's dependencies explicit. Its own functions coordinate several objects at once:
 
 - `designChanged`: after any edit, the design is marked unsaved, the ground gives way under what moved, the design is kept, the equations are derived again and the inspector redrawn.
 - `undo`, `openPreset` (an example), `togglePlay` (ending what editing was under way first).
@@ -427,6 +434,7 @@ Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.
 | `mechanics/run/package.test.ts` | 79 | Tables against the compiled functions, bit for bit, for every example; packages read back exactly; starting where the app starts; a changed file refused |
 | `headless/headless.test.ts` | 78 | An engine episode against the app's run of the same commands, bit for bit; frames split across chunks; a package from other physics refused |
 | `training/training.test.ts` | 61 | Recorded episodes read back and interpolated; runs from a zip: paths below the run's folder, a metrics line still being written, checkpoints |
+| `programs/python.test.ts`, `programs/programs.test.ts` | 239, 50 | The `rclpy` stand-in on a real Pyodide (in Node): the usual node template unchanged, timers and clocks, errors with their lines, what is refused, wire status, parameters and attached files, repeatable randomness; a Python controller moving the pendulum bit for bit as the same one in TypeScript; both examples' programs; a new program as made; trust, routing, the libraries' versions |
 | `programs/policy.test.ts` | 89 | A policy's evaluation against the formula; binding to a chip; programs as attachments; a policy driving the chip, and a run checked against its own record parting by nothing |
 | `mechanics/integrators.test.ts` | 75 | Each integrator's order and energy behaviour |
 | `cas/poly.test.ts` | 57 | Symbolic algebra |
@@ -436,7 +444,7 @@ Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.
 | `ui/measure.test.ts` | 53 | Engineering units: prefixes, rounding, fixed width |
 | `ui/hideTiming.test.ts` | 88 | The best delay for given away times; learning, bounds, memory, the cap |
 | `ui/eomLatex.test.ts` | 33 | Typesetting |
-| `e2e/smoke.spec.ts` | 194 | The built page in Chromium (above) |
+| `e2e/smoke.spec.ts` | 524 | The built page in Chromium (above), with Pyodide served from `node_modules` in place of the CDN |
 
 ## API reference
 

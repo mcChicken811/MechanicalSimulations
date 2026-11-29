@@ -6,6 +6,7 @@
  *
  * @module
  */
+import type { ChipSession } from '../../app/ChipSession';
 import type { BeamAnalysis } from '../../app/BeamAnalysis';
 import { bodyExists, type DesignDocument } from '../../app/DesignDocument';
 import type { ForceAnalysis } from '../../app/ForceAnalysis';
@@ -66,10 +67,17 @@ export interface InspectorApp {
   readonly startWiring: (chip: number) => void;
   /** A wire's stretch while running (Infinity once snapped; NaN while editing). */
   readonly wireStretch: (id: number) => number;
+  /** The chips of the run: consoles, and which programs are trusted. */
+  readonly chips: ChipSession;
 }
 
 /** The inspector: which section shows, and the measurements while it runs. */
 export class Inspector {
+  /** A chip's console changed: show it, if the chip is inspected. */
+  chipConsoleChanged(chip: number) {
+    this.sections.chip.refreshConsole(chip);
+  }
+
   /** The inspector's sliding away (set up below; it comes back when the part it shows changes). */
   panel: AutoHide | undefined;
   inspectedFor: string = '';

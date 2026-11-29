@@ -1,6 +1,6 @@
 # Programmable chips: plan
 
-*Plan, 28 November 2026. **Phases C1 (chips and wires) and C2 (the run without Python) done 29 November**; the rest not started, though trained policies already run on chips (training plan T4, in TypeScript rather than Pyodide). Where the building changed a sketch below, the text says so. It covers tier 1: chips whose programs run inside the app, written in Python against a ROS 2-style API. The [training plan](training-plan.md) builds on it; the [roadmap](#roadmap-chips-then-training) gives the order of both. A bridge to a real ROS 2 system (tier 2) is left for later, and the design keeps room for it.*
+*Plan, 28 November 2026. **Phases C1 (chips and wires), C2 (the run without Python) and C3 (Python, uploaded) done 29 November**; trained policies run on chips too (training plan T4, in TypeScript rather than Pyodide). See [As built](#as-built) for where the building changed the plan. Where the building changed a sketch below, the text says so. It covers tier 1: chips whose programs run inside the app, written in Python against a ROS 2-style API. The [training plan](training-plan.md) builds on it; the [roadmap](#roadmap-chips-then-training) gives the order of both. A bridge to a real ROS 2 system (tier 2) is left for later, and the design keeps room for it.*
 
 How to add a **chip**: a massless part fixed on any rigid body (or on the ground) that runs a program. Wires connect it to motors, PID controllers and sensors. A wire stretched past its length snaps, and from then on nothing passes along it. Programs are written against a ROS 2-style API (`rclpy`'s nodes, topics and timers) and run in the browser in Python, in step with the simulation. They come in three kinds: a **Python program**, uploaded first and then written in an editor in the app; a **block program**, built from Scratch-style blocks and compiled to Python in the background; and, from the training plan, a **policy program**, a trained network.
 
@@ -266,6 +266,21 @@ sequenceDiagram
   - **The program** gets a `wire_status` message. The message bar says which wire snapped, and a snap sound plays. The wire stays broken until Reset.
 - **A crashed program** (an uncaught exception) is treated as if all its wires snapped, for what it drives. The chip's light turns red and its console shows the traceback.
 - **Drawing:** a wire is a curve that sags in proportion to its slack, drawn heavier as it nears its length. A snapped wire shows two short dangling ends. In the blueprint and pencil styles, tension shows only by the curve and the line weight, like everything else.
+
+## As built
+
+Where phases C1–C3 changed the plan below:
+
+- **Loading Python** (decision 1): the build puts Pyodide's core (and Blockly's scripts) in `dist/vendor/` beside the page, used when the page is served; a page opened from disk cannot read files beside it from a worker, so it loads them from the CDN (jsDelivr), as does a build without them. Packages programs import (NumPy) always come from the CDN. `vendor/` is not in git (15 MB).
+- **The worker is a classic one without `importScripts`.** Pyodide 314 refuses classic workers (it checks for `importScripts`), and a module worker made from a blob fails on a page opened from disk (an opaque origin), in Chromium and WebKit alike. A classic worker that deletes `importScripts` and loads Pyodide with `import()` works in both, from disk and served. (Cross-origin scripts' errors are reported only as "failed to load", which hid Pyodide's own message.)
+- **Code after `spin` does not run at Reset.** `spin` ends the script with an exception, and Python cannot resume a frame it has left; Reset runs the context's shutdown callbacks instead (`get_default_context().on_shutdown`). `destroy_node` and `shutdown` called while loading do nothing, so the usual `try: spin … finally: destroy_node()` keeps the node.
+- **Errors** are told at the chip's next tick, a loading error at its first: a runtime's `load` cannot fail for one chip alone.
+- **Readings and commands** cross into Python as JSON lists (about 4 µs a call), the readings as floats, NaN as null.
+- **Parameters** shown in the inspector are found in the source (`declare_parameter('name', default)`), so they can be set before the program first runs; their values are kept as text in the program (`DProgram.parameters`) and read in each default's type.
+- **Asking before running** (decision 8) uses fingerprints of the programs this browser has run (`ProgramTrust`), so the gallery and the drawing kept in the browser need no marking: programs written, uploaded, opened from the examples or agreed to are trusted.
+- **Topics outside the chip's wires** are delivered at once to the chip's own subscribers, so nodes on one chip can talk.
+- **The network** is taken away by deleting `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `WebTransport`, `Worker` and `caches` from the worker's global and its prototypes, after Pyodide and the programs' packages load. JavaScript reached through Pyodide's `js` module could still use `import()`, which cannot be removed; the worker has no access to the page or its storage either way.
+- **Tests** run the stand-in on Pyodide in Node (Vitest), and the worker in Chromium (Playwright), Pyodide served from `node_modules`.
 
 ## Python in the browser
 

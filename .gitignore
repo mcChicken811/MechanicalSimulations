@@ -14,3 +14,4 @@ cpp/build/
 runs/
 # Vite and Vitest caches
 .vite/
+web/dist/vendor/

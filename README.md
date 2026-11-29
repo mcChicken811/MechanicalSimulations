@@ -15,7 +15,7 @@ You only need Git and a web browser:
 git clone https://github.com/mcChicken811/MechanicalSimulations.git
 ```
 
-Then open `MechanicalSimulations/web/dist/index.html` in your browser, for example by double-clicking it. That's all: the page is one self-contained file and needs no install, server or internet connection.
+Then open `MechanicalSimulations/web/dist/index.html` in your browser, for example by double-clicking it. That's all: the page is one self-contained file and needs no install, server or internet connection (chips' Python programs load Python from the internet the first time they run, unless the page is served with `web/dist/vendor/` beside it).
 
 To change the code, follow the installation steps below.
 

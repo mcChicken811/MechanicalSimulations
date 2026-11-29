@@ -14,8 +14,12 @@ export interface CompiledProgram {
   source: string;
   /** Files the program reads, by name. */
   attachments: { name: string; data: Uint8Array }[];
+  /** Parameter values set in the chip's inspector, as text (Python programs). */
+  params?: Record<string, string>;
   /** For block programs: the block a line of the source belongs to, to show errors on blocks. */
   blockAt?(line: number): string | null;
+  /** Finish compiling before it runs (a block program loads Blockly first), if it has to. */
+  prepare?(): Promise<void>;
 }
 
 /** A chip's readings at a tick. */
@@ -48,6 +52,10 @@ export interface ChipError {
   traceback: string;
   /** The line of the program it happened on, if known. */
   line?: number;
+  /** For a block program: the block it happened in. */
+  block?: string;
+  /** It did not answer in time, and its runtime was stopped (the run should pause). */
+  stuck?: boolean;
 }
 
 /** What the chips did at a tick. */

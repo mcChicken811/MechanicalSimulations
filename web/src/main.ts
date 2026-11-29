@@ -10,6 +10,7 @@ import { PolicyNetwork } from './programs/PolicyNetwork';
 import { policyProgram } from './programs/ChipProgram';
 import { manifestOf } from './mechanics/chips/topics';
 import { pickManyFiles } from './ui/files';
+import { askDialog } from './ui/dialog';
 import { TrainingPanel } from './panels/training/TrainingPanel';
 import type { EpisodeEntry, RunRecord, RunSource } from './training/RunSource';
 import { unpackPackage, buildPackage } from './mechanics/run/package';
@@ -25,7 +26,7 @@ import { parseColor } from './render/inkstyle';
 import { GLPainter } from './background/backdropgl';
 import type { RGBA } from './background/painter';
 import { SoundEngine, type Cue } from './audio/sound';
-import { PAGE_COLOR, toScreen, type Vec } from './render/render';
+import { PAGE_COLOR, type Selection, toScreen, type Vec } from './render/render';
 import { History } from './app/History';
 import { Plotter } from './panels/graphs/Plotter';
 import { GraphPanel } from './panels/graphs/GraphPanel';
@@ -124,6 +125,7 @@ const inspectorView: Inspector = new Inspector({
     };
   },
   get wireStretch() { return (id: number) => chipSession.wireStretch(id); },
+  get chips() { return chipSession; },
   get pids() { return pids; },
   get selModel() { return selModel; },
   get session() { return session; },
@@ -160,6 +162,16 @@ const session: SimulationSession = new SimulationSession({
   get messages() { return messages; },
   get session() { return session; },
   get sfx() { return sfx; },
+  get speed() { return settings.speed; },
+  get askToRun() {
+    return async (chips: string[]) =>
+      (await askDialog({
+        title: 'Run the programs in this design?',
+        body: `Chip${chips.length === 1 ? '' : 's'} ${chips.join(', ')} ${chips.length === 1 ? 'has a program' : 'have programs'} that came with the design, not written here. ${chips.length === 1 ? 'It runs' : 'They run'} in Python inside the browser, away from the page and the network, but run only what you trust.`,
+        buttons: [{ id: 'cancel', label: 'Not now' }, { id: 'run', label: 'Run them', primary: true }],
+      })).choice === 'run';
+  },
+  get consoleChanged() { return (chip: number) => inspectorView.chipConsoleChanged(chip); },
 });
 
 // what editing does when a run starts and stops (the tools' and panels' own state)
@@ -167,7 +179,7 @@ session.on('started', () => {
   drawTool.drawing = null;
   selectTool.dragging = null;
   // springs and motors stay editable while running; a selected joint draws its path
-  if (selModel.current?.kind !== 'spring' && selModel.current?.kind !== 'point' && selModel.current?.kind !== 'gear' && selModel.current?.kind !== 'lever' && selModel.current?.kind !== 'pid') selModel.current = null;
+  if (selModel.current?.kind !== 'spring' && selModel.current?.kind !== 'point' && selModel.current?.kind !== 'gear' && selModel.current?.kind !== 'lever' && selModel.current?.kind !== 'pid' && selModel.current?.kind !== 'chip') selModel.current = null;
   selModel.multi = null;
   selectTool.boxSel = null;
   constrainTool.active = null;
@@ -727,6 +739,7 @@ function openPreset(i: number) {
   doc.pushUndo();
   sfx('preset');
   doc.design = p.build();
+  chipSession.trust.trust(...(doc.design.chips ?? []).map((c) => c.program)); // (the examples' programs are the app's own)
   doc.title = p.name.split(/[:(]/)[0].trim(); // files saved from it are named after it
   selModel.current = null;
   selModel.multi = null;
@@ -868,6 +881,7 @@ const statusBar: StatusBar = new StatusBar({
   get simHeat() { return session.heat; },
   get statusEl() { return statusEl; },
   get steppingText() { return simBlock.steppingText.bind(simBlock); },
+  get chipsText() { return chipSession.realTimeText.bind(chipSession); },
 });
 
 window.addEventListener('resize', viewport.resize.bind(viewport));
@@ -889,6 +903,11 @@ Object.assign(window, {
     get drawn() { return session.positions; },
     examples: presets.map((p) => p.name),
     openExample: (i: number) => openPreset(i),
+    /** Select a part (and show it in the inspector). */
+    select: (sel: Selection | null) => {
+      selModel.current = sel;
+      inspectorView.render();
+    },
     toScreen: (v: Vec) => toScreen(viewport.view, v),
   },
 });

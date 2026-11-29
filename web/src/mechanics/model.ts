@@ -293,6 +293,8 @@ export type DProgram = (
 ) & {
   /** Files the program reads (data, weights), base64, by name. */
   attachments?: { name: string; data: string }[];
+  /** Values for the parameters it declares, set in the chip's inspector, as text (typed like each one's default). */
+  parameters?: Record<string, string>;
 };
 
 /** What a wire's far end is on: a motor the chip drives, a PID controller whose target it sets, or a part it senses. */
@@ -688,7 +690,7 @@ export function cloneDesign(d: Design): Design {
 
 /** A deep copy of a chip, its program included. */
 export function cloneChip(c: DChip): DChip {
-  return { ...c, on: c.on ? { ...c.on } : null, at: [c.at[0], c.at[1]], program: c.program ? { ...c.program, ...(c.program.attachments ? { attachments: c.program.attachments.map((a) => ({ ...a })) } : {}) } : null };
+  return { ...c, on: c.on ? { ...c.on } : null, at: [c.at[0], c.at[1]], program: c.program ? { ...c.program, ...(c.program.attachments ? { attachments: c.program.attachments.map((a) => ({ ...a })) } : {}), ...(c.program.parameters ? { parameters: { ...c.program.parameters } } : {}) } : null };
 }
 
 /** A deep copy of a wire. */

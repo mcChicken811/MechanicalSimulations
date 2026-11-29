@@ -30,6 +30,8 @@ export interface StatusBarApp {
   readonly simHeat: Heat;
   readonly statusEl: HTMLDivElement;
   readonly steppingText: () => string;
+  /** How far the chips' programs hold the run back ("chips: 0.6× real time"); blank if not. */
+  readonly chipsText: () => string;
 }
 
 /** The status bar, redrawn every frame. */
@@ -110,6 +112,7 @@ export class StatusBar {
       (this.app.grab ? ` · |F| = <b>${F.toFixed(1)} N</b>` : '') +
       (this.app.sim.ground ? ` · ${this.app.sim.contactCount()} touching the ground` : '') +
       (this.app.friction.enabled || this.app.sim.dissipated > 0 || this.app.sim.sys.derivation.motors.length ? this.energyText(this.app.sim) : '') +
-      ` · ${this.app.steppingText()}`;
+      ` · ${this.app.steppingText()}` +
+      (this.app.running ? ((c) => (c ? ` · ${c}` : ''))(this.app.chipsText()) : '');
   }
 }

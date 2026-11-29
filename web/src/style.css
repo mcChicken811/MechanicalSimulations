@@ -543,6 +543,32 @@ table.params td {
   color: var(--muted);
 }
 
+/* a chip's console: what its program printed, logged and raised */
+.chip-console {
+  margin: 4px 0 8px;
+  padding: 6px 8px;
+  max-height: 180px;
+  overflow: auto;
+  font: 11px/1.4 ui-monospace, 'SF Mono', Menlo, monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: var(--field-hover);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.chip-console .c-warn {
+  color: var(--warn-ink);
+}
+
+.chip-console .c-error {
+  color: var(--err-ink);
+}
+
+.chip-file {
+  white-space: nowrap;
+}
+
 #inspector ul {
   margin: 4px 0 0;
   padding-left: 18px;

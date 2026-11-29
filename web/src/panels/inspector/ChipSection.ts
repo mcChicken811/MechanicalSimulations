@@ -1,13 +1,17 @@
 /**
- * The inspector's section for a chip: what it is on, how often its program runs, and its wires
- * (each one's name, what it reaches, its length, and while running how stretched it is).
+ * The inspector's section for a chip: what it is on, how often its program runs, its program (a
+ * Python program to write, upload or download, with its files and parameters; or a trained
+ * policy), its console, and its wires (each one's name, what it reaches, its length, and while
+ * running how stretched it is).
  *
  * @module
  */
 import type { Inspector, InspectorApp } from './Inspector';
-import { bodyName, chipLabel, type DProgram, gearLabel, pointLabel, wireName, type DWire } from '../../mechanics/model';
-import { policyDoc } from '../../programs/ChipProgram';
+import { manifestOf } from '../../mechanics/chips/topics';
+import { bodyName, chipLabel, type DChip, type DProgram, gearLabel, pointLabel, wireName, type DWire } from '../../mechanics/model';
+import { declaredParameters, fromBase64, policyDoc, pythonTemplate, toBase64 } from '../../programs/ChipProgram';
 import { esc } from '../../ui/dom';
+import { pickFile, pickManyFiles, saveBytes } from '../../ui/files';
 
 /** What a wire reaches, in words. */
 export function wireTarget(app: InspectorApp, w: DWire): string {
@@ -25,20 +29,62 @@ export function stretchText(app: InspectorApp, w: DWire): string {
   return Number.isFinite(r) ? `${Math.round(r * 100)}% of its length` : '';
 }
 
-/** A chip: its body, its program's rate, its wires. */
+/** A file's size in words. */
+const sizeText = (bytes: number) => (bytes < 1024 ? `${bytes} B` : bytes < 1 << 20 ? `${(bytes / 1024).toFixed(1)} kB` : `${(bytes / (1 << 20)).toFixed(1)} MB`);
+
+/** A chip: its body, its program's rate, its program, its console, its wires. */
 export class ChipSection {
+  constructor(
+    private readonly app: InspectorApp,
+    private readonly inspector: Inspector,
+  ) {}
+
   /** What a chip's program is, in words. */
   private programText(p: DProgram | null): string {
     if (!p) return '<span class="muted">none</span>';
+    if (p.kind === 'python') return `Python <span class="muted">(${esc(p.fileName ?? 'written here')}, ${p.source.split('\n').length} lines)</span>`;
     const doc = policyDoc(p);
     if (!doc) return esc(`${p.kind} program`);
     return `policy <span class="muted">(${esc(doc.algorithm.toUpperCase())}${doc.trainedSteps !== undefined ? `, ${doc.trainedSteps.toLocaleString()} steps` : ''}${doc.evalReturn !== undefined ? `, evaluation return ${doc.evalReturn.toFixed(1)}` : ''}; observes ${doc.observations.length}, commands ${doc.actions.map((a) => esc(a.topic)).join(', ')})</span>`;
   }
 
-  constructor(
-    private readonly app: InspectorApp,
-    private readonly inspector: Inspector,
-  ) {}
+  /** The program's controls: new, upload, download, edit, policy files, remove. */
+  private programButtons(c: DChip): string {
+    const p = c.program;
+    const py = p?.kind === 'python';
+    return [
+      py ? '' : '<button id="i-newprog" title="A new Python program for this chip: a ROS 2 node with its topics, to fill in">New Python program</button>',
+      '<button id="i-uploadprog" title="Put a Python program (.py) from a file on this chip">Upload .py…</button>',
+      py ? '<button id="i-downloadprog" title="Save this program as a .py file">Download .py</button>' : '',
+      '<button id="i-loadpolicy" title="Put a trained policy on this chip: choose its .json and .npz (a checkpoint of a training run)">Load policy files…</button>',
+      p ? '<button id="i-noprogram" title="Take the program off this chip">Remove</button>' : '',
+    ].join(' ');
+  }
+
+  /** A Python program's attached files and parameters. */
+  private pythonDetails(p: Extract<DProgram, { kind: 'python' }>): string {
+    const files = p.attachments ?? [];
+    const params = declaredParameters(p.source);
+    return `
+      <div class="field"><span>Files</span><span>${files.map((a) => `<span class="chip-file">${esc(a.name)} <span class="muted">${sizeText(Math.floor((a.data.length * 3) / 4))}</span> <button data-unattach="${esc(a.name)}" title="Remove this file">×</button></span>`).join(' ')} <button id="i-attach" title="Attach files the program reads by name (data, weights): open('name') or linkage.attachment('name')">Attach files…</button></span></div>
+      ${params.map((q) => `<label class="field">${esc(q.name)}<input type="text" data-param="${esc(q.name)}" value="${esc(p.parameters?.[q.name] ?? '')}" placeholder="${esc(q.default || 'its default')}" title="Parameter ${esc(q.name)}: blank for its default (${esc(q.default || 'none')})"></label>`).join('')}`;
+  }
+
+  /** The chip's console, as lines of text. */
+  consoleHtml(id: number): string {
+    const lines = this.app.chips.console(id);
+    if (!lines.length) return '<span class="muted">Nothing printed yet: print() and the node’s logger write here.</span>';
+    return lines.map((l) => `<span class="c-${l.level}">${esc(l.text)}</span>`).join('\n');
+  }
+
+  /** Show what a chip's console holds now, if its inspector is open. */
+  refreshConsole(id: number) {
+    const el = this.app.inspectorEl.querySelector<HTMLElement>(`#i-console[data-chip="${id}"]`);
+    if (!el) return;
+    const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 4;
+    el.innerHTML = this.consoleHtml(id);
+    if (atEnd) el.scrollTop = el.scrollHeight;
+  }
 
   /** Fill the inspector; false if there is nothing to show (the chip has gone). */
   render(id: number, disabled: string): boolean {
@@ -47,10 +93,16 @@ export class ChipSection {
     if (!c) return false;
     const wires = (d.wires ?? []).filter((w) => w.chip === id);
     const on = c.on ? bodyName(d, c.on) : 'the ground';
+    const running = !!this.app.session.sim;
+    const p = c.program;
     this.app.inspectorEl.innerHTML = `
       <h4>Chip ${chipLabel(id)} <span class="muted">(on ${esc(on)})</span></h4>
       <label class="field">Program rate (Hz)<input id="i-rate" type="number" min="1" max="1000" step="10" value="${c.rateHz}" ${disabled}></label>
-      <div class="field"><span>Program</span><span>${this.programText(c.program)} <button id="i-loadpolicy" title="Put a trained policy on this chip: choose its .json and .npz (a checkpoint of a training run)" ${disabled}>Load policy files…</button>${c.program ? ` <button id="i-noprogram" title="Take the program off this chip" ${disabled}>Remove</button>` : ''}</span></div>
+      <div class="field"><span>Program</span><span>${this.programText(p)}</span></div>
+      <div class="field"><span></span><span>${this.programButtons(c)}</span></div>
+      ${p?.kind === 'python' ? this.pythonDetails(p) : ''}
+      ${running && p && p.kind !== 'policy' ? '<p class="muted">Changes to the program apply at the next Play.</p>' : ''}
+      ${p && p.kind !== 'policy' ? `<div class="field"><span>Console</span><span><button id="i-clearconsole" title="Clear the console">Clear</button></span></div><pre id="i-console" class="chip-console" data-chip="${id}">${this.consoleHtml(id)}</pre>` : ''}
       <div class="field"><span>Wires</span><span>${wires.length ? '' : '<span class="muted">none</span> '}<button id="i-wire" ${disabled}>Run a wire…</button></span></div>
       ${wires
         .map((w) => {
@@ -58,15 +110,18 @@ export class ChipSection {
           return `<div class="field"><span><button data-wire="${w.id}" title="Inspect this wire">${esc(wireName(d, w))}</button></span><span>${esc(wireTarget(this.app, w))} · ${w.length} m${st ? ` · ${st}` : ''} <button data-unwire="${w.id}" title="Delete this wire" ${disabled}>×</button></span></div>`;
         })
         .join('')}
-      <p class="muted">Massless: it adds nothing to the equations of motion. Its wires carry commands to motors and PID controllers and readings from parts; one stretched past its length snaps for the rest of the run.</p>`;
+      <p class="muted">Massless: it adds nothing to the equations of motion. Its wires carry commands to motors and PID controllers and readings from parts; one stretched past its length snaps for the rest of the run.${p?.kind === 'python' ? ' Its program is a ROS 2 node (rclpy), run at the chip’s rate in simulated time; topics are its wires’.' : ''}</p>`;
+    const el = this.app.inspectorEl;
+    const console = el.querySelector<HTMLElement>('#i-console');
+    if (console) console.scrollTop = console.scrollHeight;
     this.inspector.bindField('#i-rate', (v) => (c.rateHz = Math.min(1000, Math.max(1, Math.round(Number(v)) || c.rateHz))));
-    this.app.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-wire]').forEach((b) =>
+    el.querySelectorAll<HTMLButtonElement>('[data-wire]').forEach((b) =>
       b.addEventListener('click', () => {
         this.app.selModel.current = { kind: 'wire', id: Number(b.dataset.wire) };
         this.inspector.render();
       }),
     );
-    this.app.inspectorEl.querySelectorAll<HTMLButtonElement>('[data-unwire]').forEach((b) =>
+    el.querySelectorAll<HTMLButtonElement>('[data-unwire]').forEach((b) =>
       b.addEventListener('click', () => {
         this.app.doc.pushUndo();
         this.app.doc.design.wires = (this.app.doc.design.wires ?? []).filter((w) => w.id !== Number(b.dataset.unwire));
@@ -74,13 +129,59 @@ export class ChipSection {
         this.app.designChanged({ keepInspector: true });
       }),
     );
-    this.app.inspectorEl.querySelector('#i-wire')?.addEventListener('click', () => this.app.startWiring(id));
-    this.app.inspectorEl.querySelector('#i-loadpolicy')?.addEventListener('click', () => void this.app.loadPolicyFiles(id));
-    this.app.inspectorEl.querySelector('#i-noprogram')?.addEventListener('click', () => {
-      this.app.doc.pushUndo();
-      c.program = null;
-      this.app.designChanged({ keepInspector: true });
+    el.querySelector('#i-wire')?.addEventListener('click', () => this.app.startWiring(id));
+    el.querySelector('#i-loadpolicy')?.addEventListener('click', () => void this.app.loadPolicyFiles(id));
+    el.querySelector('#i-noprogram')?.addEventListener('click', () => this.setProgram(c, null));
+    el.querySelector('#i-newprog')?.addEventListener('click', () => this.setProgram(c, { kind: 'python', source: pythonTemplate(manifestOf(d, c)) }));
+    el.querySelector('#i-uploadprog')?.addEventListener('click', () => void this.upload(c));
+    el.querySelector('#i-downloadprog')?.addEventListener('click', () => {
+      if (c.program?.kind !== 'python') return;
+      void saveBytes(new TextEncoder().encode(c.program.source), c.program.fileName ?? `chip_${chipLabel(id).toLowerCase()}.py`, 'Python program', '.py');
     });
+    el.querySelector('#i-attach')?.addEventListener('click', () => void this.attach(c));
+    el.querySelectorAll<HTMLButtonElement>('[data-unattach]').forEach((b) =>
+      b.addEventListener('click', () => {
+        if (!c.program) return;
+        this.setProgram(c, { ...c.program, attachments: (c.program.attachments ?? []).filter((a) => a.name !== b.dataset.unattach) });
+      }),
+    );
+    el.querySelectorAll<HTMLInputElement>('[data-param]').forEach((inp) =>
+      inp.addEventListener('change', () => {
+        if (!c.program) return;
+        const parameters = { ...c.program.parameters };
+        if (inp.value.trim()) parameters[inp.dataset.param!] = inp.value.trim();
+        else delete parameters[inp.dataset.param!];
+        this.setProgram(c, { ...c.program, parameters });
+      }),
+    );
+    el.querySelector('#i-clearconsole')?.addEventListener('click', () => this.app.chips.clearConsole(id));
     return true;
+  }
+
+  /** Put a program on a chip (one undo step); a program the user gives is trusted. */
+  setProgram(c: DChip, p: DProgram | null) {
+    this.app.doc.pushUndo();
+    c.program = p;
+    if (p) this.app.chips.trust.trust(p);
+    this.app.designChanged({ keepInspector: true });
+  }
+
+  private async upload(c: DChip) {
+    const f = await pickFile('.py,text/x-python,text/plain');
+    if (!f) return;
+    const source = await f.text();
+    const kept = c.program?.kind === 'python' ? { attachments: c.program.attachments, parameters: c.program.parameters } : {};
+    this.setProgram(c, { kind: 'python', source, fileName: f.name, ...kept });
+    this.app.messages.notify(`${f.name} is chip ${chipLabel(c.id)}'s program: it runs at the next Play.`);
+  }
+
+  private async attach(c: DChip) {
+    const files = await pickManyFiles('');
+    if (!files || !c.program) return;
+    const added = await Promise.all(files.map(async (f) => ({ name: f.name, data: toBase64(new Uint8Array(await f.arrayBuffer())) })));
+    const attachments = [...(c.program.attachments ?? []).filter((a) => !added.some((x) => x.name === a.name)), ...added];
+    this.setProgram(c, { ...c.program, attachments });
+    const total = attachments.reduce((s, a) => s + fromBase64(a.data).length, 0);
+    if (total > 1 << 20) this.app.messages.notify(`The program's files come to ${sizeText(total)}: the browser keeps only a few MB of drawings, so save the project to a file too.`, 'warn');
   }
 }

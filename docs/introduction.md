@@ -13,6 +13,7 @@
 | `web/` | The web app, the whole of what the browser runs; every `npm` command runs from here. |
 | `web/src/` | All of its source code, one job per class (see [code-structure.md](code-structure.md)). `app/` holds the app's state and lifecycle (the document, the run, the view), `tools/` the input on the drawing, `panels/` the page's panels, `render/` the drawing of the machine, `background/` the backgrounds, `audio/` the sound, `ui/` small widgets and the examples, `mechanics/` the physics, `cas/` the algebra kernel; `main.ts` puts them together. Tests sit beside the code as `*.test.ts`. |
 | `web/dist/index.html` | The built app, one file with everything inside. It is committed, so it runs straight after cloning. |
+| `web/dist/vendor/` | Pyodide and Blockly, copied there by the build for chips' programs when the page is served (not committed: a page opened from disk loads them from the CDN). |
 | `web/src/headless/` | The app without the page, for Node (`web/dist/headless.mjs`): exporting packages and the training engine. |
 | `python/` | Training controllers (`linkage_lab`): reading packages, the engines, environments, rewards, trainers, run folders, exporting policies; `examples/` training specs, `tests/` its tests. |
 | `docs/` | The documentation listed below. |
@@ -55,7 +56,7 @@ Run these from `web/`:
 | Command | What it does |
 |---|---|
 | `npm run dev` | Starts a development server (usually http://localhost:5173) that reloads on every change in `web/src/`. |
-| `npm run build` | Type-checks, then builds `web/dist/index.html`. Run it after changing the source, before committing. |
+| `npm run build` | Type-checks, then builds `web/dist/index.html` (and `web/dist/vendor/`, the libraries chips' programs load). Run it after changing the source, before committing. |
 | `npm test` | Runs all the unit tests once (Vitest). |
 | `npm run test:e2e` | Builds, then runs the browser smoke test (Playwright, in Chromium). Run it before committing a change to the app. |
 | `npm run typecheck` | Type-checks without building. |

@@ -140,7 +140,8 @@ export class ChipBank implements StepGate {
       (err: unknown) => {
         if (!current()) return;
         this.pending = null;
-        for (const id of ticked) this.crash({ chip: id, message: String(err instanceof Error ? err.message : err), traceback: '' });
+        const stuck = (err as { stuck?: boolean })?.stuck === true;
+        for (const id of ticked) this.crash({ chip: id, message: String(err instanceof Error ? err.message : err), traceback: '', ...(stuck ? { stuck } : {}) });
       },
     );
     return this.pending;
