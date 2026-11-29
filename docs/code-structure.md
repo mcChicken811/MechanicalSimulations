@@ -335,8 +335,10 @@ Sizes are lines of code.
 | `training/RunSource.ts` | 118 | `RunSource`: a run's record (run.json, metrics, episodes, package, checkpoints), and `FileBackedRun`, the record read from a run's files |
 | `training/FileSource.ts` | 62 | `FolderRun` (a picked folder) and `ZipRun` (a zip of one) |
 | `training/ServerSource.ts` | 123 | The training server the app was opened from (`ServerConnection`): runs listed, started, controlled, followed live over a WebSocket; `ServerRun`, a run's files fetched as a folder's are read |
+| `training/TrainingSpec.ts` | 118 | The training spec as the app writes it; parts by name, value shaping for rewards, a spec to start from for a chip, the checks made before sending |
 | `training/checkInBrowser.ts` | 56 | Check in browser: a checkpoint's policy run in the app from a recorded episode's start, and how far the two runs part |
-| `panels/training/TrainingPanel.ts` | 257 | The Training panel: the run in brief, its learning curve (growing live on the server), its episodes to replay or check, its checkpoints to load onto the chip; on the server, the runs list, starting a run, Stop, Pause and Resume; the Training block's buttons |
+| `panels/training/TrainingPanel.ts` | 273 | The Training panel: the run in brief, its learning curve (growing live on the server), its episodes to replay or check, its checkpoints to load onto the chip; on the server, the runs list, starting a run, Stop, Pause and Resume; the Training block's buttons |
+| `panels/training/SpecEditor.ts` | 428 | The spec editor: observations, commands, reward terms and endings (templates or expressions), episodes, variation, algorithm and network, in forms; started on the server or saved |
 | `panels/training/LearningCurve.ts` | 97 | The learning curve on a canvas: training returns by step, evaluations as dots |
 
 ### `headless/`: the app without the page (Node)
@@ -399,7 +401,7 @@ Its tests (`python/tests/`, pytest) cover the package header, specs and rewards,
 
 ## Tests
 
-Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.spec.ts` (Playwright), opens every example and runs it, and works the inspector (every kind of part), the side bar learning when to hide, graphs, phase plots, a beam diagram, drawing, undo, pulling, the right-click list (every block's entries), the gallery, the drawing styles, a chip wired to a joint whose wire snaps, exporting a mechanism package, opening a training run, replaying its episode and loading its checkpoint onto the chip, and (with the Python environment) training on the local server, followed live, on the built page. It reaches the app through `window.linkageLab`, set at the end of `main.ts`.
+Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.spec.ts` (Playwright), opens every example and runs it, and works the inspector (every kind of part), the side bar learning when to hide, graphs, phase plots, a beam diagram, drawing, undo, pulling, the right-click list (every block's entries), the gallery, the drawing styles, a chip wired to a joint whose wire snaps, exporting a mechanism package, opening a training run, replaying its episode and loading its checkpoint onto the chip, describing a training run in the spec editor and saving its spec, and (with the Python environment) training on the local server through the editor, followed live, on the built page. It reaches the app through `window.linkageLab`, set at the end of `main.ts`.
 
 | Test | Lines | Covers |
 |---|---:|---|

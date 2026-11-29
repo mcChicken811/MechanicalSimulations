@@ -275,7 +275,12 @@ Each bug with its symptom, its cause and the fix.
 
 ### Saturday 29 November: chips and training
 
-**01:30 · Handover: the spec editor (T6) in progress** → [docs/training-plan.md](training-plan.md#where-the-work-stands-handover-29-november-0130)
+**01:48 · The spec editor (training plan, phase T6)** → [docs/project-description.md](project-description.md#training-controllers)
+- **New training…** (and, on the server, **Start training…**) opens the spec editor for the drawing's chip: what the policy observes and commands, reward terms and endings from templates or expressions, episodes, variation, algorithm and network. It starts the run on the server, or saves the spec for `linkage-lab train`; the last spec is kept in the browser.
+- The two browser tests left failing at 01:30: the editor's own looked for the wrong control, and the server test expected a run named after the spec file (runs started from the editor are named after the drawing). Behind them, a real fault: a spec loaded from a file without the optional `termination` and `network` crashed the editor; what a loaded spec leaves out is now filled as for a new one. The server test also had to bring the side bar back from the left edge, where it had slid while the run trained. (The training server itself was never at fault: the run trained and finished each time.)
+- Tests: 251 unit, 54 in the browser (2 new: the editor building a spec from its templates and saving it; training on the server started through the editor), 19 Python.
+
+**01:30 · Handover: the spec editor (T6) in progress** → [docs/training-plan.md](training-plan.md#where-the-work-stands)
 - Work stopped here (usage limits). The spec editor (`panels/training/SpecEditor.ts`, `training/TrainingSpec.ts`) is in, behind **New training…** and the server's **Start training…**; it builds, but two browser tests fail, not yet diagnosed (the editor's own, and the server test now that it starts runs through the editor). Committed as work in progress; the training plan's handover section lists what comes next (finish T6, then T7, the C++ engine).
 
 **01:20 · The local training server (training plan, phase T5)** → [docs/project-description.md](project-description.md#training-controllers), [docs/training-plan.md](training-plan.md#as-built-so-far)

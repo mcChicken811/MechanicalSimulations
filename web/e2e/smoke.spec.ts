@@ -263,9 +263,13 @@ test('training on the local server, followed live, and its policy on the chip', 
     const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('#se-load').click()]);
     await chooser.setFiles(specPath);
     await page.locator('#se-start').click();
-    await expect(page.locator('#training-panel')).toContainText('Training run spec-', { timeout: 15_000 });
+    await expect(page.locator('#training-panel')).toContainText('Training run Pendulum-to-swing-up', { timeout: 30_000 });
     await expect(page.locator('#training-panel h4')).toContainText('(finished)', { timeout: 120_000 }); // followed live to its end
     await expect(page.locator('[data-policy="best"]')).toBeVisible();
+    // the side bar slid off the left edge while the run trained: the mouse at that edge brings it back
+    await page.mouse.move(2, 120);
+    await page.mouse.move(4, 130);
+    await expect(page.locator('#server-runs')).toBeInViewport();
     await page.locator('#server-runs').click();
     await expect(page.locator('#training-panel')).toContainText('finished');
     await page.locator('[data-open]').first().click();
@@ -287,7 +291,7 @@ test('describing a training run in the spec editor, and saving its spec', async 
   // a term: 2 × cos(angle of bar 1 − π/2), from the templates
   await page.locator('#se-add-term').click();
   const row = page.locator('.se-row').nth(1);
-  await row.locator('[data-k="t.1.source"]').selectOption('part');
+  await row.locator('[data-k="t.1.ref.source"]').selectOption('part');
   await row.locator('[data-k="t.1.ref.part"]').selectOption('bar 1');
   await row.locator('[data-k="t.1.ref.quantity"]').selectOption('angle');
   await row.locator('[data-k="t.1.shape"]').selectOption('cos');

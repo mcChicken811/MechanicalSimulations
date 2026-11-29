@@ -1,22 +1,17 @@
 # Training controllers: plan
 
-*Plan, 28 November 2026. **Phases T1 to T5 (the package, training on the Node engine, the viewer from files, policies on chips, the local server) done 29 November**, with the chips plan's C1 and C2 before them; the rest not started. [As built](#as-built-so-far) lists where the building differs from the plan. It builds on the [programmable chips plan](programmable-chips-plan.md); the two share one [roadmap](programmable-chips-plan.md#roadmap-chips-then-training), and this plan's phases (T1–T8) come after the chips' (C0–C5).*
+*Plan, 28 November 2026. **Phases T1 to T6 (the package, training on the Node engine, the viewer from files, policies on chips, the local server, the spec editor) done 29 November**, with the chips plan's C1 and C2 before them; the rest not started. [As built](#as-built-so-far) lists where the building differs from the plan. It builds on the [programmable chips plan](programmable-chips-plan.md); the two share one [roadmap](programmable-chips-plan.md#roadmap-chips-then-training), and this plan's phases (T1–T8) come after the chips' (C0–C5).*
 
 How to train neural networks to control a mechanism, and run the trained network on a chip. The **browser** defines the training (what the controller sees and drives, the reward, the network, the algorithm) and shows it as it runs. A **Python program** on the same computer trains, serving the browser through a local server. A **C++ engine** runs the simulation, from equations the browser derived, so it moves the mechanism exactly as the browser does. The trained network then runs on a chip in the browser, as a program of its own kind.
 
 Contents: [What the user gets](#what-the-user-gets) · [Scope](#scope) · [Principles](#principles) · [Overview](#overview) · [The mechanism package](#the-mechanism-package) · [The training spec](#the-training-spec) · [Run folders](#run-folders) · [The engines](#the-engines) · [The Python package](#the-python-package) · [The local server](#the-local-server) · [In the browser](#in-the-browser) · [Policy programs on the chip](#policy-programs-on-the-chip) · [Modules](#modules) · [Interfaces](#interfaces) · [Testing](#testing) · [Phases](#phases) · [Risks](#risks) · [Decisions needed](#decisions-needed)
 
-## Where the work stands (handover, 29 November, 01:30)
+## Where the work stands
 
-The branch `training` has the chips plan's C1–C2 and the training plan's T1–T5 done, each committed with its tests and docs. Where the next session picks up:
+The branch `training` has the chips plan's C1–C2 and the training plan's T1–T6 done, each with its tests and docs. Next:
 
-1. **T6, the spec editor: written, not finished.** `web/src/panels/training/SpecEditor.ts` and `web/src/training/TrainingSpec.ts` describe a run in forms (observations, commands, reward terms and endings from templates or expressions, episodes, variation, algorithm and network). The Training block's **New training…** opens it, and on the server **Start training…** does. It builds, and a screenshot shows it working. **Two browser tests fail and have not been looked at yet:**
-   - "describing a training run in the spec editor, and saving its spec": new;
-   - "training on the local server, followed live, …": it now starts its run through the editor (Load spec, then Start training), and passed before that change.
-
-   Start there: `cd web && npx playwright test -g "spec editor|local server"`. Then journal T6, update code-structure.md and project-description.md, and commit.
-2. **T7, the C++ engine** (`cpp/`, not started): port the numeric half (table evaluation per `web/src/mechanics/run/tables.ts`, whose order of evaluation matches the compiled functions bit for bit; the simulator; the force elements; the integrators; sensors, wires and chip I/O; `BatchEnv` with threads), nanobind bindings, a `CppEngine` behind `python/linkage_lab/engines/base.py`'s `Engine`, and the conformance suite against the TypeScript engine.
-3. **T8** (compiled equations, if needed), then the chips plan's **C3–C5** (Python programs on chips in Pyodide, the code editor, the block editor).
+1. **T7, the C++ engine** (`cpp/`, not started): port the numeric half (table evaluation per `web/src/mechanics/run/tables.ts`, whose order of evaluation matches the compiled functions bit for bit; the simulator; the force elements; the integrators; sensors, wires and chip I/O; `BatchEnv` with threads), nanobind bindings, a `CppEngine` behind `python/linkage_lab/engines/base.py`'s `Engine`, and the conformance suite against the TypeScript engine.
+2. **T8** (compiled equations, if needed), then the chips plan's **C3–C5** (Python programs on chips in Pyodide, the code editor, the block editor).
 
 How to run everything: `cd web && npm run build && npx vitest run && npx playwright test`; `cd python && .venv/bin/python -m pytest -m "not slow"` (`-m slow` trains the swing-up for real, under a minute). The Python environment is `python/.venv` (git-ignored); recreate it with `python3 -m venv python/.venv && python/.venv/bin/pip install -e "python[server,onnx,test]"`.
 
@@ -35,7 +30,7 @@ What phases T1 and T2 built differently from the text below, and why:
 - **Episodes record the parameters they were varied to and their initial rates** (in the episode's meta), so **Check in browser** starts the app's run exactly where the recorded one started. For the example, the two part by at most 5 × 10⁻⁶ rad over 6 s: the policy's arithmetic (float32 in training, float64 in the app).
 - **Loading a policy** puts it on the chip it was trained for, in the drawing if that chip's topics fit, else in the run's design; from a chip's inspector, on that chip if its topics fit.
 - **The server's API, as built:** runs are started with JSON (the spec, and the package in base64: no form uploads, so no extra dependency); a run's files are served as they are (`GET /api/runs/{id}/files/…`), so the app's `ServerRun` is a `FileBackedRun` that fetches them, and everything built for folders works on the server unchanged. Events come over the WebSocket (metrics, episodes, checkpoints, status); environment 0's state at frame rate is not streamed yet (replays of recorded episodes show the motion instead). The server prints its address, and opens the browser, only once it is listening.
-- **Starting a run from the app** takes a spec file for now; the spec editor (T6) will write it in the app.
+- **The spec editor** builds reward terms and endings from templates (a reading or any part's quantity, shaped; the effort; an energy; an event) or takes an expression as JSON; reward blocks (with the chips plan's C5) are not built. The spec is kept in the browser and in files, not in the project file (a design's copy and undo keep only its own parts). A spec loaded from a file has what it leaves out filled as for a new one.
 - **The example** is in the app's gallery: *Pendulum to swing up, with a chip for training* (Basics); its spec is `python/examples/swing_up.json`.
 
 ## What the user gets

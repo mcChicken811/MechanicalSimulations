@@ -98,9 +98,28 @@ export class SpecEditor {
     return [...s.observations.map((o) => o.topic), ...s.actions.map((a) => a.topic)].every((t) => m.topics.some((x) => x.name === t));
   }
 
-  /** Edit a spec: its terms and endings as rows (expressions that are not a template's become custom rows). */
-  private use(s: TrainingSpecJson) {
-    this.spec = JSON.parse(JSON.stringify(s)) as TrainingSpecJson;
+  /**
+   * Edit a spec: what it leaves out (a spec written by hand may) as in one made for its chip; its
+   * terms and endings as rows (expressions that are not a template's become custom rows).
+   */
+  private use(given: TrainingSpecJson) {
+    const d = this.host.design();
+    const raw = JSON.parse(JSON.stringify(given)) as Partial<TrainingSpecJson>;
+    const chip = d.chips?.some((c) => c.id === raw.chip) ? raw.chip! : d.chips![0].id;
+    const def = defaultSpec(d, chip);
+    const s: TrainingSpecJson = {
+      ...def,
+      ...raw,
+      chip,
+      reward: raw.reward ?? [],
+      termination: raw.termination ?? [],
+      episode: { ...def.episode, ...raw.episode },
+      algorithm: { ...def.algorithm, ...raw.algorithm, settings: { ...(raw.algorithm?.settings ?? def.algorithm.settings) } },
+      network: { ...def.network, ...raw.network },
+      record: { ...def.record, ...raw.record },
+      evaluation: { ...def.evaluation!, ...raw.evaluation },
+    };
+    this.spec = s;
     const ref = this.blankRef();
     this.terms = s.reward.map((t): TermRow => {
       const base: TermRow = { weight: t.weight, kind: 'custom', ref, shape: 'value', target: 0, action: 0, which: 'E', event: 'wire-snapped', json: '' };
