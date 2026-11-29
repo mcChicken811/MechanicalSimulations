@@ -76,18 +76,21 @@ export class ProgramWindows {
     this.lines.delete(chip);
   }
 
-  /** Place the windows for the view as it is now, and point each at its chip (every frame). */
+  /**
+   * Place the windows for the view as it is now, and point each at its chip (every frame). It
+   * writes to the page only what changed, and never reads its layout: either would make the page
+   * lay itself out again every frame, a frame's delay for every key typed.
+   */
   place() {
     for (const [chip, w] of this.windows) {
-      const [x, y] = this.app.toScreen(w.at);
-      const t = `${Math.round(x)}px ${Math.round(y)}px`;
+      const r = w.rect();
+      const t = `${Math.round(r.x)}px ${Math.round(r.y)}px`;
       if (w.el.style.translate !== t) w.el.style.translate = t;
       const k = w.scale().toFixed(3); // (CSS scales a collapsed window by it, except under the mouse)
       if (w.el.style.getPropertyValue('--k') !== k) w.el.style.setProperty('--k', k);
       const c = this.app.chips().find((x) => x.id === chip);
       const at = c && this.app.chipAt(c);
-      const b = w.el.getBoundingClientRect(); // (as drawn: scaled, or growing back under the mouse)
-      this.point(chip, at ? this.app.toScreen(at) : null, { x: b.left, y: b.top, w: b.width, h: b.height });
+      this.point(chip, at ? this.app.toScreen(at) : null, r);
     }
   }
 
@@ -126,14 +129,17 @@ export class ProgramWindows {
     }
     const q = p && nearestOnRect(p, r);
     const show = !!p && !!q && Math.hypot(p[0] - q[0], p[1] - q[1]) > 6;
+    const key = show ? `${q[0].toFixed(1)},${q[1].toFixed(1)},${p[0].toFixed(1)},${p[1].toFixed(1)}` : 'none';
+    if (g.dataset.at === key) return;
+    g.dataset.at = key;
     g.style.display = show ? '' : 'none';
     if (!show) return;
     const [line, dot] = [g.children[0], g.children[1]];
-    line.setAttribute('x1', String(q[0]));
-    line.setAttribute('y1', String(q[1]));
-    line.setAttribute('x2', String(p[0]));
-    line.setAttribute('y2', String(p[1]));
-    dot.setAttribute('cx', String(p[0]));
-    dot.setAttribute('cy', String(p[1]));
+    line.setAttribute('x1', q[0].toFixed(1));
+    line.setAttribute('y1', q[1].toFixed(1));
+    line.setAttribute('x2', p[0].toFixed(1));
+    line.setAttribute('y2', p[1].toFixed(1));
+    dot.setAttribute('cx', p[0].toFixed(1));
+    dot.setAttribute('cy', p[1].toFixed(1));
   }
 }

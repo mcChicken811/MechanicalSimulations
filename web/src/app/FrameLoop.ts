@@ -89,8 +89,30 @@ export class FrameLoop {
   /** The grab spring's pull on the grabbed point this frame (N), shown by the arrow and status bar. */
   grabPull: Vec;
 
+  /**
+   * Until when (ms, the frame clock's) a key typed in an editor (a program window) holds the drawing
+   * still: redrawing the canvases every frame delayed each typed character (measured, Chromium on
+   * screen, mean from key to screen: 49 ms; 42 ms holding the drawing and its background still;
+   * 35 ms for CodeMirror on a page of its own).
+   */
+  private typingUntil = 0;
+
   constructor(private readonly app: FrameLoopApp) {
     this.grabPull = [0, 0];
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if ((e.target as HTMLElement | null)?.closest?.('[data-own-keys]')) this.typingUntil = performance.now() + 250;
+      },
+      { capture: true },
+    );
+  }
+
+  /** Whether this frame can leave the canvases as they are: typing in an editor, nothing running (an animated background pauses). */
+  private stillWhileTyping(now: number): boolean {
+    if (now >= this.typingUntil) return false;
+    const s = this.app.session;
+    return !(s.sim && s.running) && !this.app.initialTool.active;
   }
 
   /** What the running mechanism sounds like now: its motors, propellers, gear teeth, contacts and speed. */
@@ -170,6 +192,12 @@ export class FrameLoop {
       if (pull) [this.grabPull, at] = [[pull.F[0], pull.F[1]], [pull.at[0], pull.at[1]]];
       // the measured part's free-body diagram draws it already, to its own scale: not twice
       grabScene = { at, to: this.app.toolCtl.mouseWorld, force: this.app.forceAnalysis.fbdHasPull ? ([0, 0] as Vec) : this.grabPull };
+    }
+    if (this.stillWhileTyping(now)) {
+      // (an animated background pauses too: drawing it cost half a frame per key, measured)
+      this.app.programWindows.place();
+      this.app.statusBar.render();
+      return;
     }
     // the background first, on its own canvas behind (WebGL), if it can be
     if (this.app.bgGL) this.app.bgBlock.backdrop.drawGL(this.app.bgGL, this.app.viewport.W, this.app.viewport.H, this.app.viewport.view);

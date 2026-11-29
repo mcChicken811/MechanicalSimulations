@@ -27,6 +27,11 @@ Contents: [At a glance](#at-a-glance) · [Key findings](#key-findings) · [Bugs 
 
 Research conclusions, measurements, and things learned about the physics or the platform that shaped the design.
 
+**29 Nov · Typing in the code editor: what the app's frames cost it**
+- Measured with the browser's Event Timing (from a key to the frame showing it), typing in Chromium on screen, as the mean of three runs: CodeMirror on a page of its own 35 ms; the app 49–61 ms; the app with its frame loop stopped 37 ms. Bisecting the loop: redrawing the drawing's canvas every frame cost the most, the animated background's WebGL canvas about 7 ms more, and the status bar rewriting its HTML and the program windows reading the layout every frame made the page lay itself out again each frame. The JavaScript itself took 0.5 ms a frame: the cost was the browser's, not the script's. Headless Chromium showed a smaller gap (32 against 16 ms), and its bisection pointed the wrong way: frame costs must be measured on screen.
+- CodeMirror waits 100 ms after typing before it looks for suggestions (`activateOnTypingDelay`): the list came 103–131 ms after the key. VS Code shows its own almost at once.
+- With the drawing held still while typing in an editor (and nothing running), the status bar and windows writing only what changed, and suggestions looked for at once: typing 40–42 ms, suggestions 5–23 ms after the key.
+
 **29 Nov · Python on chips: Pyodide, its worker, and its cost**
 - *Speed:* Pyodide 314 (CPython 3.14) loads in 1.2 s in Node from disk; a call into Python with readings and commands as JSON costs about 4 µs, so a chip at 100 Hz costs well under 1 % of a frame in Python's own overhead. In the browser test, uploading a program and running it to its first logged line took under 5 s, Pyodide's load included.
 - *The worker:* Pyodide 314 no longer loads in a classic worker (it checks for `importScripts`), and a module worker made from a blob fails to start on a page opened from disk (Chromium and WebKit: its origin is opaque); a data-URL module worker starts, but then cannot read files beside a served page. A classic worker that deletes `importScripts` and loads Pyodide with `import()` works everywhere. Pyodide's own error was hidden at first: a cross-origin script's error inside `importScripts` is reported only as "failed to load".
@@ -139,6 +144,11 @@ Research conclusions, measurements, and things learned about the physics or the 
 ## Bugs resolved
 
 Each bug with its symptom, its cause and the fix.
+
+**29 Nov · Code suggestions cut off by the program window**
+- *Symptom:* the list of suggestions in a program window was cut off at the window's edge.
+- *Cause:* CodeMirror puts its pop-ups inside the editor, and the window hides what overflows it (it must, to resize).
+- *Fix:* the pop-ups go on the page (`tooltips({ parent: document.body })`). On the way: the editor's theme set its height and background on `&`, which CodeMirror also gives the pop-ups' container, so that container covered the page and took every click; the theme now sets them on `&.cm-editor`.
 
 **29 Nov · Tab in the code editor left it**
 - *Symptom:* pressing Tab in a chip's Python program moved the focus away (in Safari, to its search field) instead of indenting.
@@ -293,6 +303,11 @@ Each bug with its symptom, its cause and the fix.
 ## Change log
 
 ### Saturday 29 November: chips and training
+
+**03:45 · Smoother typing in the code editor, suggestions not cut off**
+- Suggestions go on the page, so the window no longer cuts them off, and appear as soon as a key is typed rather than 100 ms after.
+- Typing lagged behind CodeMirror on its own by one to two frames (see Key findings). While a key has been typed in a program window in the last 250 ms and nothing is running, the frame loop leaves the drawing and its background as they are (an animated background pauses for that long); the status bar rewrites itself only when its text changes; the program windows track their sizes with a `ResizeObserver` and write to the page only what moved, never reading its layout.
+- Tests: 274 unit, 61 in the browser (the editor test checks the suggestions are on the page, outside the window).
 
 **03:25 · The code editor: Tab takes a suggestion**
 - With a suggestion showing, Tab now takes it (as Enter does) rather than indenting; with none, it indents as before. (CodeMirror ignores taking a suggestion within 75 ms of its showing, so a keystroke already on its way does not; the browser test waits past that.) Checked in WebKit as well.

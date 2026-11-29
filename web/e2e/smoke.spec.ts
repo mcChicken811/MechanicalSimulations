@@ -251,6 +251,7 @@ test('the code editor: editing and saving a program, undo, completion, and an er
   await page.keyboard.insertText("\nx = 'mot");
   await page.keyboard.press('Control+Space');
   await expect(page.locator('.cm-tooltip-autocomplete')).toContainText('motor_g1/command');
+  expect(await page.locator('.cm-tooltip-autocomplete').evaluate((e) => !e.closest('.program-window'))).toBe(true); // (on the page: the window does not cut it off)
   await page.waitForTimeout(150); // (CodeMirror ignores taking a suggestion within 75 ms of it showing)
   await page.keyboard.press('Tab'); // (takes the suggestion, rather than indenting)
   await expect(page.locator('.cm-tooltip-autocomplete')).toHaveCount(0);

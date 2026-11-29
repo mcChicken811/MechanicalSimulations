@@ -82,6 +82,15 @@ export class StatusBar {
     return `<button class="st-q${this.app.graphs.isGraphed('system', 0, key) ? ' on' : ''}" data-q="${key}" title="Graph it over time (shift-click: add it to a phase plot)">${html}</button>`;
   }
 
+  /** The HTML shown last: rewritten only when it changes (rewriting it every frame made the page lay itself out again each frame, a frame's delay for typing). */
+  private shown = '';
+
+  private show(html: string) {
+    if (html === this.shown) return;
+    this.shown = html;
+    this.app.statusEl.innerHTML = html;
+  }
+
   render() {
     const nBars = this.app.design.links.filter((l) => !l.rack).length;
     const nRacks = this.app.design.links.length - nBars;
@@ -90,7 +99,7 @@ export class StatusBar {
     const nProps = this.app.design.gears.filter((g) => g.propeller).length;
     const nGears = this.app.design.gears.length - nWheels - nProps;
     if (this.app.simError) {
-      this.app.statusEl.innerHTML = `<span class="err">${this.app.simError}</span>`;
+      this.show(`<span class="err">${this.app.simError}</span>`);
       if (this.app.simError !== this.toldError) this.app.messages.notify(this.app.simError, 'error'); // up top as well, once
       this.toldError = this.app.simError;
       return;
@@ -98,7 +107,7 @@ export class StatusBar {
     this.toldError = null;
     if (!this.app.sim) {
       const dof = this.app.derivation ? this.app.derivation.coords.length - this.app.derivation.constraints.length : 0;
-      this.app.statusEl.innerHTML = `Editing · <b>${nBars}</b> bar${nBars === 1 ? '' : 's'}${nRacks ? ` · <b>${nRacks}</b> rack${nRacks === 1 ? '' : 's'}` : ''}${nSprings ? ` · <b>${nSprings}</b> spring${nSprings === 1 ? '' : 's'}` : ''}${nGears ? ` · <b>${nGears}</b> gear${nGears === 1 ? '' : 's'}` : ''}${nWheels ? ` · <b>${nWheels}</b> wheel${nWheels === 1 ? '' : 's'}` : ''}${nProps ? ` · <b>${nProps}</b> propeller${nProps === 1 ? '' : 's'}` : ''} · <b>${dof}</b> degree${dof === 1 ? '' : 's'} of freedom${this.app.hasInitialRates() ? ' · starts moving (initial velocities set)' : ''}`;
+      this.show(`Editing · <b>${nBars}</b> bar${nBars === 1 ? '' : 's'}${nRacks ? ` · <b>${nRacks}</b> rack${nRacks === 1 ? '' : 's'}` : ''}${nSprings ? ` · <b>${nSprings}</b> spring${nSprings === 1 ? '' : 's'}` : ''}${nGears ? ` · <b>${nGears}</b> gear${nGears === 1 ? '' : 's'}` : ''}${nWheels ? ` · <b>${nWheels}</b> wheel${nWheels === 1 ? '' : 's'}` : ''}${nProps ? ` · <b>${nProps}</b> propeller${nProps === 1 ? '' : 's'}` : ''} · <b>${dof}</b> degree${dof === 1 ? '' : 's'} of freedom${this.app.hasInitialRates() ? ' · starts moving (initial velocities set)' : ''}`);
       return;
     }
     const { T, V } = this.app.sim.energy();
@@ -106,13 +115,14 @@ export class StatusBar {
     const phi = this.app.sim.constraintError();
     const r = this.app.replay;
     const head = r ? `${this.app.running ? 'Replaying' : 'Paused on'} ${r.label} · t = <b>${r.t.toFixed(2)}</b> of ${r.duration.toFixed(2)} s` : `${this.app.running ? 'Running' : 'Paused'} · t = <b>${this.app.sim.t.toFixed(2)} s</b>`;
-    this.app.statusEl.innerHTML =
+    this.show(
       `${head} · ${this.figure('E', `E = T + V = <b>${(T + V).toFixed(4)} J</b>`)}` +
       (this.app.sim.sys.nc ? ` · ${this.figure('phi', `max|Φ| = ${phi.toExponential(1)}`)}` : '') +
       (this.app.grab ? ` · |F| = <b>${F.toFixed(1)} N</b>` : '') +
       (this.app.sim.ground ? ` · ${this.app.sim.contactCount()} touching the ground` : '') +
       (this.app.friction.enabled || this.app.sim.dissipated > 0 || this.app.sim.sys.derivation.motors.length ? this.energyText(this.app.sim) : '') +
       ` · ${this.app.steppingText()}` +
-      (this.app.running ? ((c) => (c ? ` · ${c}` : ''))(this.app.chipsText()) : '');
+      (this.app.running ? ((c) => (c ? ` · ${c}` : ''))(this.app.chipsText()) : ''),
+    );
   }
 }

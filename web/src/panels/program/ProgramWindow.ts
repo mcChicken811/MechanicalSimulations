@@ -61,6 +61,14 @@ export class ProgramWindow {
   /** The program the run in progress started with, while one is. */
   private runningWith: string | null = null;
   private drag: { from: Vec; corner: Vec } | null = null;
+  /** Its size as laid out (px, before a collapsed window's scale), kept by a ResizeObserver so placing it never reads the layout. */
+  size: Vec = [0, 0];
+  /** Whether the pointer is over it (a collapsed window is then drawn at its normal size). */
+  hovered = false;
+  private readonly resize = new ResizeObserver(([e]) => {
+    const b = e.borderBoxSize?.[0];
+    this.size = b ? [b.inlineSize, b.blockSize] : [this.el.offsetWidth, this.el.offsetHeight];
+  });
 
   constructor(
     private readonly app: ProgramWindowApp,
@@ -84,6 +92,9 @@ export class ProgramWindow {
       if (!this.el.contains(e.relatedTarget as Node | null)) this.commit();
     });
     this.el.addEventListener('pointerdown', () => this.raise(this), { capture: true });
+    this.el.addEventListener('pointerenter', () => (this.hovered = true));
+    this.el.addEventListener('pointerleave', () => (this.hovered = false));
+    this.resize.observe(this.el);
   }
 
   /** Show the chip's program; false if it has none an editor can show. */
@@ -146,6 +157,13 @@ export class ProgramWindow {
     return this.collapsed ? Math.min(3, Math.max(0.2, this.app.zoom() / this.openedAt)) : 1;
   }
 
+  /** Where it is drawn on screen (px): its corner, and its size as scaled (its normal size under the pointer). */
+  rect(): { x: number; y: number; w: number; h: number } {
+    const [x, y] = this.app.toScreen(this.at);
+    const k = this.hovered ? 1 : this.scale();
+    return { x, y, w: this.size[0] * k, h: this.size[1] * k };
+  }
+
   /** Keep the edits: the chip's program becomes the edited one. */
   commit() {
     if (!this.editor || !this.changed) return;
@@ -200,6 +218,7 @@ export class ProgramWindow {
   }
 
   dispose() {
+    this.resize.disconnect();
     this.commit();
     this.editor?.dispose();
     this.editor = null;
