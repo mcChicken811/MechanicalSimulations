@@ -372,6 +372,10 @@ Each bug with its symptom, its cause and the fix.
 
 ### Saturday 29 November: chips and training
 
+**17:10 · CRAP under 10 in the spec editor** → [docs/code-structure.md](code-structure.md#panels-the-page)
+- `SpecEditor.change` (complexity 49) is a table of setters, one per plain control, beside a method per ticked box (observed, commanded, started moving, varied) and per row control; its form's HTML (`render`, 14) is built section by section by `SpecForm` in the new `panels/training/specForm.ts`, and reading a spec's reward terms into rows (15) is a list of templates tried in order. Checked against the editor before: a scripted session of 79 edits, saves, loads and reopenings, the form's HTML and the spec built identical after each.
+- Tests: `SpecEditor.test.ts` (9); 438 unit.
+
 **16:40 · CRAP under 10 in the app's objects and the graphs' drawing; runs driven in the browser** → [docs/code-structure.md](code-structure.md#panels-the-page)
 - `app/`: bringing an old design up to date (`normaliseDesign`) is now a list of steps, each one change of format, in the order they were made; the frame's drawing (`FrameLoop.drawFrame`) is the step (the run, the sounds, the measures), then the scene from its parts (the machine, what editing adds, the look, the pull); the run's stepping, replaying, blowing up and breaking in `SimulationSession`, the chips' timing and policy graph in `ChipSession`, a force's name and quantities in `ForceAnalysis` (by prefix, as a table), the deflection and colour scale in `BeamAnalysis`, split the same way. The tools' last few (wiring, picking what a click is on, adding a waypoint) too.
 - The plotter (`panels/graphs/Plotter`, its three drawings of complexity 52, 32 and 19) is drawn from shared pieces in the new `graphs/plotting.ts`: the plot box and its scales, gridlines with labelled ticks, a range fitted to the data, a pen that joins points across holes, the cursor and its tooltip; the phase plot's 2D axes and turnable box apart. Checked against the drawing before: every kind of plot (`testing/plots.ts`) in every style, hovered and not, the calls on a recording canvas identical.

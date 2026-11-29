@@ -380,7 +380,8 @@ Sizes are lines of code.
 | `training/TrainingSpec.ts` | 123 | The training spec as the app writes it; parts by name, value shaping for rewards, a spec to start from for a chip, the checks made before sending |
 | `training/checkInBrowser.ts` | 56 | Check in browser: a checkpoint's policy run in the app from a recorded episode's start, and how far the two runs part |
 | `panels/training/TrainingPanel.ts` | 278 | The Training panel: the run in brief, its learning curve (growing live on the server), its episodes to replay or check, its checkpoints to load onto the chip; on the server, the runs list, starting a run, Stop, Pause and Resume; the Training block's buttons |
-| `panels/training/SpecEditor.ts` | 432 | The spec editor: observations, commands, reward terms and endings (templates or expressions), episodes, variation, engine, algorithm and network, in forms; started on the server or saved |
+| `panels/training/SpecEditor.ts` | 295 | The spec editor: observations, commands, reward terms and endings (templates or expressions), episodes, variation, engine, algorithm and network, in forms; started on the server or saved |
+| `panels/training/specForm.ts` | 250 | The spec editor's form: reward terms and endings read from a spec's expressions (templates in order, else custom), each section's HTML (`SpecForm`), and a setter per plain control |
 | `panels/training/LearningCurve.ts` | 97 | The learning curve on a canvas: training returns by step, evaluations as dots |
 
 ### `headless/`: the app without the page (Node)
@@ -489,7 +490,7 @@ Test helpers live in `web/src/testing/` (left out of coverage): `canvas.ts`, a c
 | `ui/measure.test.ts` | 53 | Engineering units: prefixes, rounding, fixed width |
 | `ui/hideTiming.test.ts` | 88 | The best delay for given away times; learning, bounds, memory, the cap |
 | `ui/eomLatex.test.ts` | 33 | Typesetting |
-| `e2e/smoke.spec.ts` | 991 | The built page in Chromium (above), with Pyodide served from `node_modules` in place of the CDN |
+| `e2e/smoke.spec.ts` | 990 | The built page in Chromium (above), with Pyodide served from `node_modules` in place of the CDN |
 | `mechanics/derive.examples.test.ts` | 78 | Every example derives: sizes, a symmetric mass matrix with no negative inertia, the drawing satisfying every constraint; progress reported in order; joints riding on gears and housings, groups without a bar |
 | `mechanics/initial.test.ts` | 73 | Setting the initial state: material points on joints, bars and gears; pulling a four-bar's crank with the loop kept closed; rates set by the mouse |
 | `mechanics/model.test.ts` | 46 | What a chip is wired to; what a sensor measures and its names; a waypoint's share of the ground's height |
@@ -505,6 +506,7 @@ Test helpers live in `web/src/testing/` (left out of coverage): `canvas.ts`, a c
 | `programs/worker/ChipWorkerCore.test.ts` | 65 | The network taken away from a scope and its prototypes and given back; loading, ticks and resets; failures answered |
 | `programs/language/AssistWorkerCore.test.ts` | 26 | Jedi started once, a program's packages fetched, requests answered or refused before it starts |
 | `training/TrainingSpec.test.ts` | 46 | Reward shapes, the default spec, the spec's problems in order, parts named as the trainer names them |
+| `panels/training/SpecEditor.test.ts` | 216 | Terms and endings read as rows; every kind of term and ending edited into the spec; observations, commands, rates, varied parameters and learning settings; saving, starting and problems; another chip, starting over, loading, reopening; no chip |
 | `panels/graphs/Plotter.test.ts` | 150 | Ticks, labels and fitted ranges; a graph's window, layout, curve through holes, cursor and tooltip (the nearest value known), notes, a range set by hand; phase plots in 2D and 3D, hovered near and far; a bar's diagram, its loads' places and hovered value; every plot in every style |
 | `app/normaliseDesign.test.ts` | 57 | Designs from older versions brought up to date, step by step |
 | `tools/GroundEditor.test.ts` | 8 | Where a new waypoint goes along the ground, and not on one already there |
