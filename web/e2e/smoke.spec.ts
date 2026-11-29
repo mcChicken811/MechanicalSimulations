@@ -218,7 +218,7 @@ test('the code editor: editing and saving a program, undo, completion, and an er
   await openExample(page, presets.findIndex((p) => p.name.startsWith('Motor car driven by a chip')));
   await lab(page, (l) => l.select({ kind: 'chip', id: 0 }));
   await page.locator('#i-editprog').click();
-  const panel = page.locator('#program-panel');
+  const panel = page.locator('.program-window');
   await expect(panel).toBeVisible();
   await expect(panel.locator('.cm-content')).toContainText('class Driver(Node):');
   // an edit, kept with Ctrl/⌘+S: one undo step
@@ -254,6 +254,59 @@ test('the code editor: editing and saving a program, undo, completion, and an er
   expect(errors).toEqual([]);
 });
 
+test('a program window stays in the drawing as the view moves, drags, collapses to its name, and points at its chip', async ({ page }) => {
+  const errors = await open(page);
+  await openExample(page, presets.findIndex((p) => p.name.startsWith('Motor car driven by a chip')));
+  await lab(page, (l) => l.select({ kind: 'chip', id: 0 }));
+  await page.locator('#i-editprog').click();
+  const win = page.locator('.program-window');
+  await expect(win.locator('.cm-content')).toContainText('class Driver(Node):');
+  const box = async () => (await win.boundingBox())!;
+  const chipOnScreen = () => lab(page, (l) => l.toScreen([-1.2, 0.3])); // (the chip, on the ground)
+  const pointerEnd = async () => page.locator('.pw-line').evaluate((e) => [Number(e.getAttribute('x2')), Number(e.getAttribute('y2'))]);
+  // its pointer ends at the chip
+  const [cx, cy] = await chipOnScreen();
+  const [px, py] = await pointerEnd();
+  expect(Math.hypot(px - cx, py - cy)).toBeLessThan(2);
+  // dragged by its title bar
+  const start = await box();
+  const head = (await win.locator('.pp-head').boundingBox())!;
+  const grip: [number, number] = [head.x + head.width - 140, head.y + head.height / 2]; // (left of its buttons; the side bar may cover its left end)
+  await page.mouse.move(...grip);
+  await page.mouse.down();
+  await page.mouse.move(grip[0] + 100, grip[1] + 50, { steps: 5 });
+  await page.mouse.up();
+  const dragged = await box();
+  expect(dragged.x - start.x).toBeCloseTo(100, -1);
+  expect(dragged.y - start.y).toBeCloseTo(50, -1);
+  // zooming the view moves the window with the drawing; its size stays
+  const before = await box();
+  await page.mouse.move(800, 640); // (the drawing, clear of the window and the panels)
+  await page.mouse.wheel(0, 400); // (zooming out about this point draws the window towards it, staying in view)
+  await page.waitForTimeout(200);
+  const after = await box();
+  const moved = after;
+  expect(Math.hypot(after.x - before.x, after.y - before.y)).toBeGreaterThan(20);
+  expect([after.width, after.height]).toEqual([before.width, before.height]);
+  const [cx2, cy2] = await chipOnScreen();
+  const [px2, py2] = await pointerEnd();
+  expect(Math.hypot(px2 - cx2, py2 - cy2)).toBeLessThan(2);
+  // collapsed to a small rectangle with the program's name, and opened out to its size again
+  await win.locator('.pp-fold').click();
+  await expect(win).toHaveClass(/collapsed/);
+  await expect(win).toContainText('C1 · driver.py');
+  const small = await box();
+  expect(small.height).toBeLessThan(50);
+  expect(small.width).toBeLessThan(moved.width);
+  await expect(page.locator('.pw-line')).toBeVisible(); // (still pointing at its chip)
+  await win.locator('.pp-head').dblclick({ position: { x: 20, y: 10 } });
+  await expect(win).not.toHaveClass(/collapsed/);
+  expect((await box()).height).toBeCloseTo(moved.height, 0);
+  await win.locator('.pp-close').click();
+  await expect(win).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test('the block editor: a new block program, its toolbox, running blocks, and a block whose wire has gone', async ({ page }) => {
   test.setTimeout(90_000);
   await servePyodide(page);
@@ -262,7 +315,7 @@ test('the block editor: a new block program, its toolbox, running blocks, and a 
   await openExample(page, presets.findIndex((p) => p.name.startsWith('Robot-arm joint swept by a chip’s block')));
   await lab(page, (l) => l.select({ kind: 'chip', id: 0 }));
   await page.locator('#i-editprog').click();
-  const panel = page.locator('#program-panel');
+  const panel = page.locator('.program-window');
   await expect(panel.locator('.blocklySvg')).toBeVisible({ timeout: 20_000 });
   await expect(panel).toContainText('set PID');
   await page.mouse.click(700, 700);

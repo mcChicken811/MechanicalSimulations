@@ -289,6 +289,10 @@ Each bug with its symptom, its cause and the fix.
 
 ### Saturday 29 November: chips and training
 
+**03:02 · Program windows in the drawing** → [docs/project-description.md](project-description.md#chips-and-wires), [docs/code-structure.md](code-structure.md#panels-the-page)
+- The program panel (Python and blocks alike) becomes a window per chip that is part of the drawing: its corner is a point of the world, so it pans and zooms with the machine (its size stays in pixels, for the editors' sake), and a dashed pointer runs from its nearest edge to the chip running its program, following the chip as it moves. It drags by its title bar, resizes from its corner, and collapses to a small rectangle with the program's name. The windows lie under the app's panels, as the drawing does.
+- Tests: 274 unit, 61 in the browser (1 new: a window's pointer on its chip, following a zoom, a drag, collapsing and opening out).
+
 **02:50 · The block editor (chips plan, phase C5)** → [docs/project-description.md](project-description.md#chips-and-wires), [docs/programmable-chips-plan.md](programmable-chips-plan.md#as-built)
 - **New block program** and **Edit blocks…**: Blockly (`zelos`, Scratch-style) in the program panel, with the chip's blocks (events, motors, PID controllers, sensors, time, wires, the console, parameters) and Blockly's own. Block programs compile to Python as they run (calls of `linkage_blocks`), never shown or saved; blocks use degrees and rpm; an error marks the block it happened in, found from the statement prefix each block's code starts with. Blockly loads, by script tag, the first time it is needed.
 - Example: *Robot-arm joint swept by a chip's block program*, the Python example's sweep as blocks.

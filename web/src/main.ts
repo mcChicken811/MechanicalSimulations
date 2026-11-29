@@ -26,7 +26,7 @@ import { parseColor } from './render/inkstyle';
 import { GLPainter } from './background/backdropgl';
 import type { RGBA } from './background/painter';
 import { SoundEngine, type Cue } from './audio/sound';
-import { PAGE_COLOR, type Selection, toScreen, type Vec } from './render/render';
+import { PAGE_COLOR, type Selection, toScreen, toWorld, type Vec } from './render/render';
 import { History } from './app/History';
 import { Plotter } from './panels/graphs/Plotter';
 import { GraphPanel } from './panels/graphs/GraphPanel';
@@ -39,7 +39,9 @@ import { CommandPalette } from './panels/CommandPalette';
 import { Deriver, errorText } from './app/Deriver';
 import { chipLabel, cloneDesign, type DChip, type Design, type DProgram } from './mechanics/model';
 import type { ChipError } from './mechanics/chips/runtime';
-import { ProgramPanel } from './panels/program/ProgramPanel';
+import { ProgramWindows } from './panels/program/ProgramWindows';
+import { chipPlace } from './render/parts/chip';
+import type { Pose } from './mechanics/chips/anchors';
 import { BlockEditorView } from './panels/program/BlockEditorView';
 import { blockContext } from './programs/blocks/blocks';
 import { ChipSession } from './app/ChipSession';
@@ -130,7 +132,7 @@ const inspectorView: Inspector = new Inspector({
   },
   get wireStretch() { return (id: number) => chipSession.wireStretch(id); },
   get chips() { return chipSession; },
-  get editProgram() { return (chip: number) => void programPanel.open(chip); },
+  get editProgram() { return (chip: number) => void programWindows.show(chip); },
   get pids() { return pids; },
   get selModel() { return selModel; },
   get session() { return session; },
@@ -176,8 +178,8 @@ const session: SimulationSession = new SimulationSession({
         buttons: [{ id: 'cancel', label: 'Not now' }, { id: 'run', label: 'Run them', primary: true }],
       })).choice === 'run';
   },
-  get consoleChanged() { return (chip: number) => { inspectorView.chipConsoleChanged(chip); programPanel.consoleChanged(chip); }; },
-  get programStopped() { return (e: ChipError) => programPanel.stopped(e); },
+  get consoleChanged() { return (chip: number) => { inspectorView.chipConsoleChanged(chip); programWindows.consoleChanged(chip); }; },
+  get programStopped() { return (e: ChipError) => programWindows.stopped(e); },
 });
 
 // what editing does when a run starts and stops (the tools' and panels' own state)
@@ -358,6 +360,7 @@ const sfx = (c: Cue) => sound.cue(c);
 for (const ev of ['pointerdown', 'keydown'] as const) window.addEventListener(ev, () => sound.unlock(), { capture: true });
 const frameLoop: FrameLoop = new FrameLoop({
   get chips() { return chipSession; },
+  get programWindows() { return programWindows; },
   get beamAnalysis() { return beamAnalysis; },
   get bgBlock() { return bgBlock; },
   get bgGL() { return bgGL; },
@@ -402,7 +405,7 @@ function designChanged(opts: { keepInspector?: boolean } = {}) {
   deriver.schedule();
   if (!opts.keepInspector) inspectorView.render();
   else levers.render();
-  programPanel.designChanged();
+  programWindows.designChanged();
 }
 const jointTrail: JointTrail = new JointTrail({
   get selModel() { return selModel; },
@@ -630,7 +633,7 @@ const trainingPanel: TrainingPanel = new TrainingPanel({
   get derivation() { return () => deriver.derivation; },
 });
 document.body.append(trainingPanel.el);
-const programPanel: ProgramPanel = new ProgramPanel({
+const programWindows: ProgramWindows = new ProgramWindows({
   get chips() { return () => doc.design.chips ?? []; },
   get manifest() { return (c: DChip) => manifestOf(doc.design, c); },
   get running() { return () => !!session.sim; },
@@ -646,10 +649,16 @@ const programPanel: ProgramPanel = new ProgramPanel({
       designChanged();
     };
   },
+  get chipAt() {
+    const pose: Pose = { x: (id) => locate.pos(id)[0], y: (id) => locate.pos(id)[1], gearAngle: (id) => locate.gearAngle(id), motorAngle: (id) => locate.motorAngle(id) };
+    return (c: DChip) => chipPlace(doc.design, c, pose);
+  },
+  get toScreen() { return (v: Vec) => toScreen(viewport.view, v); },
+  get toWorld() { return (p: Vec) => toWorld(viewport.view, p); },
 });
-document.body.append(programPanel.el);
-session.on('started', () => programPanel.runChanged());
-session.on('stopped', () => programPanel.runChanged());
+$<HTMLCanvasElement>('#canvas').after(programWindows.el); // (under the panels, over the drawing)
+session.on('started', () => programWindows.runChanged());
+session.on('stopped', () => programWindows.runChanged());
 const galleryCtl: GalleryController = new GalleryController({
   get applyProject() { return projectFiles.applyProject.bind(projectFiles); },
   get buildProject() { return projectFiles.buildProject.bind(projectFiles); },

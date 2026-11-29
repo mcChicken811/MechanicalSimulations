@@ -46,6 +46,8 @@ import type { Viewport } from './Viewport';
 export interface FrameLoopApp {
   readonly beamAnalysis: BeamAnalysis;
   readonly chips: ChipSession;
+  /** The chips' program windows, placed in the drawing each frame. */
+  readonly programWindows: { place(): void };
   readonly bgBlock: BackgroundBlock;
   readonly bgGL: GLPainter | null;
   readonly constrainTool: ConstrainTool;
@@ -215,6 +217,7 @@ export class FrameLoop {
       beamShades: this.app.beamAnalysis.shadesNow(),
       bends: this.app.beamAnalysis.bendsNow(),
     });
+    this.app.programWindows.place();
     this.app.statusBar.render();
     this.app.sideBar.blockSummaries();
   }
