@@ -731,6 +731,8 @@ Object.assign(window, {
     get sim() { return session.sim; },
     get running() { return session.running; },
     get simError() { return session.error; },
+    /** The joints' positions as drawn this frame. */
+    get drawn() { return session.positions; },
     examples: presets.map((p) => p.name),
     openExample: (i: number) => openPreset(i),
     toScreen: (v: Vec) => toScreen(viewport.view, v),

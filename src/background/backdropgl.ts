@@ -153,6 +153,9 @@ export class GLPainter implements Painter {
   private h = 1;
   private page: RGBA;
   private verts = new Float32Array(6 * 4096);
+  /** Scratch colours for shapes (see shapes): filled and pushed at once, never kept. */
+  private readonly scratchA: RGBA = [0, 0, 0, 0];
+  private readonly scratchB: RGBA = [0, 0, 0, 0];
   private nv = 0;
   lost = false;
 
@@ -415,11 +418,20 @@ export class GLPainter implements Painter {
   shapes(draw: (b: ShapeBatch) => void) {
     this.nv = 0;
     const self = this;
+    // (no arrays made per segment or per colour: this runs every frame, and its garbage made the
+    // collector pause the page; colours go through two scratch arrays, which push copies at once)
+    const fadeA = this.scratchA;
+    const fadeB = this.scratchB;
+    const clear = (c: RGBA, out: RGBA): RGBA => ((out[0] = c[0]), (out[1] = c[1]), (out[2] = c[2]), (out[3] = 0), out);
     const ring = (x: number, y: number, r0: number, r1: number, c0: RGBA, c1: RGBA) => {
       const n = Math.max(16, Math.min(96, Math.ceil(r1 * 0.6)));
       for (let i = 0; i < n; i++) {
-        const [a, b] = [(i / n) * Math.PI * 2, ((i + 1) / n) * Math.PI * 2];
-        const [ca, sa, cb, sb] = [Math.cos(a), Math.sin(a), Math.cos(b), Math.sin(b)];
+        const a = (i / n) * Math.PI * 2;
+        const b = ((i + 1) / n) * Math.PI * 2;
+        const ca = Math.cos(a);
+        const sa = Math.sin(a);
+        const cb = Math.cos(b);
+        const sb = Math.sin(b);
         if (r0 <= 0) self.tri(x, y, c0, x + ca * r1, y + sa * r1, c1, x + cb * r1, y + sb * r1, c1);
         else {
           self.tri(x + ca * r0, y + sa * r0, c0, x + ca * r1, y + sa * r1, c1, x + cb * r1, y + sb * r1, c1);
@@ -431,31 +443,41 @@ export class GLPainter implements Painter {
       disc(x, y, r, c) {
         // its edge softened by a pixel
         ring(x, y, 0, Math.max(0.1, r - 0.5), c, c);
-        ring(x, y, Math.max(0.1, r - 0.5), r + 0.5, c, [c[0], c[1], c[2], 0]);
+        ring(x, y, Math.max(0.1, r - 0.5), r + 0.5, c, clear(c, fadeA));
       },
       glow(x, y, r0, r1, c) {
         if (r0 > 0) ring(x, y, 0, r0, c, c);
-        ring(x, y, r0, r1, c, [c[0], c[1], c[2], 0]);
+        ring(x, y, r0, r1, c, clear(c, fadeA));
       },
       line(pts, width, c, c1) {
         if (pts.length < 2) return;
         let total = 0;
-        for (let i = 1; i < pts.length; i++) total += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
-        const at = (u: number): RGBA => (c1 ? [c[0] + (c1[0] - c[0]) * u, c[1] + (c1[1] - c[1]) * u, c[2] + (c1[2] - c[2]) * u, c[3] + (c1[3] - c[3]) * u] : c);
+        for (let i = 1; i < pts.length; i++) {
+          const dx = pts[i][0] - pts[i - 1][0];
+          const dy = pts[i][1] - pts[i - 1][1];
+          total += Math.sqrt(dx * dx + dy * dy);
+        }
+        // the colour u of the way along, faded for a thin line, into `out`
+        const at = (u: number, out: RGBA): RGBA => {
+          if (c1) for (let k = 0; k < 4; k++) out[k] = c[k] + (c1[k] - c[k]) * u;
+          else for (let k = 0; k < 4; k++) out[k] = c[k];
+          out[3] *= fade;
+          return out;
+        };
         // a thin line drawn a pixel wide, fainter, so it stays smooth
         const w = Math.max(1, width);
         const fade = Math.min(1, width);
         const hw = w / 2;
         let u = 0;
         for (let i = 1; i < pts.length; i++) {
-          const [a, b] = [pts[i - 1], pts[i]];
-          const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+          const a = pts[i - 1];
+          const b = pts[i];
+          const L = Math.sqrt((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2);
           if (L < 1e-6) continue;
-          const [nx, ny] = [(-(b[1] - a[1]) / L) * hw, ((b[0] - a[0]) / L) * hw];
-          const ca = at(total ? u / total : 0);
-          const cb = at(total ? (u + L) / total : 1);
-          ca[3] *= fade;
-          cb[3] *= fade;
+          const nx = (-(b[1] - a[1]) / L) * hw;
+          const ny = ((b[0] - a[0]) / L) * hw;
+          const ca = at(total ? u / total : 0, fadeA);
+          const cb = at(total ? (u + L) / total : 1, fadeB);
           self.tri(a[0] + nx, a[1] + ny, ca, b[0] + nx, b[1] + ny, cb, b[0] - nx, b[1] - ny, cb);
           self.tri(a[0] + nx, a[1] + ny, ca, b[0] - nx, b[1] - ny, cb, a[0] - nx, a[1] - ny, ca);
           // a round joint where a thick line turns

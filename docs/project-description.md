@@ -170,7 +170,7 @@ Pick a tool in the left toolbar (or press its key) and click or drag on the canv
 | Dormand–Prince RK45 | 5 | 7 | adaptive: within each step it takes as many sub-steps as its error estimate (5th against 4th order) needs for the tolerance, and the status bar shows how many |
 
 - **Step sizes:** 0.1 ms to 20 ms (for RK45, the largest it takes). The tolerance is 10⁻³ to 10⁻¹⁰.
-- **Real time:** simulated time is carried over from frame to frame, so any step keeps pace with the clock.
+- **Real time:** simulated time is carried over from frame to frame, so any step keeps pace with the clock. Each frame is drawn at its own time: the run is up to a step behind the clock, so the parts are drawn carried on by their velocity over that remainder (q + q̇·Δt, under a millimetre's difference). Without this, a frame would show a whole number of steps, and the motion would stutter (16 or 17 steps a frame at 60 Hz, 8 or 9 at 120 Hz).
 - **Bookkeeping:** heat, contact losses and the work of motors and propellers are summed over a step with the integrator's own stage weights, so the energy budget matches whichever is chosen.
 - **Ground contact** is tuned for steps of about 1 ms: with much larger steps, or a low-order integrator, contacts can bounce or sink.
 - **Remembered:** the choice is remembered, and saved in projects.

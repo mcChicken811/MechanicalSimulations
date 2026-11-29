@@ -614,6 +614,7 @@ export class Simulator {
     this.nc = nc;
     this.q = Float64Array.from(sys.derivation.coords.map((c) => c.initial));
     this.qd = new Float64Array(n);
+    this.drawnQ = new Float64Array(n);
     this.M = new Float64Array(n * n);
     this.f = new Float64Array(n);
     this.K = new Float64Array((n + nc) * (n + nc));
@@ -658,13 +659,16 @@ export class Simulator {
       f[i] -= this.damping * s;
     }
     // a motor too stiff for the step: its torque as limitMotorDamping makes it (f has τ − b ρ̇)
-    this.motors.motorParams.forEach((m, k) => {
-      if ((this.motors.motorStiff[k] ?? 1) >= 1) return;
+    // (plain loops here and below: this runs at every stage of every step)
+    const motorParams = this.motors.motorParams;
+    for (let k = 0; k < motorParams.length; k++) {
+      const m = motorParams[k];
+      if ((this.motors.motorStiff[k] ?? 1) >= 1) continue;
       let w = 0;
       for (const t of m.terms) w += t.k * qd[t.coord];
       const d = this.motors.motorTorque(k, qd) - (sys.params[m.tau] - (m.b >= 0 ? sys.params[m.b] * w : 0));
       for (const t of m.terms) f[t.coord] += t.k * d;
-    });
+    }
     this.pull.applyGrab(q, qd, f);
     this.propellers.applyPropellers(q, qd, f, stage);
     this.contact.applyContacts(q, qd, f, stage);
@@ -673,11 +677,11 @@ export class Simulator {
       // the motors' torque is in f already (symbolically); here only the power they put in,
       // τ(ρ̇) ρ̇ with ρ̇ the gear's turn rate in its housing
       let P = 0;
-      this.motors.motorParams.forEach((m, k) => {
+      for (let k = 0; k < motorParams.length; k++) {
         let w = 0;
-        for (const t of m.terms) w += t.k * qd[t.coord];
+        for (const t of motorParams[k].terms) w += t.k * qd[t.coord];
         P += this.motors.motorTorque(k, qd) * w;
-      });
+      }
       this.stageMotorPower[stage] = P;
     }
 
@@ -754,8 +758,8 @@ export class Simulator {
   }
 
   /** Current spin φ of every propeller's blades, keyed by its gear's id. */
-  spinAngles(): Map<number, number> {
-    return new Map(this.sys.derivation.propellers.map((pr) => [pr.id, pr.spin >= 0 ? this.q[pr.spin] : 0]));
+  spinAngles(q: ArrayLike<number> = this.q): Map<number, number> {
+    return new Map(this.sys.derivation.propellers.map((pr) => [pr.id, pr.spin >= 0 ? q[pr.spin] : 0]));
   }
 
   /** @internal */ event(kind: SimEvent['kind'], speed: number, mass: number) {
@@ -959,8 +963,21 @@ export class Simulator {
     return [this.pos[2 * i], this.pos[2 * i + 1]];
   }
 
-  jointPositions(): Map<number, [number, number]> {
-    this.sys.positions(this.q, this.pos);
+  /**
+   * The state `ahead` s on from now, to draw a frame at its own time: q + q̇·ahead, for ahead less
+   * than a step (the run lags the clock by up to a step; drawing the state as stepped would
+   * move parts by a whole number of steps per frame, unevenly). Kept in a buffer of its own.
+   */
+  drawnState(ahead: number): Float64Array {
+    const out = this.drawnQ;
+    for (let i = 0; i < this.n; i++) out[i] = this.q[i] + this.qd[i] * ahead;
+    return out;
+  }
+
+  private readonly drawnQ: Float64Array;
+
+  jointPositions(q: ArrayLike<number> = this.q): Map<number, [number, number]> {
+    this.sys.positions(q, this.pos);
     const out = new Map<number, [number, number]>();
     for (const [id, i] of this.sys.pointIndex) out.set(id, [this.pos[2 * i], this.pos[2 * i + 1]]);
     return out;
@@ -979,17 +996,17 @@ export class Simulator {
   }
 
   /** Current rotation of every gear, keyed by gear id. */
-  gearAngles(): Map<number, number> {
+  gearAngles(q: ArrayLike<number> = this.q): Map<number, number> {
     const out = new Float64Array(this.sys.gearIds.length);
-    this.sys.gearAngles(this.q, out);
+    this.sys.gearAngles(q, out);
     return new Map(this.sys.gearIds.map((id, i) => [id, out[i]]));
   }
 
   /** Current turn of every motor housing since the drawing, keyed by its gear's id. */
-  motorAngles(): Map<number, number> {
+  motorAngles(q: ArrayLike<number> = this.q): Map<number, number> {
     const d = this.sys.derivation;
     const out = new Float64Array(d.motorAngles.length);
-    this.sys.motorAngles(this.q, out);
+    this.sys.motorAngles(q, out);
     return new Map(d.motorAngles.map((m, i) => [m.id, out[i]]));
   }
 

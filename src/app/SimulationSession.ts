@@ -238,10 +238,12 @@ export class SimulationSession {
       return;
     }
     if (!this.app.grab) this.sim.appliedForce = [0, 0];
-    this.positions = this.sim.jointPositions();
-    this.gearAngles = this.sim.gearAngles();
-    this.motorAngles = this.sim.motorAngles();
-    this.spinAngles = this.sim.spinAngles();
+    // drawn at the frame's own time: the run is `debt` (under a step) behind the clock
+    const q = this.sim.drawnState(this.debt);
+    this.positions = this.sim.jointPositions(q);
+    this.gearAngles = this.sim.gearAngles(q);
+    this.motorAngles = this.sim.motorAngles(q);
+    this.spinAngles = this.sim.spinAngles(q);
     this.heat = this.sim.heat();
   }
 

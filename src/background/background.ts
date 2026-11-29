@@ -192,21 +192,44 @@ class Flock {
 
   /** One step of dt s; u0…u1 the units in view across, the sky's band top…bottom down. */
   step(dt: number, u0: number, u1: number, top: number, bottom: number) {
+    // (plain scalars throughout: this runs for every pair of birds every frame, and array
+    // destructuring here made megabytes of garbage a second)
     const B = this.birds;
-    const [SEP, ALIGN, COH] = [24, 70, 95];
+    const SEP = 24;
+    const ALIGN = 70;
+    const COH = 95;
     for (const b of B) {
-      let [sx, sy, ax, ay, cx, cy, na, nc] = [0, 0, 0, 0, 0, 0, 0, 0];
+      let sx = 0, sy = 0, ax = 0, ay = 0, cx = 0, cy = 0, na = 0, nc = 0;
       for (const o of B) {
         if (o === b) continue;
-        const [dx, dy] = [o.x - b.x, o.y - b.y];
-        const d = Math.hypot(dx, dy);
-        if (d < SEP && d > 0) [sx, sy] = [sx - dx / d / d, sy - dy / d / d];
-        if (d < ALIGN) [ax, ay, na] = [ax + o.vx, ay + o.vy, na + 1];
-        if (d < COH) [cx, cy, nc] = [cx + o.x, cy + o.y, nc + 1];
+        const dx = o.x - b.x;
+        const dy = o.y - b.y;
+        const d = Math.sqrt(dx * dx + dy * dy);
+        if (d < SEP && d > 0) {
+          sx -= dx / d / d;
+          sy -= dy / d / d;
+        }
+        if (d < ALIGN) {
+          ax += o.vx;
+          ay += o.vy;
+          na++;
+        }
+        if (d < COH) {
+          cx += o.x;
+          cy += o.y;
+          nc++;
+        }
       }
-      let [fx, fy] = [sx * 1800, sy * 1800]; // separation
-      if (na) [fx, fy] = [fx + (ax / na - b.vx) * 0.9, fy + (ay / na - b.vy) * 0.9]; // alignment
-      if (nc) [fx, fy] = [fx + (cx / nc - b.x) * 0.35, fy + (cy / nc - b.y) * 0.35]; // cohesion
+      let fx = sx * 1800; // separation
+      let fy = sy * 1800;
+      if (na) {
+        fx += (ax / na - b.vx) * 0.9; // alignment
+        fy += (ay / na - b.vy) * 0.9;
+      }
+      if (nc) {
+        fx += (cx / nc - b.x) * 0.35; // cohesion
+        fy += (cy / nc - b.y) * 0.35;
+      }
       // stay in the sky's band (a soft wall), and wander
       if (b.y < top) fy += (top - b.y) * 2;
       if (b.y > bottom) fy -= (b.y - bottom) * 2;
@@ -214,9 +237,10 @@ class Flock {
       fy += (this.rnd() - 0.5) * 30;
       b.vx += fx * dt;
       b.vy += fy * dt;
-      const v = Math.hypot(b.vx, b.vy) || 1;
+      const v = Math.sqrt(b.vx * b.vx + b.vy * b.vy) || 1;
       const k = v > 85 ? 85 / v : v < 38 ? 38 / v : 1;
-      [b.vx, b.vy] = [b.vx * k, b.vy * k * (1 - 1.5 * dt)]; // (birds fly level more than not)
+      b.vx *= k;
+      b.vy *= k * (1 - 1.5 * dt); // (birds fly level more than not)
     }
     for (const b of B) {
       b.x += b.vx * dt;
@@ -799,7 +823,8 @@ export class Backdrop {
     if (anim && scene?.birds && s.anim.birds && dark < 0.9 && shelter < 0.98) {
       const birds = this.stepBirds(v, w, h, dt);
       const light = (1 - dark) * (1 - shelter);
-      items.push({ depth: BIRD_DEPTH, k: 1000, run: (p) => p.shapes((b) => birds.forEach((l) => b.line(l.pts, l.width, [38, 42, 52, 0.85 * light]))) });
+      const ink: RGBA = [38, 42, 52, 0.85 * light];
+      items.push({ depth: BIRD_DEPTH, k: 1000, run: (p) => p.shapes((b) => birds.forEach((l) => b.line(l.pts, l.width, ink))) });
     }
     if (wet) this.weatherItems(items, v, w, h, dt, dark);
     if (s.kind === 'custom')
@@ -959,23 +984,37 @@ export class Backdrop {
     if (!this.flock.birds.length || this.flock.birds.every((b) => b.x < u0 - 400 || b.x > u1 + 400)) this.flock.spawn(16, u0, u1);
     this.flock.step(dt, u0, u1, TILE_H * 0.1, TILE_H * 0.42);
     const width = Math.max(1, 1.6 * unit);
-    const quad = (a: [number, number], c: [number, number], e: [number, number], from = 0): [number, number][] =>
-      Array.from({ length: 6 - from }, (_, k) => {
-        const t = (k + from) / 5;
-        return [(1 - t) ** 2 * a[0] + 2 * (1 - t) * t * c[0] + t * t * e[0], (1 - t) ** 2 * a[1] + 2 * (1 - t) * t * c[1] + t * t * e[1]];
-      });
-    return this.flock.birds.map((b) => {
-      const [x, y] = [r.x + b.x * unit, r.y + b.y * unit];
+    // each bird's line, filled in place every frame (no garbage): a quadratic curve for each wing,
+    // 6 points for the left (tip to body) and 5 more for the right (body to tip)
+    const B = this.flock.birds;
+    while (this.birdLines.length < B.length) this.birdLines.push({ pts: Array.from({ length: 11 }, () => [0, 0] as [number, number]), width });
+    this.birdLines.length = B.length;
+    const curve = (pts: [number, number][], at: number, ax: number, ay: number, cx: number, cy: number, ex: number, ey: number, from: number) => {
+      for (let k = from; k <= 5; k++) {
+        const t = k / 5;
+        const p = pts[at + k - from];
+        p[0] = (1 - t) ** 2 * ax + 2 * (1 - t) * t * cx + t * t * ex;
+        p[1] = (1 - t) ** 2 * ay + 2 * (1 - t) * t * cy + t * t * ey;
+      }
+    };
+    for (let i = 0; i < B.length; i++) {
+      const b = B[i];
+      const line = this.birdLines[i];
+      const x = r.x + b.x * unit;
+      const y = r.y + b.y * unit;
       const span = 8 * b.size * unit;
       const lift = Math.sin(b.flap) * span * 0.55; // wings up and down
       const dir = Math.sign(b.vx) || 1;
-      const body: [number, number] = [x + dir * span * 0.08, y];
-      return {
-        pts: [...quad([x - span, y - lift], [x - span * 0.45, y - lift * 0.2 - span * 0.15], body), ...quad(body, [x + span * 0.45, y - lift * 0.2 - span * 0.15], [x + span, y - lift], 1)],
-        width,
-      };
-    });
+      const bodyX = x + dir * span * 0.08;
+      curve(line.pts, 0, x - span, y - lift, x - span * 0.45, y - lift * 0.2 - span * 0.15, bodyX, y, 0);
+      curve(line.pts, 6, bodyX, y, x + span * 0.45, y - lift * 0.2 - span * 0.15, x + span, y - lift, 1);
+      line.width = width;
+    }
+    return this.birdLines;
   }
+
+  /** The birds' lines, kept from frame to frame and refilled (see stepBirds). */
+  private readonly birdLines: { pts: [number, number][]; width: number }[] = [];
 
   /**
    * What the background sounds like now: its scene's sounds by the time of day (birds singing by

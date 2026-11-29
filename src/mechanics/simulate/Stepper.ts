@@ -17,14 +17,20 @@ export class Stepper {
 
   stageA: Float64Array[] = [];
 
-  /** One classical RK4 step. */
+  /** Scratch for a step (reused, so stepping makes no garbage): its start q0, q̇0, and a stage's q and q̇. */
+  private readonly q0: Float64Array;
+  private readonly v0: Float64Array;
+  private readonly tq: Float64Array;
+  private readonly tv: Float64Array;
+
   /** One step of h with the chosen integrator (the adaptive one in sub-steps), then the bookkeeping and constraint clean-up. */
   rkStep(h: number): boolean {
     const { n } = this.sim;
     if (n === 0) return true;
     if (this.sim.integrator === 'rk45') return this.adaptiveStep(h);
-    const q0 = this.sim.q.slice();
-    const v0 = this.sim.qd.slice();
+    const { q0, v0 } = this;
+    q0.set(this.sim.q);
+    v0.set(this.sim.qd);
     const weights = this.sim.integrator === 'symplectic-euler' || this.sim.integrator === 'verlet' ? this.partitionedStep(h, q0, v0) : this.tableauStep(TABLEAUX[this.sim.integrator] ?? TABLEAUX.rk4!, h, q0, v0);
     if (!weights) return false;
     return this.sim.finishStep(h, weights);
@@ -36,28 +42,29 @@ export class Stepper {
    * Its weights b (for the bookkeeping), or null if a stage failed.
    */
   private tableauStep(T: Tableau, h: number, q0: Float64Array, v0: Float64Array): number[] | null {
-    const { n } = this.sim, { stageV: V, stageA: A } = this;
-    const tq = new Float64Array(n);
-    const tv = new Float64Array(n);
+    const { n } = this.sim, { stageV: V, stageA: A, tq, tv } = this;
     for (let s = 0; s < T.c.length; s++) {
       tq.set(q0);
       tv.set(v0);
-      T.a[s].forEach((w, k) => {
-        if (!w) return;
+      const row = T.a[s];
+      for (let k = 0; k < row.length; k++) {
+        const w = row[k];
+        if (!w) continue;
         for (let i = 0; i < n; i++) {
           tq[i] += h * w * V[k][i];
           tv[i] += h * w * A[k][i];
         }
-      });
+      }
       V[s].set(tv);
       if (!this.sim.accelerations(tq, tv, A[s], s)) return null;
     }
     for (let i = 0; i < n; i++) {
-      let [dq, dv] = [0, 0];
-      T.b.forEach((w, s) => {
-        dq += w * V[s][i];
-        dv += w * A[s][i];
-      });
+      let dq = 0;
+      let dv = 0;
+      for (let s = 0; s < T.b.length; s++) {
+        dq += T.b[s] * V[s][i];
+        dv += T.b[s] * A[s][i];
+      }
       this.sim.q[i] = q0[i] + h * dq;
       this.sim.qd[i] = v0[i] + h * dv;
     }
@@ -79,7 +86,7 @@ export class Stepper {
       }
       return [1];
     }
-    const vp = new Float64Array(n);
+    const vp = this.tv;
     for (let i = 0; i < n; i++) {
       this.sim.q[i] = q0[i] + h * v0[i] + 0.5 * h * h * A[0][i];
       vp[i] = v0[i] + h * A[0][i];
@@ -104,13 +111,15 @@ export class Stepper {
     while (left > 1e-12) {
       if (++guard > 20000) return false; // it cannot make progress
       dt = Math.min(dt, left);
-      const q0 = this.sim.q.slice();
-      const v0 = this.sim.qd.slice();
+      const { q0, v0 } = this;
+      q0.set(this.sim.q);
+      v0.set(this.sim.qd);
       if (!this.tableauStep(DOPRI, dt, q0, v0)) return false;
       // the error: the 5th-order result against the 4th-order one
       let err = 0;
       for (let i = 0; i < n; i++) {
-        let [eq, ev] = [0, 0];
+        let eq = 0;
+        let ev = 0;
         for (let s = 0; s < 7; s++) {
           const d = DOPRI.b[s] - DOPRI.e[s];
           eq += d * V[s][i];
@@ -138,5 +147,6 @@ export class Stepper {
     const { n } = sim.sys;
     this.stageV = Array.from({ length: MAX_STAGES }, () => new Float64Array(n));
     this.stageA = Array.from({ length: MAX_STAGES }, () => new Float64Array(n));
+    [this.q0, this.v0, this.tq, this.tv] = [0, 1, 2, 3].map(() => new Float64Array(n));
   }
 }

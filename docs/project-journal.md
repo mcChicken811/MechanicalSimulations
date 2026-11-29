@@ -6,7 +6,7 @@ A record of how Linkage Lab was built, from the first research question to the c
 
 - **Times** are local time (UTC−5), as in the git log. Change-log entries give the time of the request.
 - **Commits** are listed where a commit matches the work. Everything built on the morning of 24 Nov is in the first commit (15:07), so those entries have no separate hash.
-- **Tests** gives the size of the automated test suite after a change, where it was reported. It grew from 28 to 205.
+- **Tests** gives the size of the automated test suite after a change, where it was reported. It grew from 28 to 206.
 - The [project description](project-description.md) describes how each feature works today. This journal records when and why it arrived.
 
 Contents: [At a glance](#at-a-glance) · [Key findings](#key-findings) · [Bugs resolved](#bugs-resolved) · [Change log](#change-log) · [Decisions that recur](#decisions-that-recur)
@@ -26,6 +26,10 @@ Contents: [At a glance](#at-a-glance) · [Key findings](#key-findings) · [Bugs 
 ## Key findings
 
 Research conclusions, measurements, and things learned about the physics or the platform that shaped the design.
+
+**28 Nov · Smoothness is about garbage and timing, not frame rate**
+- At 60 fps the app spent only 1–2 ms of each 16.7 ms frame; the jumps were collector pauses from garbage made 60 to 1,000 times a second in small hot loops, where V8 did not optimise away array destructuring (`[a, b] = [x, y]`) or per-call closures.
+- Measuring what is drawn, not what is simulated, showed the stutter: the simulated time was even, the drawn positions were not.
 
 **28 Nov · The refactoring changed nothing a user can see, checked two ways**
 - *Motion:* every example run for 2 s with the simulator before the refactoring (from git) and after gives the same state bit for bit, with friction and ground contact on; so does every integrator on nine examples.
@@ -101,6 +105,16 @@ Research conclusions, measurements, and things learned about the physics or the 
 ## Bugs resolved
 
 Each bug with its symptom, its cause and the fix.
+
+**28 Nov · The machine jumped now and then while running, more since the WebGL background**
+- *Symptom:* every so often the drawing froze for a few frames, then the machine leapt ahead; and its motion had a fine stutter.
+- *Causes,* measured in Chromium on the M2's GPU:
+  - **Garbage-collector pauses.** About 18 MB of garbage a second, half of it from the background's per-frame geometry: the birds' flocking (array destructuring for every pair of birds, every frame), their wing shapes, and the WebGL painter's rings and lines (a new array per segment and colour). The rest came from stepping (start-of-step copies, scratch arrays, closures, 1,000 steps a second). Major collections paused the page 18–64 ms, longer as the run went on; a minute of running had 3–6 visible jumps, with frames up to 67 ms apart.
+  - **Whole steps per frame.** A frame showed the state after a whole number of 1 ms steps, so the drawn motion stuttered by up to a step a frame: 6 % at 60 Hz, 12 % at 120 Hz. Faster frames since the WebGL background made it worse on fast displays.
+  - **Deriving again at Play.** Starting a run derived and typeset the equations again, though they were already derived (a quarter of a second for the 30-link chain).
+- *Fix:* the hot paths make no garbage (scalars, reused buffers and scratch colours): 18.5 → 8.7 MB/s. Parts are drawn at the frame's own time (`Simulator.drawnState`). A run reuses a derivation of the design as it is. After: no tasks over 16 ms in 100 s, no dropped frames in a minute, and the drawn stutter of a steady car went from 2.7 % to 0.0 % (median). The physics is bit for bit the same.
+- *Also fixed on the way:* the WebGL painter's thin lines (under a pixel) compounded their fade along the line, as each segment faded the caller's own colour again.
+- *Left:* the first click or key press of a visit sets up the audio (about 200 ms, once, as browsers require a gesture for it).
 
 **28 Nov · Measured quantities' names jumped between lines while running**
 - *Cause:* the inspector's number column was as wide as its number, and numbers had no limit (three decimals at any size). A longer value squeezed the name's column, and the name rewrapped, moving the rows below it.
@@ -224,6 +238,9 @@ Each bug with its symptom, its cause and the fix.
 ## Change log
 
 ### Friday 28 November: interface, files, backgrounds and rendering
+
+**19:35 · Smooth running: no garbage in the hot paths, frames drawn at their own time** — see *Bugs resolved*.
+- The birds, the WebGL painter's shapes, the integrators and the motors' torque make no garbage per frame or step; drawing uses `Simulator.drawnState`; Play reuses a current derivation. The console's `linkageLab.drawn` gives the joints as drawn. Tests: 206.
 
 **18:10 · Refactoring, phases 0 to 6** → [docs/refactoring-proposal.md](refactoring-proposal.md#status), [docs/code-structure.md](code-structure.md)
 - `main.ts` went from 6,478 lines to 738: it now only makes the objects and connects them. The code is in classes with one job each, in `app/` (document, run, equations, record, view, selection, frame loop), `tools/` (a class per tool and the input routing), `panels/` (inspector sections, graphs, side-panel blocks, lever dock, status bar, gallery, right-click list), `render/` (a renderer per kind of part), `background/` and `audio/`.

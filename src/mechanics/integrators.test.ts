@@ -72,4 +72,21 @@ describe('integrators', () => {
       expect(Math.abs(budget) / scale, `${m}`).toBeLessThan(INTEGRATORS[m].order >= 3 ? 1e-4 : 2e-2);
     }
   }, 60000);
+
+  it('draws a frame at its own time: the state carried on by q̇ over the part of a step the run is behind', () => {
+    const sim = new Simulator(new NumericSystem(deriveEquations(pendulum(), { gravity: G })));
+    for (let i = 0; i < 300; i++) sim.step(1e-3); // swinging
+    const [q, qd] = [[...sim.q], [...sim.qd]];
+    expect([...sim.drawnState(0)]).toEqual(q);
+    const ahead = 0.4e-3;
+    expect([...sim.drawnState(ahead)]).toEqual(q.map((x, i) => x + qd[i] * ahead));
+    // and close to where the run actually is that much later
+    const drawn = sim.jointPositions(sim.drawnState(ahead)).get(1)!;
+    const later = new Simulator(new NumericSystem(deriveEquations(pendulum(), { gravity: G })));
+    for (let i = 0; i < 300; i++) later.step(1e-3);
+    later.step(ahead);
+    const actual = later.jointPositions().get(1)!;
+    expect(Math.hypot(drawn[0] - actual[0], drawn[1] - actual[1])).toBeLessThan(1e-5); // m: second order in the step
+    expect([...sim.q]).toEqual(q); // drawing changes nothing
+  });
 });

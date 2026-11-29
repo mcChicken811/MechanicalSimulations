@@ -44,8 +44,9 @@ export class MotorDrive {
     const m = this.motorParams[k];
     const p = this.sim.sys.params;
     let w = 0;
-    for (const t of m.terms) w += t.k * qd[t.coord];
-    const [tau, b] = [p[m.tau], m.b >= 0 ? p[m.b] : 0];
+    for (let i = 0; i < m.terms.length; i++) w += m.terms[i].k * qd[m.terms[i].coord];
+    const tau = p[m.tau];
+    const b = m.b >= 0 ? p[m.b] : 0;
     const s = this.motorStiff[k] ?? 1;
     if (s >= 1) return tau - b * w;
     const controlled = this.sim.controllers.some((c) => c.motor === this.sim.sys.derivation.motors[k].id && c.sign !== 0);

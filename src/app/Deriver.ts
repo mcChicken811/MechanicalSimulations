@@ -113,10 +113,12 @@ export class Deriver {
     const token = this.newJob();
     this.deriving = true;
     const snapshot = cloneDesign(this.app.design); // the design may change while this runs
+    const key = this.keyOf(snapshot);
     const finish = (d: Derivation | null, err: string | null) => {
       this.deriving = false;
       this.derivation = d;
       this.error = err;
+      this.madeFrom = key;
       this.typeset(token, DERIVE_SHARE);
     };
     this.runSliced(
@@ -128,8 +130,14 @@ export class Deriver {
     );
   }
 
-  /** Derive right away (Play needs the equations now), then typeset the panel in the background. */
+  /**
+   * Derive right away (Play needs the equations now), then typeset the panel in the background;
+   * nothing to do if the derivation is of the design and options as they are (deriving a big
+   * mechanism again took a quarter of a second as Play was pressed).
+   */
   now() {
+    const key = this.keyOf(this.app.design);
+    if (key === this.madeFrom && !this.deriving) return;
     const token = this.newJob();
     this.deriving = false;
     try {
@@ -139,8 +147,17 @@ export class Deriver {
       this.derivation = null;
       this.error = errorText(e);
     }
+    this.madeFrom = key;
     this.typeset(token, 0);
   }
+
+  /** What a derivation is made from: the design and the options, as text. */
+  private keyOf(d: Design): string {
+    return JSON.stringify(d) + JSON.stringify(this.deriveOptions());
+  }
+
+  /** What the current derivation (or its error) was made from (see keyOf); '' for none yet. */
+  private madeFrom = '';
 
   /** Typeset the current derivation into the panel; the bar runs from `from` to 100 %. */
   typeset(token: number, from: number) {
