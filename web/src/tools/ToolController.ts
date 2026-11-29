@@ -126,7 +126,10 @@ export class ToolController {
   constructor(private readonly app: ToolControllerApp) {
     this.mouseWorld = [0, 0];
     this.app.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    this.app.canvas.addEventListener('selectstart', (e) => e.preventDefault()); // the drawing is not text
     this.app.canvas.addEventListener('pointerdown', (e) => {
+      // A selection left in a code editor would make Safari's right-click select from it across the page.
+      window.getSelection()?.removeAllRanges();
       this.app.canvas.setPointerCapture(e.pointerId);
       const sp = this.screenOf(e);
       const w = toWorld(this.app.viewport.view, sp);

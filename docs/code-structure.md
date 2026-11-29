@@ -227,7 +227,7 @@ Sizes are lines of code.
 |---|---:|---|
 | `Tool.ts` | 13 | The interface every tool has: `press(w, sp)` |
 | `types.ts` | 16 | `ToolName`, `DrawingKind`, `MeshTarget` |
-| `ToolController.ts` | 299 | Routes pointer and key input (see [Input](#input)) |
+| `ToolController.ts` | 302 | Routes pointer and key input (see [Input](#input)) |
 | `SelectTool.ts` | 169 | Picking (stepping through stacked parts), dragging joints, groups and waypoints, box selection |
 | `DrawTool.ts` | 238 | Drawing bars, racks, springs, gears, wheels and propellers, snapping into mesh |
 | `JoinTool.ts` | 62 | Joining two bodies into one, or separating them |

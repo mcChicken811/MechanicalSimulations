@@ -163,6 +163,11 @@ Research conclusions, measurements, and things learned about the physics or the 
 
 Each bug with its symptom, its cause and the fix.
 
+**29 Nov · Right-clicking the drawing selected the whole page (Safari)**
+- *Symptom:* with a Python program window open, a right-click on empty space in the drawing sometimes selected the whole page, in Safari.
+- *Cause:* on a right-click, WebKit selects the word under the mouse when the target is text, or when the page's selection is in editable content, whatever the target. Pressing the canvas took the focus from the code editor but left the selection in it, so a right-click on the canvas made WebKit select from there, over the page. Playwright's WebKit did not show it, but the selection was still there when its right-click arrived.
+- *Fix:* a press on the drawing clears the page's text selection first, and the drawing starts none (`selectstart` cancelled, `user-select: none` with Safari's `-webkit-` prefix). A browser test checks that no selection remains when a right-click on the drawing arrives with the editor open.
+
 **29 Nov · A chip could not be opened while running**
 - *Symptom:* the ROS graph never showed unless the chip was selected before Play: clicking the chip during the run left the inspector at "Select a joint, bar, …".
 - *Cause:* while a run goes, a click on the drawing goes to the run tool, which pulls parts and picks levers, PID controllers, springs and gears, but had no case for chips; the browser test selected the chip through the test hook, so it never clicked one.
@@ -341,6 +346,10 @@ Each bug with its symptom, its cause and the fix.
 ## Change log
 
 ### Saturday 29 November: chips and training
+
+**12:05 · Right-clicking the drawing no longer selects the page in Safari**
+- Reported: with the Python editor open, a right-click on empty space sometimes selected the whole page, first seen in Safari. A selection left in the code editor was the cause (see Bugs resolved).
+- Tests: 295 unit, 65 in the browser (the editor test right-clicks the drawing and checks that no selection is left).
 
 **11:55 · Clicking a chip while it runs opens its inspector**
 - Reported: the ROS graph did not show when the page was opened from `index.html`. Not the page from disk (the graph showed in Chromium and WebKit, Python from the CDN) but the way there: with Play pressed first, clicking the chip selected nothing (see Bugs resolved).

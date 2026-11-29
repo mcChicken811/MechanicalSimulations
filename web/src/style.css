@@ -64,6 +64,8 @@ body {
   height: 100vh;
   display: block;
   touch-action: none;
+  -webkit-user-select: none; /* (Safari still needs the prefix) */
+  user-select: none;
 }
 
 .panel {

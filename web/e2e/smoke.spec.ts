@@ -246,6 +246,17 @@ test('the code editor: editing and saving a program, undo, completion, and an er
   await page.keyboard.insertText(`  # ${'a long comment, '.repeat(20)}`);
   expect(await panel.locator('.cm-scroller').evaluate((e) => e.scrollWidth > e.clientWidth + 100)).toBe(true);
   expect(await panel.locator('.cm-line').last().evaluate((e) => e.getBoundingClientRect().height)).toBeLessThan(25); // (one line)
+  // a right-click on the drawing meets no selection left in the editor (from one, Safari selected the whole page)
+  await page.evaluate(() => {
+    const w = window as unknown as { selAtMenu: number };
+    w.selAtMenu = -1;
+    window.addEventListener('contextmenu', () => (w.selAtMenu = window.getSelection()!.rangeCount), { capture: true, once: true });
+  });
+  await page.mouse.click(1000, 150, { button: 'right' });
+  await expect(page.locator('#palette')).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { selAtMenu: number }).selAtMenu)).toBe(0);
+  expect(await page.evaluate(() => window.getSelection()!.type)).not.toBe('Range');
+  await page.keyboard.press('Escape');
   // completion: the chip's topics in a string
   await panel.locator('.cm-content').click();
   await page.keyboard.press('ControlOrMeta+End');
