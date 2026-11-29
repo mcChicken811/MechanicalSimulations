@@ -15,7 +15,7 @@ import type { SimulationSession } from '../../app/SimulationSession';
 import type { Cue } from '../../audio/sound';
 import type { BeamQ } from '../../mechanics/beam';
 import { partCount } from '../../mechanics/fragment';
-import { bodyName, type DBodyRef, type DGear, type DPid, gearLabel, gearName, LEVER_TARGET_SCALE, leverOf, motorTorque, nextLeverColor, pidTarget, pointLabel, propellerAero, propellerMotor, QUANTITY_UNIT, quantityName, sameBody, springLabel } from '../../mechanics/model';
+import { bodyName, type DBodyRef, type DGear, type DLink, type DPid, gearLabel, gearName, LEVER_TARGET_SCALE, leverOf, nextLeverColor, pidTarget, pointLabel, propellerAero, propellerMotor, QUANTITY_UNIT, quantityName, sameBody, springLabel } from '../../mechanics/model';
 import type { FrictionSettings } from '../../mechanics/simulate';
 import type { ConstrainTool } from '../../tools/ConstrainTool';
 import type { DuplicatePlacement } from '../../tools/DuplicatePlacement';
@@ -27,11 +27,12 @@ import type { AutoHide } from '../../ui/autohide';
 import { esc } from '../../ui/dom';
 import { engineering, type Measure, measuresOf, StateAt } from '../../ui/measure';
 import type { LeverDock } from '../LeverDock';
+import type { Selection } from '../../render/render';
 import type { GraphPanel } from '../graphs/GraphPanel';
 import type { BackgroundBlock } from '../side/BackgroundBlock';
 import { BarSection } from './BarSection';
 import { ChipSection } from './ChipSection';
-import { GearSection } from './GearSection';
+import { GearSection, motorTorqueHtml } from './GearSection';
 import { GroundSection } from './GroundSection';
 import { GroupSection } from './GroupSection';
 import { JointSection } from './JointSection';
@@ -71,6 +72,21 @@ export interface InspectorApp {
   readonly chips: ChipSession;
   /** Open a chip's program in the program panel. */
   readonly editProgram: (chip: number) => void;
+}
+
+/** A propeller's motor: its torque (set by hand, a lever or a PID controller), no-load speed, mass and hub. */
+function propellerMotorHtml(m: NonNullable<DGear['motor']>, lab: string, disabled: string, joined: boolean): string {
+  const torque = motorTorqueHtml(m, lab);
+  return `${torque}
+          <label class="field">No-load speed (rpm)<input id="i-rpm" type="number" min="0" step="100" value="${m.noLoadRpm}"></label>
+          <label class="field">Motor mass (kg)<input id="i-hmass" type="number" min="0.001" step="0.05" value="${m.mass ?? 0.5}" ${disabled}></label>
+          <label class="field">Hub<span><input id="i-mounted" type="checkbox" ${m.mounted !== false ? 'checked' : ''} ${disabled || joined ? 'disabled' : ''}> mounted on the ground</span></label>`;
+}
+
+/** What carries a propeller: with a motor, its hub (joined, mounted or free); without, it is a free body. */
+function propellerHub(m: DGear['motor'], joined: boolean): string {
+  if (!m) return 'Without a motor it is a free body (x, y, θ, φ); join it to carry it on another body. ';
+  return `The motor spins the blades against the hub it is part of; ${joined ? 'joined, the hub is carried by the bodies it is joined to' : m.mounted !== false ? 'the hub is mounted on the ground' : 'the hub is free'}. `;
 }
 
 /** The inspector: which section shows, and the measurements while it runs. */
@@ -245,24 +261,9 @@ export class Inspector {
         ${num('i-rho', 'Air ρ (kg/m³)', aero.rho, '0.05')}
       </details>
       <label class="field">Motor<span><input id="i-motor" type="checkbox" ${m ? 'checked' : ''} ${disabled}> spins it</span></label>
-      ${
-        m
-          ? `${
-              m.pid
-                ? `<div class="field"><span>Torque</span><span>set by its <button id="i-gopid" style="color:${m.pid.color}">PID controller</button></span></div><label class="field">Max torque (N·m)<input id="i-torque" type="number" step="0.1" value="${Math.abs(m.torque)}"></label>`
-                : m.lever
-                ? `<div class="field"><span>Torque</span><span>set by <button id="i-golever" style="color:${m.lever.color}">lever L${lab}</button>: ${motorTorque(m).toFixed(2)} N·m</span></div>`
-                : `<label class="field">Torque (N·m)<input id="i-torque" type="number" step="0.1" value="${m.torque}"></label>`
-            }
-          <label class="field">No-load speed (rpm)<input id="i-rpm" type="number" min="0" step="100" value="${m.noLoadRpm}"></label>
-          <label class="field">Motor mass (kg)<input id="i-hmass" type="number" min="0.001" step="0.05" value="${m.mass ?? 0.5}" ${disabled}></label>
-          <label class="field">Hub<span><input id="i-mounted" type="checkbox" ${m.mounted !== false ? 'checked' : ''} ${disabled || joined ? 'disabled' : ''}> mounted on the ground</span></label>`
-          : ''
-      }
+      ${m ? propellerMotorHtml(m, lab, disabled, joined) : ''}
       ${this.joinsHtml({ kind: 'gear', id: g.id }, disabled)}
-      <p class="muted">Its blades spin by φ about an axis in the plane, square to the blade line, and push along it (the arrow). It touches nothing. ${
-        m ? `The motor spins the blades against the hub it is part of; ${joined ? 'joined, the hub is carried by the bodies it is joined to' : m.mounted !== false ? 'the hub is mounted on the ground' : 'the hub is free'}. ` : 'Without a motor it is a free body (x, y, θ, φ); join it to carry it on another body. '
-      }Air: thrust ρD⁴C<sub>T</sub>n² (less as it moves along its axis), torque ρD⁵C<sub>Q</sub>n² against the spin, and rotor drag across the axis.</p>`;
+      <p class="muted">Its blades spin by φ about an axis in the plane, square to the blade line, and push along it (the arrow). It touches nothing. ${propellerHub(m, joined)}Air: thrust ρD⁴C<sub>T</sub>n² (less as it moves along its axis), torque ρD⁵C<sub>Q</sub>n² against the spin, and rotor drag across the axis.</p>`;
     this.bindJoinControls({ kind: 'gear', id: g.id });
     this.bindField('#i-r', (v) => (g.radius = Math.max(0.03, Number(v) || 0.03)));
     this.bindField('#i-pb', (v) => (P.blades = Math.min(6, Math.max(2, Math.round(Number(v) || 2)))));
@@ -380,31 +381,40 @@ export class Inspector {
   }
 
   render() {
-    // a different part (or parts) to inspect: the inspector comes out to show it
-    const showing = `${this.app.selModel.current?.kind}:${this.app.selModel.current?.id}|${this.app.selModel.multi ? partCount(this.app.selModel.multi) : 0}|${this.app.groundEd.selected ? 'ground' : ''}|${this.inspectSettings}`;
-    if (showing !== this.inspectedFor) {
-      this.inspectedFor = showing;
-      this.panel?.show();
-    }
+    this.comeOut();
     this.measureView = null;
-    if (this.app.session.sim && this.app.selModel.current && (this.app.selModel.current.kind === 'point' || this.app.selModel.current.kind === 'link' || this.app.selModel.current.kind === 'gear' || this.app.selModel.current.kind === 'spring')) {
-      const key = `${this.app.selModel.current.kind}:${this.app.selModel.current.id}`;
-      if (key !== this.inspectedKey) this.inspectSettings = false; // a new part: its measurements first
-      this.inspectedKey = key;
-      if (!this.inspectSettings) {
-        this.app.levers.render();
-        this.renderMeasure(this.app.selModel.current.kind, this.app.selModel.current.id);
-        return;
-      }
-      this.renderPanel();
-      this.app.inspectorEl.insertAdjacentHTML('afterbegin', '<div class="field"><span></span><span><button id="m-back">← Measurements</button></span></div>');
-      this.app.inspectorEl.querySelector('#m-back')!.addEventListener('click', () => {
-        this.inspectSettings = false;
-        this.render();
-      });
+    const part = this.measured();
+    if (!part) return this.renderPanel();
+    const key = `${part.kind}:${part.id}`;
+    if (key !== this.inspectedKey) this.inspectSettings = false; // a new part: its measurements first
+    this.inspectedKey = key;
+    if (!this.inspectSettings) {
+      this.app.levers.render();
+      this.renderMeasure(part.kind, part.id);
       return;
     }
     this.renderPanel();
+    this.app.inspectorEl.insertAdjacentHTML('afterbegin', '<div class="field"><span></span><span><button id="m-back">← Measurements</button></span></div>');
+    this.app.inspectorEl.querySelector('#m-back')!.addEventListener('click', () => {
+      this.inspectSettings = false;
+      this.render();
+    });
+  }
+
+  /** A different part (or parts) to inspect: the inspector comes out to show it. */
+  private comeOut() {
+    const { current, multi } = this.app.selModel;
+    const showing = `${current?.kind}:${current?.id}|${multi ? partCount(multi) : 0}|${this.app.groundEd.selected ? 'ground' : ''}|${this.inspectSettings}`;
+    if (showing === this.inspectedFor) return;
+    this.inspectedFor = showing;
+    this.panel?.show();
+  }
+
+  /** The part to measure: one selected while it runs that has quantities (a joint, bar, gear or spring). */
+  private measured(): { kind: 'point' | 'link' | 'gear' | 'spring'; id: number } | null {
+    const c = this.app.selModel.current;
+    if (!this.app.session.sim || !c) return null;
+    return c.kind === 'point' || c.kind === 'link' || c.kind === 'gear' || c.kind === 'spring' ? { kind: c.kind, id: c.id } : null;
   }
 
   partTitle(kind: string, id: number) {
@@ -429,35 +439,39 @@ export class Inspector {
     this.app.inspectorEl.innerHTML = `
       <h4>${esc(title[0].toUpperCase() + title.slice(1))} <span class="muted">measured</span></h4>
       <div class="m-list">${measures.map((m) => row(m, false)).join('')}</div>
-      ${
-        beams.length && link
-          ? `<h5 class="m-head">Internal forces along it</h5>
-      <div class="m-list">${beams.map((m) => row(m, true)).join('')}</div>
-      <p class="muted m-note">Click one for its diagram along the bar, from ${esc(pointLabel(link.a))} to ${esc(pointLabel(link.b))}, with the bar coloured by its size (${this.app.bgBlock.uiInk === 'blueprint' ? 'blue to white' : this.app.bgBlock.uiInk === 'sketch' ? 'light grey to black' : 'green, yellow, red'} at the largest so far). N &gt; 0 pulls the bar apart; V and M by the beam convention with ${esc(pointLabel(link.a))} on the left (M &gt; 0 sags). Its weight, drag and inertia are spread along it. Its deflection w is from EI w″ = M, zero at its joints, with E = ${+((link.E ?? this.app.beamAnalysis.deflect.E) / 1e9).toPrecision(4)} GPa and I = ${+((link.I ?? this.app.beamAnalysis.deflect.I) * 1e8).toPrecision(4)} cm⁴ (set in its settings or the side panel).</p>`
-          : ''
-      }
-      ${
-        forces.length && now
-          ? `<p class="muted m-note">Forces on it, drawn where they act: joint forces (purple) by inverse dynamics, Newton–Euler for every body, and its loads in their own colours (weight green, drag blue, friction red, contact brown, springs grey, motor blue, your pull red); model residual ${now.residual.toExponential(1)}.${now.indeterminate ? ' <b>Redundant supports:</b> the mechanism is over-constrained, so how the load splits between them is not fixed by a rigid model; this is the even (minimum-norm) split.' : ''}${this.app.friction.enabled && this.app.doc.design.meshes.length ? ' Gear-mesh friction is left out of the forces.' : ''}</p>`
-          : ''
-      }
+      ${beams.length && link ? this.beamNote(link, beams.map((m) => row(m, true)).join('')) : ''}
+      ${forces.length && now ? this.forcesNote(now) : ''}
       <p class="muted">Click a quantity to graph it over time; shift-click others (here, or on other parts) for a phase plot. ${this.app.session.running ? 'Pause to pick another part.' : 'Click another part to measure it, or empty space to let go.'} <button id="m-settings">Settings…</button></p>`;
-    this.app.inspectorEl.querySelectorAll<HTMLButtonElement>('.m-row').forEach((b) =>
-      b.addEventListener('click', (e) => {
-        if (b.classList.contains('m-beam')) {
-          this.app.beamAnalysis.openDiagram(id, b.dataset.key!.slice(2) as BeamQ); // a diagram along the bar, never part of a phase plot
-          return;
-        }
-        const m = measures.find((x) => x.key === b.dataset.key)!;
-        if (e.shiftKey) this.app.graphs.addSeries(kind, id, m);
-        else this.app.graphs.open(kind, id, m);
-      }),
-    );
+    this.app.inspectorEl.querySelectorAll<HTMLButtonElement>('.m-row').forEach((b) => b.addEventListener('click', (e) => this.measureClicked(b, e.shiftKey, kind, id, measures)));
     this.app.inspectorEl.querySelector('#m-settings')!.addEventListener('click', () => {
       this.inspectSettings = true;
       this.render();
     });
     this.updateMeasures();
+  }
+
+  /** A bar's internal forces: their rows, and what they mean (drawn in the page's style). */
+  private beamNote(link: DLink, rows: string): string {
+    const shades = ({ blueprint: 'blue to white', sketch: 'light grey to black' } as Record<string, string>)[this.app.bgBlock.uiInk ?? ''] ?? 'green, yellow, red';
+    const { E, I } = this.app.beamAnalysis.deflect;
+    return `<h5 class="m-head">Internal forces along it</h5>
+      <div class="m-list">${rows}</div>
+      <p class="muted m-note">Click one for its diagram along the bar, from ${esc(pointLabel(link.a))} to ${esc(pointLabel(link.b))}, with the bar coloured by its size (${shades} at the largest so far). N &gt; 0 pulls the bar apart; V and M by the beam convention with ${esc(pointLabel(link.a))} on the left (M &gt; 0 sags). Its weight, drag and inertia are spread along it. Its deflection w is from EI w″ = M, zero at its joints, with E = ${+((link.E ?? E) / 1e9).toPrecision(4)} GPa and I = ${+((link.I ?? I) * 1e8).toPrecision(4)} cm⁴ (set in its settings or the side panel).</p>`;
+  }
+
+  /** What the forces on a part are and how they were found; over-constrained, and gear friction left out, if so. */
+  private forcesNote(now: NonNullable<ReturnType<ForceAnalysis['now']>>): string {
+    const redundant = now.indeterminate ? ' <b>Redundant supports:</b> the mechanism is over-constrained, so how the load splits between them is not fixed by a rigid model; this is the even (minimum-norm) split.' : '';
+    const gearFriction = this.app.friction.enabled && this.app.doc.design.meshes.length ? ' Gear-mesh friction is left out of the forces.' : '';
+    return `<p class="muted m-note">Forces on it, drawn where they act: joint forces (purple) by inverse dynamics, Newton–Euler for every body, and its loads in their own colours (weight green, drag blue, friction red, contact brown, springs grey, motor blue, your pull red); model residual ${now.residual.toExponential(1)}.${redundant}${gearFriction}</p>`;
+  }
+
+  /** A quantity clicked: a bar's internal force shown along it (never part of a phase plot); else graphed, or added to a phase plot (shift). */
+  private measureClicked(b: HTMLButtonElement, shift: boolean, kind: 'point' | 'link' | 'gear' | 'spring', id: number, measures: Measure[]) {
+    if (b.classList.contains('m-beam')) return this.app.beamAnalysis.openDiagram(id, b.dataset.key!.slice(2) as BeamQ);
+    const m = measures.find((x) => x.key === b.dataset.key)!;
+    if (shift) this.app.graphs.addSeries(kind, id, m);
+    else this.app.graphs.open(kind, id, m);
   }
 
   /** Refresh the measurements shown (every frame while running). */
@@ -483,52 +497,42 @@ export class Inspector {
   renderPanel() {
     const disabled = this.app.session.sim ? 'disabled' : '';
     this.app.levers.render();
-    if (this.app.selModel.current?.kind === 'lever') {
-      const g = this.app.doc.design.gears.find((x) => x.id === this.app.selModel.current!.id);
-      const lever = leverOf(g?.motor)?.lever;
-      if (g && lever) {
-        this.renderLever(g, lever, disabled);
-        return;
-      }
-      this.app.selModel.current = null;
-    }
-    if (this.app.selModel.current?.kind === 'pid') {
-      const g = this.app.doc.design.gears.find((x) => x.id === this.app.selModel.current!.id);
-      if (g?.motor?.pid) {
-        this.renderPid(g, g.motor.pid, disabled);
-        return;
-      }
-      this.app.selModel.current = null;
-    }
-    if (!this.app.session.sim && this.app.groundEd.selected && this.app.doc.design.ground && !this.app.selModel.current) {
-      if (this.sections.ground.render()) return;
-    }
-    const group = this.app.session.sim ? null : this.app.editor.liveGroup();
-    if (group && !this.app.selModel.current) {
-      if (this.sections.group.render(group)) return;
-    }
+    if (this.controllerPanel(disabled) || this.editingPanel()) return;
     const sel = this.app.selModel.current;
-    if (sel?.kind === 'point') {
-      if (this.sections.joint.render(sel.id, disabled)) return;
-    }
-    if (sel?.kind === 'link') {
-      if (this.sections.bar.render(sel.id, disabled)) return;
-    }
-    if (sel?.kind === 'spring') {
-      if (this.sections.spring.render(sel.id, disabled)) return;
-    }
-    if (sel?.kind === 'gear') {
-      if (this.sections.gear.render(sel.id, disabled)) return;
-    }
-    if (sel?.kind === 'chip') {
-      if (this.sections.chip.render(sel.id, disabled)) return;
-    }
-    if (sel?.kind === 'wire') {
-      if (this.sections.wire.render(sel.id, disabled)) return;
-    }
+    if (sel && this.partSections[sel.kind]?.(sel.id, disabled)) return;
     this.app.inspectorEl.innerHTML = `
       <h4>Inspector</h4>
       <p class="muted">Select a joint, bar, rack, spring or gear to edit it. Press <b>Play</b> to derive Lagrange's equations and integrate them with RK4. While it runs, drag any part to pull it. Right-click for a search list of every tool, setting and example; right-drag pans, the wheel zooms.</p>`;
+  }
+
+  /** Each kind of part's section: shown if the part is there (true). */
+  private readonly partSections: Partial<Record<Selection['kind'], (id: number, disabled: string) => boolean>> = {
+    point: (id, d) => this.sections.joint.render(id, d),
+    link: (id, d) => this.sections.bar.render(id, d),
+    spring: (id, d) => this.sections.spring.render(id, d),
+    gear: (id, d) => this.sections.gear.render(id, d),
+    chip: (id, d) => this.sections.chip.render(id, d),
+    wire: (id, d) => this.sections.wire.render(id, d),
+  };
+
+  /** A lever or a PID controller selected: its panel, if it is still there (else nothing selected). */
+  private controllerPanel(disabled: string): boolean {
+    const sel = this.app.selModel.current;
+    if (sel?.kind !== 'lever' && sel?.kind !== 'pid') return false;
+    const g = this.app.doc.design.gears.find((x) => x.id === sel.id);
+    const lever = sel.kind === 'lever' ? leverOf(g?.motor)?.lever : undefined;
+    if (g && lever) this.renderLever(g, lever, disabled);
+    else if (sel.kind === 'pid' && g?.motor?.pid) this.renderPid(g, g.motor.pid, disabled);
+    else this.app.selModel.current = null;
+    return this.app.selModel.current !== null;
+  }
+
+  /** Editing with no part selected: the ground's panel if it is selected, else a group's. */
+  private editingPanel(): boolean {
+    if (this.app.session.sim || this.app.selModel.current) return false;
+    if (this.app.groundEd.selected && this.app.doc.design.ground && this.sections.ground.render()) return true;
+    const group = this.app.editor.liveGroup();
+    return !!group && this.sections.group.render(group);
   }
 
   bindRackMeshButtons() {

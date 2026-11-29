@@ -120,29 +120,43 @@ export class ChipSection {
     if (!c) return false;
     const wires = (d.wires ?? []).filter((w) => w.chip === id);
     const on = c.on ? bodyName(d, c.on) : 'the ground';
-    const running = !!this.app.session.sim;
     const p = c.program;
     this.app.inspectorEl.innerHTML = `
       <h4>Chip ${chipLabel(id)} <span class="muted">(on ${esc(on)})</span></h4>
       <label class="field">Program rate (Hz)<input id="i-rate" type="number" min="1" max="1000" step="10" value="${c.rateHz}" ${disabled}></label>
       <div class="field"><span>Program</span><span>${this.programText(p)}</span></div>
       <div class="field"><span></span><span>${this.programButtons(c)}</span></div>
-      ${p && p.kind !== 'policy' ? this.programDetails(p) : ''}
-      ${running && p && p.kind !== 'policy' ? '<p class="muted">Changes to the program apply at the next Play.</p>' : ''}
-      ${running && p ? `<div class="field"><span>ROS graph</span><span class="muted">${esc(manifestOf(d, c).namespace)}: nodes are ovals, topics boxes</span></div><div id="i-rosgraph" class="ros-graph-box" data-chip="${id}">${this.graphHtml(id)}</div>` : ''}
-      ${p && p.kind !== 'policy' ? `<div class="field"><span>Console</span><span><button id="i-clearconsole" title="Clear the console">Clear</button></span></div><pre id="i-console" class="chip-console" data-chip="${id}">${this.consoleHtml(id)}</pre>` : ''}
+      ${this.programSections(c, p)}
       <div class="field"><span>Wires</span><span>${wires.length ? '' : '<span class="muted">none</span> '}<button id="i-wire" ${disabled}>Run a wire…</button></span></div>
-      ${wires
-        .map((w) => {
-          const st = stretchText(this.app, w);
-          return `<div class="field"><span><button data-wire="${w.id}" title="Inspect this wire">${esc(wireName(d, w))}</button></span><span>${esc(wireTarget(this.app, w))} · ${w.length} m${st ? ` · ${st}` : ''} <button data-unwire="${w.id}" title="Delete this wire" ${disabled}>×</button></span></div>`;
-        })
-        .join('')}
+      ${wires.map((w) => this.wireRow(w, disabled)).join('')}
       <p class="muted">Massless: it adds nothing to the equations of motion. Its wires carry commands to motors and PID controllers and readings from parts; one stretched past its length snaps for the rest of the run.${p?.kind === 'python' ? ' Its program is a ROS 2 node (rclpy), run at the chip’s rate in simulated time; topics are its wires’.' : ''}</p>`;
     const el = this.app.inspectorEl;
     const console = el.querySelector<HTMLElement>('#i-console');
     if (console) console.scrollTop = console.scrollHeight;
     this.inspector.bindField('#i-rate', (v) => (c.rateHz = Math.min(1000, Math.max(1, Math.round(Number(v)) || c.rateHz))));
+    this.bindWires(id);
+    this.bindProgram(c);
+    return true;
+  }
+
+  /** A program's sections (not a policy's): its files and parameters, that changes wait for the next Play while it runs, its ROS graph while it runs, its console. */
+  private programSections(c: DChip, p: DProgram | null): string {
+    const running = !!this.app.session.sim;
+    const own = !!p && p.kind !== 'policy';
+    const graph = running && p ? `<div class="field"><span>ROS graph</span><span class="muted">${esc(manifestOf(this.app.doc.design, c).namespace)}: nodes are ovals, topics boxes</span></div><div id="i-rosgraph" class="ros-graph-box" data-chip="${c.id}">${this.graphHtml(c.id)}</div>` : '';
+    const console = own ? `<div class="field"><span>Console</span><span><button id="i-clearconsole" title="Clear the console">Clear</button></span></div><pre id="i-console" class="chip-console" data-chip="${c.id}">${this.consoleHtml(c.id)}</pre>` : '';
+    return [own ? this.programDetails(p!) : '', running && own ? '<p class="muted">Changes to the program apply at the next Play.</p>' : '', graph, console].join('\n      ');
+  }
+
+  /** A wire's row: its name (to inspect it), what it reaches, its length, how stretched it is, a button to delete it. */
+  private wireRow(w: DWire, disabled: string): string {
+    const st = stretchText(this.app, w);
+    return `<div class="field"><span><button data-wire="${w.id}" title="Inspect this wire">${esc(wireName(this.app.doc.design, w))}</button></span><span>${esc(wireTarget(this.app, w))} · ${w.length} m${st ? ` · ${st}` : ''} <button data-unwire="${w.id}" title="Delete this wire" ${disabled}>×</button></span></div>`;
+  }
+
+  /** The wires' buttons: inspect one, delete one, run a new one. */
+  private bindWires(id: number) {
+    const el = this.app.inspectorEl;
     el.querySelectorAll<HTMLButtonElement>('[data-wire]').forEach((b) =>
       b.addEventListener('click', () => {
         this.app.selModel.current = { kind: 'wire', id: Number(b.dataset.wire) };
@@ -158,6 +172,13 @@ export class ChipSection {
       }),
     );
     el.querySelector('#i-wire')?.addEventListener('click', () => this.app.startWiring(id));
+  }
+
+  /** The program's buttons and fields: a policy loaded, none, a new one (Python or blocks), edited, uploaded, downloaded, its files and parameters, its console cleared. */
+  private bindProgram(c: DChip) {
+    const el = this.app.inspectorEl;
+    const d = this.app.doc.design;
+    const id = c.id;
     el.querySelector('#i-loadpolicy')?.addEventListener('click', () => void this.app.loadPolicyFiles(id));
     el.querySelector('#i-noprogram')?.addEventListener('click', () => this.setProgram(c, null));
     el.querySelector('#i-newprog')?.addEventListener('click', () => {
@@ -181,17 +202,17 @@ export class ChipSection {
         this.setProgram(c, { ...c.program, attachments: (c.program.attachments ?? []).filter((a) => a.name !== b.dataset.unattach) });
       }),
     );
-    el.querySelectorAll<HTMLInputElement>('[data-param]').forEach((inp) =>
-      inp.addEventListener('change', () => {
-        if (!c.program) return;
-        const parameters = { ...c.program.parameters };
-        if (inp.value.trim()) parameters[inp.dataset.param!] = inp.value.trim();
-        else delete parameters[inp.dataset.param!];
-        this.setProgram(c, { ...c.program, parameters }, false); // (as typed: redrawing would move the focus off the next field)
-      }),
-    );
+    el.querySelectorAll<HTMLInputElement>('[data-param]').forEach((inp) => inp.addEventListener('change', () => this.parameterSet(c, inp)));
     el.querySelector('#i-clearconsole')?.addEventListener('click', () => this.app.chips.clearConsole(id));
-    return true;
+  }
+
+  /** A program's parameter set (blank: its default), as typed: redrawing would move the focus off the next field. */
+  private parameterSet(c: DChip, inp: HTMLInputElement) {
+    if (!c.program) return;
+    const parameters = { ...c.program.parameters };
+    if (inp.value.trim()) parameters[inp.dataset.param!] = inp.value.trim();
+    else delete parameters[inp.dataset.param!];
+    this.setProgram(c, { ...c.program, parameters }, false);
   }
 
   /** Put a program on a chip (one undo step), and show it in the inspector unless `redraw` is false; a program the user gives is trusted. */

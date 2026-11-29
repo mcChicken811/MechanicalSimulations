@@ -372,6 +372,12 @@ Each bug with its symptom, its cause and the fix.
 
 ### Saturday 29 November: chips and training
 
+**17:50 · CRAP under 10 in the inspector; every control of it worked in the browser** → [docs/code-structure.md](code-structure.md#panels-the-page)
+- `Inspector.renderPanel` (28): a lever's or PID controller's panel, the ground's or a group's while editing, then a table of each kind of part's section; `render` (12) into coming out for a new part and choosing what to measure; `renderMeasure` (16) with the bar's and the forces' notes apart; the propeller's motor HTML apart. `GearSection.render` (21) into its motor, its meshes and their bindings, the motor's torque line shared with the propeller's; `JointSection` (how a joint is held, its rail's stops: `setStop`, `setStops`, tested), `BarSection` (stiffness, rack), `ChipSection` (its program's sections, a wire's row, the bindings) likewise.
+- Checked against the page before: the inspector's HTML for every part of every example, editing and while running (measurements and settings, chips, wires, levers and controllers), 1,518 states recorded in the browser from a build of the code before and after, identical (measured values blanked).
+- `e2e/inspector.spec.ts`: for eight examples with every kind of part, each control of the inspector worked in turn, editing and while it runs, and the measurements clicked; nothing may fail.
+- Tests: 450 unit, 87 in the browser (from 78). The app: 124 functions over 10, from 155; 87 % of statements run.
+
 **17:30 · CRAP under 10 in the status bar and the right-click list**
 - `StatusBar.render` (28) into the editing words (a count per kind of part), the running words (a list of figures, each shown when it applies) and the replay's head; `energyText` (17) into the hottest place (a list of heat sources, each naming its own) and a table of work terms. `CommandPalette.partCommands` (29): a `PartCommands` class in the new `panels/partCommands.ts`, a method per kind of part editing and for running, sharing its entries, number fields, dimensions and tool clicks; `open` split into what is under the mouse and selecting it.
 - Checked by tests written first against the code before, as snapshots: every status line, and every part's entries editing and running, with what running each does and setting each number (`StatusBar.test.ts`, `CommandPalette.test.ts`).
