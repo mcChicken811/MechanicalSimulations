@@ -81,7 +81,7 @@ For a faster engine, build the C++ one (`python/.venv/bin/pip install nanobind s
 - **[Code style](docs/code-style.md):** the coding style rules.
 - **[Equation generation report](docs/eom-automation-report.md):** the method behind the automatic equations of motion.
 - **[Refactoring proposal](docs/refactoring-proposal.md):** the plan that gave each part of the code one job, and how far it has been carried out.
-- **[Programmable chips plan](docs/programmable-chips-plan.md):** the plan for chips that run Python programs (ROS 2-style) to drive motors and PID controllers through wires that can snap, with a code editor and a block editor, and the roadmap shared with training.
+- **[Programmable chips plan](docs/programmable-chips-plan.md):** the plan for chips that run Python programs (ROS 2-style) to drive motors and PID controllers through wires that can snap, with a code editor (with Python help: suggestions with docs, signatures while typing a call, hover) and a block editor, and the roadmap shared with training.
 - **[Training plan](docs/training-plan.md):** the plan for training neural networks to control mechanisms: described and watched in the browser, trained by a local Python server on a C++ engine, and run on a chip.
 
 ## Project layout

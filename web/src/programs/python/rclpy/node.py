@@ -10,11 +10,18 @@ from .parameter import Parameter, ParameterNotDeclaredException
 
 
 class Publisher:
+    """Publishes on one of the chip's topics: made by `node.create_publisher`."""
+
     def __init__(self, node, msg_type, topic):
         self.node, self.msg_type, self.topic_name = node, msg_type, topic
         self._destroyed = False
 
     def publish(self, msg):
+        """Send a message on the topic: to the motor or PID controller wired to it, or to the chip's own subscribers (at once).
+
+        Args:
+            msg: a message of the publisher's type (`Float64(data=…)`); its data must be a finite number for a wire.
+        """
         if not isinstance(msg, self.msg_type):
             raise TypeError(f"{self.topic_name}: publish a {self.msg_type.__name__}, not a {type(msg).__name__}")
         c = self.node._chip
@@ -30,6 +37,7 @@ class Publisher:
             s.callback(msg)
 
     def get_subscription_count(self):
+        """How many read the topic: 1 for a wire, else the chip's own subscribers."""
         return 1 if self.topic_name in self.node._chip.write_at else len(list(self.node._chip.subscriptions(self.topic_name)))
 
     def destroy(self):
@@ -37,6 +45,8 @@ class Publisher:
 
 
 class Subscription:
+    """A subscription to a topic: made by `node.create_subscription`."""
+
     def __init__(self, node, msg_type, topic, callback):
         self.node, self.msg_type, self.topic_name, self.callback = node, msg_type, topic, callback
         self._destroyed = False
@@ -61,16 +71,20 @@ class Timer:
         return k > self._start and (k - self._start) % self.n == 0
 
     def cancel(self):
+        """Stop the timer (`reset` starts it again)."""
         self._cancelled = True
 
     def reset(self):
+        """Start the timer again: it next fires a period from now."""
         self._cancelled = False
         self._start = max(self._node._chip.tick_no, 0)
 
     def is_canceled(self):
+        """Whether the timer is stopped."""
         return self._cancelled
 
     def is_ready(self):
+        """Whether it fires at the next tick."""
         return not self._cancelled and self._due(self._node._chip.tick_no + 1)
 
     def destroy(self):
@@ -103,12 +117,15 @@ class Node:
 
     # ---- names ----
     def get_name(self):
+        """The node's name."""
         return self._name
 
     def get_namespace(self):
+        """The chip's namespace (`/chip_c1`)."""
         return self._chip.namespace
 
     def get_fully_qualified_name(self):
+        """`/chip_c1/<name>`."""
         return f"{self._chip.namespace}/{self._name}"
 
     def _resolve(self, topic):
@@ -120,10 +137,21 @@ class Node:
         return topic.strip("/") if not topic.startswith("/") else topic
 
     def get_topic_names_and_types(self, no_demangle=False):
+        """The chip's topics, with their types: `[('/chip_c1/motor_g1/command', ['std_msgs/msg/Float64']), …]`."""
         return [(f"{self._chip.namespace}/{t['name']}", [t["type"].replace("/", "/msg/")]) for t in self._chip.manifest["topics"]]
 
     # ---- topics and timers ----
     def create_publisher(self, msg_type, topic, qos_profile=10, *, callback_group=None, event_callbacks=None, **kw):
+        """A publisher on one of the chip's topics: what it sends goes down the wire at the tick.
+
+        Args:
+            msg_type: the message class: `Float64` for a motor's `<wire>/command` (N·m) or a PID controller's `<wire>/target`.
+            topic: the topic's name under the chip: `'motor_g1/command'` (or a topic of the chip's own).
+            qos_profile: a depth or a `QoSProfile`: accepted, the same for every topic.
+
+        Returns:
+            A `Publisher`: call its `publish(msg)`.
+        """
         name = self._resolve(topic)
         t = self._chip.topic.get(name)
         if t and t["dir"] == "in":
@@ -135,6 +163,17 @@ class Node:
         return p
 
     def create_subscription(self, msg_type, topic, callback, qos_profile=10, *, callback_group=None, event_callbacks=None, raw=False, **kw):
+        """Call `callback(msg)` with each message on a topic: a wire's readings arrive at each tick, before the timers.
+
+        Args:
+            msg_type: the message class: `JointState` (a motor), `PidState` (a PID controller), `BodyState` (a part), `WireStatus` (`wire_status`).
+            topic: the topic's name under the chip: `'bar_1/state'`, or `'wire_status'`.
+            callback: called with the message, as `callback(msg)`.
+            qos_profile: a depth or a `QoSProfile`: accepted, the same for every topic.
+
+        Returns:
+            A `Subscription`.
+        """
         name = self._resolve(topic)
         t = self._chip.topic.get(name)
         want = t["type"] if t else "linkage_msgs/WireStatus" if name == "wire_status" else None
@@ -145,6 +184,16 @@ class Node:
         return s
 
     def create_timer(self, timer_period_sec, callback, callback_group=None, clock=None, autostart=True):
+        """Call `callback()` every period, in simulated time: the period is rounded to whole ticks of the chip, and the first call is one period from now.
+
+        Args:
+            timer_period_sec: the period (s), more than 0: `0.02` is every tick at 50 Hz.
+            callback: called with no arguments.
+            autostart: False to start it stopped (`reset()` starts it).
+
+        Returns:
+            A `Timer`: `cancel()` stops it.
+        """
         if not timer_period_sec > 0:
             raise ValueError("a timer's period must be more than 0 s")
         tm = Timer(self, float(timer_period_sec), callback, autostart)
@@ -152,26 +201,32 @@ class Node:
         return tm
 
     def create_wall_timer(self, timer_period_sec, callback, callback_group=None):
+        """As `create_timer`: a chip's clocks are all simulated time."""
         return self.create_timer(timer_period_sec, callback, callback_group)
 
     def destroy_publisher(self, p):
+        """Stop using a publisher."""
         p.destroy()
         return True
 
     def destroy_subscription(self, s):
+        """Stop a subscription."""
         s.destroy()
         return True
 
     def destroy_timer(self, t):
+        """Stop a timer."""
         t.destroy()
         return True
 
     def count_publishers(self, topic):
+        """How many publish on a topic: 1 for a wire the chip reads, else the chip's own publishers."""
         name = self._resolve(topic)
         t = self._chip.topic.get(name)
         return 1 if t and t["dir"] == "in" else sum(p.topic_name == name for n in self._chip.nodes for p in n._pubs)
 
     def count_subscribers(self, topic):
+        """How many read a topic: the wire (for what the chip publishes) and the chip's own subscribers."""
         name = self._resolve(topic)
         t = self._chip.topic.get(name)
         return (1 if t and t["dir"] == "out" else 0) + len(list(self._chip.subscriptions(name)))
@@ -183,13 +238,24 @@ class Node:
 
     # ---- time and logging ----
     def get_clock(self):
+        """The node's clock: `get_clock().now()` is simulated time, a `Time`."""
         return self._clock
 
     def get_logger(self):
+        """The node's logger: `get_logger().info('…')` writes a line in the chip's console."""
         return self._logger
 
     # ---- parameters ----
     def declare_parameter(self, name, value=None, descriptor=None, ignore_override=False):
+        """Declare a parameter, settable in the chip's inspector; the value set there, in the default's type, or the default.
+
+        Args:
+            name: the parameter's name, as the inspector lists it.
+            value: its default (a number, text, True/False or a list), which also sets its type.
+
+        Returns:
+            A `Parameter`: its `.value`.
+        """
         given = self._chip.params.get(name)
         v = value if ignore_override or given is None else _like(given, value)
         if isinstance(value, Parameter.Type):
@@ -199,6 +265,7 @@ class Node:
         return p
 
     def declare_parameters(self, namespace, parameters, ignore_override=False):
+        """Declare several parameters: `[(name, default), …]`, each under `namespace.` if one is given."""
         out = []
         for entry in parameters:
             name, value = (entry[0], entry[1] if len(entry) > 1 else None) if isinstance(entry, (tuple, list)) else (entry, None)
@@ -206,9 +273,15 @@ class Node:
         return out
 
     def has_parameter(self, name):
+        """Whether a parameter is declared."""
         return name in self._params
 
     def get_parameter(self, name):
+        """A declared parameter (its `.value`); an error if it is not declared.
+
+        Args:
+            name: the name it was declared with.
+        """
         if name not in self._params:
             if self._allow_undeclared:
                 return Parameter(name)
@@ -216,12 +289,15 @@ class Node:
         return self._params[name]
 
     def get_parameters(self, names):
+        """Several declared parameters, in order."""
         return [self.get_parameter(n) for n in names]
 
     def get_parameter_or(self, name, alternative_value=None):
+        """A parameter, or `alternative_value` as one if it is not declared."""
         return self._params.get(name, alternative_value if isinstance(alternative_value, Parameter) else Parameter(name, value=alternative_value))
 
     def set_parameters(self, parameters):
+        """Set parameters (the `add_on_set_parameters_callback` callbacks may refuse each)."""
         from .parameter import SetParametersResult
 
         out = []
@@ -233,6 +309,7 @@ class Node:
         return out
 
     def add_on_set_parameters_callback(self, callback):
+        """Call `callback([parameter])` before a parameter is set; it returns a `SetParametersResult`."""
         self._param_callbacks.append(callback)
 
     # ---- the end ----

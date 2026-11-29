@@ -10,6 +10,7 @@ import { PolicyNetwork } from './programs/PolicyNetwork';
 import { policyProgram } from './programs/ChipProgram';
 import { manifestOf } from './mechanics/chips/topics';
 import { pickManyFiles } from './ui/files';
+import { pythonAssist } from './programs/language/PythonAssist';
 import { askDialog } from './ui/dialog';
 import { TrainingPanel } from './panels/training/TrainingPanel';
 import type { EpisodeEntry, RunRecord, RunSource } from './training/RunSource';
@@ -946,5 +947,7 @@ Object.assign(window, {
       inspectorView.render();
     },
     toScreen: (v: Vec) => toScreen(viewport.view, v),
+    /** The code editor's Python help (Jedi): off, loading, ready or failed. */
+    get pythonHelp() { return pythonAssist.state; },
   },
 });

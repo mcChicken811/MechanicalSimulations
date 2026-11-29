@@ -1,10 +1,10 @@
 /**
  * The Python editor (CodeMirror 6): Python's highlighting and indentation (Tab takes the suggestion
  * shown, if one is, else Tab and Shift+Tab indent by four spaces; Esc then Tab leaves the editor), long lines scrolled sideways rather than wrapped,
- * completion of the chip's topic names (in a string) and of message fields and the node's methods
- * (after a dot), shown as soon as a key is typed (CodeMirror waits 100 ms by default), and the line
- * where the program stopped marked with its error. Its pop-ups (suggestions, errors) go on the page,
- * so the window does not cut them off.
+ * Jedi's help (`pythonHelp`: completions with their docs, signature help, hover), the chip's topic
+ * names completed in a string, suggestions shown as soon as a key is typed (CodeMirror waits 100 ms
+ * by default), and the line where the program stopped marked with its error. Its pop-ups
+ * (suggestions, signatures, docs, errors) go on the page, so the window does not cut them off.
  *
  * @module
  */
@@ -18,7 +18,9 @@ import { EditorView, basicSetup } from 'codemirror';
 import { keymap, tooltips } from '@codemirror/view';
 import { type ChipManifest, MESSAGE_FIELDS } from '../../mechanics/chips/topics';
 import type { DProgram } from '../../mechanics/model';
+import { pythonAssist } from '../../programs/language/PythonAssist';
 import type { ErrorPlace, ProgramEditor } from './ProgramEditor';
+import { pythonHelp } from './pythonHelp';
 
 /** What a node and the stand-in offer after a dot, beyond message fields. */
 const NODE_MEMBERS = ['create_publisher', 'create_subscription', 'create_timer', 'get_clock', 'get_logger', 'get_name', 'declare_parameter', 'get_parameter', 'destroy_node', 'publish', 'now', 'nanoseconds', 'info', 'warn', 'error', 'debug', 'value', 'cancel', 'attachment'];
@@ -26,7 +28,7 @@ const NODE_MEMBERS = ['create_publisher', 'create_subscription', 'create_timer',
 /** Names worth offering anywhere: the messages, rclpy's, the stand-in's. */
 const NAMES = ['rclpy', 'Node', 'Float64', 'JointState', 'BodyState', 'PidState', 'WireStatus', 'std_msgs', 'sensor_msgs', 'linkage_msgs', 'linkage', 'spin', 'init', 'shutdown'];
 
-/** Completions for a chip: its topics in strings; fields and methods after a dot; names elsewhere. */
+/** Completions for a chip: its topics in strings; fields and methods after a dot; names elsewhere (until Jedi is ready, or if it cannot load). */
 export function chipCompletions(manifest: ChipManifest) {
   const topics = [...manifest.topics.map((t) => ({ label: t.name, detail: `${t.type} · ${t.dir === 'in' ? 'the chip reads' : 'the chip publishes'}` })), { label: 'wire_status', detail: 'linkage_msgs/WireStatus · the chip reads' }];
   const fields = [...new Set(Object.values(MESSAGE_FIELDS).flat().concat(['header', 'name', 'names', 'connected', 'snapped', 'stamp']))];
@@ -48,6 +50,15 @@ const theme = EditorView.theme({
   '.cm-gutters': { background: 'var(--field-hover)', color: 'var(--muted)', borderRight: '1px solid var(--line)' },
   '.cm-activeLine, .cm-activeLineGutter': { background: 'var(--chosen)' },
   '&.cm-editor.cm-focused': { outline: 'none' },
+  '.cm-tooltip.cm-tooltip-hover, .cm-tooltip.cm-py-signature, .cm-tooltip.cm-completionInfo': { background: 'var(--field)', color: 'var(--ink)', border: '1px solid var(--line-strong)', borderRadius: '4px', boxShadow: '0 2px 8px rgba(0, 0, 0, 0.12)' },
+  '.cm-py-doc': { maxWidth: '520px', maxHeight: '16em', overflow: 'auto', padding: '4px 8px', fontSize: '12px' },
+  '.cm-py-head': { display: 'block', fontFamily: "ui-monospace, 'SF Mono', Menlo, monospace", whiteSpace: 'pre-wrap', wordBreak: 'break-word' },
+  '.cm-py-head b': { color: 'var(--accent)' },
+  '.cm-py-more, .cm-py-param': { color: 'var(--muted)' },
+  '.cm-py-param': { marginTop: '4px' },
+  '.cm-py-text': { marginTop: '4px', paddingTop: '4px', borderTop: '1px solid var(--line)', whiteSpace: 'pre-wrap' },
+  '.cm-py-doc code': { fontFamily: "ui-monospace, 'SF Mono', Menlo, monospace" },
+  '.cm-completionInfo': { padding: '0' },
 });
 
 /** Editing a Python program. */
@@ -58,10 +69,11 @@ export class CodeEditorView implements ProgramEditor {
   mount(host: HTMLElement, program: DProgram, manifest: ChipManifest, changed: () => void) {
     if (program.kind !== 'python') throw new Error('the code editor edits Python programs');
     this.base = program;
+    const help = pythonHelp(pythonAssist, chipCompletions(manifest));
     this.view = new EditorView({
       parent: host,
       doc: program.source,
-      extensions: [basicSetup, Prec.high(keymap.of([{ key: 'Tab', run: acceptCompletion }])), keymap.of([indentWithTab]), indentUnit.of('    '), python(), lintGutter(), tooltips({ parent: document.body }), autocompletion({ activateOnTypingDelay: 0, override: [chipCompletions(manifest)] }), theme, EditorView.updateListener.of((u) => u.docChanged && changed())],
+      extensions: [basicSetup, Prec.high(keymap.of([{ key: 'Tab', run: acceptCompletion }])), keymap.of([indentWithTab]), indentUnit.of('    '), python(), lintGutter(), tooltips({ parent: document.body }), autocompletion({ activateOnTypingDelay: 0, override: [help.completion] }), ...help.extensions, theme, EditorView.updateListener.of((u) => u.docChanged && changed())],
     });
   }
 

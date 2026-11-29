@@ -12,6 +12,7 @@ class Context:
     """The chip's context: shutdown callbacks run at Reset."""
 
     def on_shutdown(self, callback):
+        """Call `callback()` at Reset (code after `spin` does not run then)."""
         _host.chip().on_shutdown.append(callback)
 
     def ok(self):
@@ -22,10 +23,11 @@ _context = Context()
 
 
 def init(args=None, *, context=None, domain_id=None, signal_handler_options=None):
-    pass
+    """Start rclpy (nothing to do on a chip; kept so scripts run unchanged)."""
 
 
 def ok(*, context=None):
+    """Whether the chip's nodes are running (False once `shutdown` is called in a callback)."""
     c = _host.current
     return c is None or not c.shut
 
@@ -41,10 +43,12 @@ try_shutdown = shutdown
 
 
 def get_default_context():
+    """The chip's context (`on_shutdown` callbacks run at Reset)."""
     return _context
 
 
 def create_node(node_name, **kw):
+    """A new node, as `Node(node_name, **kw)`."""
     return Node(node_name, **kw)
 
 
@@ -54,6 +58,7 @@ def spin(node=None, executor=None):
 
 
 def spin_once(node=None, *, executor=None, timeout_sec=None):
+    """As `spin`: the chip calls the node's callbacks at its ticks from here on."""
     raise _host.SpinExit()
 
 

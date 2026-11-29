@@ -8,6 +8,7 @@ class Executor:
         self._nodes = []
 
     def add_node(self, node):
+        """Run a node's callbacks with this executor's."""
         self._nodes.append(node)
         return True
 
@@ -19,6 +20,7 @@ class Executor:
         return list(self._nodes)
 
     def spin(self):
+        """As `rclpy.spin`: end the script here; the chip runs the callbacks at its ticks."""
         raise _host.SpinExit()
 
     def spin_once(self, timeout_sec=None):

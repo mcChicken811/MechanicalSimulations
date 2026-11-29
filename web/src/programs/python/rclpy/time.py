@@ -4,18 +4,23 @@ from .duration import Duration
 
 
 class Time:
+    """A point in simulated time, in nanoseconds: `Time(seconds=…)`; less a `Time` is a `Duration`."""
+
     def __init__(self, *, seconds=0, nanoseconds=0, clock_type=1):
         self._ns = int(round(seconds * 1e9)) + int(nanoseconds)
         self.clock_type = clock_type
 
     @property
     def nanoseconds(self):
+        """The time (ns), an int."""
         return self._ns
 
     def seconds_nanoseconds(self):
+        """`(seconds, nanoseconds)`: whole seconds and the rest (ns)."""
         return self._ns // 1_000_000_000, self._ns % 1_000_000_000
 
     def to_msg(self):
+        """As a `builtin_interfaces.msg.Time` (for a message's `header.stamp`)."""
         from builtin_interfaces.msg import Time as TimeMsg
 
         s, ns = self.seconds_nanoseconds()
@@ -23,6 +28,7 @@ class Time:
 
     @classmethod
     def from_msg(cls, msg, clock_type=1):
+        """From a `builtin_interfaces.msg.Time`."""
         return cls(seconds=msg.sec, nanoseconds=msg.nanosec, clock_type=clock_type)
 
     def __add__(self, other):

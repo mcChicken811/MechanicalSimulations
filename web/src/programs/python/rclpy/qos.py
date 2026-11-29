@@ -16,6 +16,8 @@ class DurabilityPolicy(IntEnum):
 
 
 class QoSProfile:
+    """A quality of service: accepted, and the same for every topic (a chip's messages always arrive)."""
+
     def __init__(self, *, depth=10, reliability=ReliabilityPolicy.RELIABLE, history=HistoryPolicy.KEEP_LAST, durability=DurabilityPolicy.VOLATILE, **kw):
         self.depth, self.reliability, self.history, self.durability = depth, reliability, history, durability
 

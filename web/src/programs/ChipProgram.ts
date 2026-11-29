@@ -106,7 +106,7 @@ export function pythonTemplate(manifest: ChipManifest): string {
     ...ins.map((t) => `        self.create_subscription(${cls(t)}, '${t.name}', self.on_${attr(t)}, 10)`),
     `        self.create_timer(${(1 / manifest.rateHz).toPrecision(3).replace(/\.?0+$/, '')}, self.tick)`,
     '',
-    ...ins.flatMap((t) => [`    def on_${attr(t)}(self, msg):`, `        self.${attr(t)}_state = msg  # ${t.fields.join(', ')}`, '']),
+    ...ins.flatMap((t) => [`    def on_${attr(t)}(self, msg: ${cls(t)}):`, `        self.${attr(t)}_state = msg  # ${t.fields.join(', ')}`, '']),
     '    def tick(self):',
     ...(outs.length ? outs.map((t) => `        self.${attr(t)}.publish(Float64(data=0.0))  # ${t.name.endsWith('/command') ? 'torque, N·m' : 'target, SI units'}`) : ['        pass']),
     '',

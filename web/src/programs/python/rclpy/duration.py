@@ -2,20 +2,25 @@
 
 
 class Duration:
+    """A span of time, in nanoseconds: `Duration(seconds=0.5)`."""
+
     def __init__(self, *, seconds=0, nanoseconds=0):
         self._ns = int(round(seconds * 1e9)) + int(nanoseconds)
 
     @property
     def nanoseconds(self):
+        """The span (ns), an int."""
         return self._ns
 
     def to_msg(self):
+        """As a `builtin_interfaces.msg.Duration`."""
         from builtin_interfaces.msg import Duration as DurationMsg
 
         return DurationMsg(sec=self._ns // 1_000_000_000, nanosec=self._ns % 1_000_000_000)
 
     @classmethod
     def from_msg(cls, msg):
+        """From a `builtin_interfaces.msg.Duration`."""
         return cls(seconds=msg.sec, nanoseconds=msg.nanosec)
 
     def __add__(self, o):

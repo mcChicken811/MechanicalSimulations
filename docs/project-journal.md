@@ -6,7 +6,7 @@ A record of how Linkage Lab was built, from the first research question to the c
 
 - **Times** are local time (UTC−5), as in the git log. Change-log entries give the time of the request.
 - **Commits** are listed where a commit matches the work. Everything built on the morning of 24 Nov is in the first commit (15:07), so those entries have no separate hash.
-- **Tests** gives the size of the automated test suite after a change, where it was reported. It grew from 28 to 222.
+- **Tests** gives the size of the automated test suite after a change, where it was reported. It grew from 28 to 282.
 - The [project description](project-description.md) describes how each feature works today. This journal records when and why it arrived.
 
 Contents: [At a glance](#at-a-glance) · [Key findings](#key-findings) · [Bugs resolved](#bugs-resolved) · [Change log](#change-log) · [Decisions that recur](#decisions-that-recur)
@@ -26,6 +26,10 @@ Contents: [At a glance](#at-a-glance) · [Key findings](#key-findings) · [Bugs 
 ## Key findings
 
 Research conclusions, measurements, and things learned about the physics or the platform that shaped the design.
+
+**29 Nov · Python help in the browser: Jedi on Pyodide**
+- Pyodide ships Jedi 0.19.2 (1.6 MB) and parso (0.1 MB), the analysis VS Code's Python extension used before Pylance. In Node: Pyodide loads in 1.1 s, Jedi's packages in 0.5 s from the CDN, `import jedi` 0.4 s. Its first answer takes 0.2–0.3 s (it reads the builtins' stubs); after that, signatures take 1–6 ms, hover 2–13 ms, completions 8–25 ms, well within a frame, and in a worker, so typing never waits for them.
+- Jedi reads the stand-in as source, so rclpy's methods came with their signatures at once, but without docs (the stand-in had few docstrings). Messages are classes made by `type()` at run time, which Jedi cannot see into: a `.pyi` stub beside each message module fixes that, field docstrings included. A callback's `msg` is unknown without an annotation, as it is to Pylance.
 
 **29 Nov · Typing in the code editor: what the app's frames cost it**
 - Measured with the browser's Event Timing (from a key to the frame showing it), typing in Chromium on screen, as the mean of three runs: CodeMirror on a page of its own 35 ms; the app 49–61 ms; the app with its frame loop stopped 37 ms. Bisecting the loop: redrawing the drawing's canvas every frame cost the most, the animated background's WebGL canvas about 7 ms more, and the status bar rewriting its HTML and the program windows reading the layout every frame made the page lay itself out again each frame. The JavaScript itself took 0.5 ms a frame: the cost was the browser's, not the script's. Headless Chromium showed a smaller gap (32 against 16 ms), and its bisection pointed the wrong way: frame costs must be measured on screen.
@@ -303,6 +307,13 @@ Each bug with its symptom, its cause and the fix.
 ## Change log
 
 ### Saturday 29 November: chips and training
+
+**08:45 · Python help in the code editor: signatures, docs on hover and beside suggestions** → [docs/project-description.md](project-description.md#chips-and-wires), [docs/code-structure.md](code-structure.md#programs-running-chips-programs)
+- Asked for VS Code's help while typing a call and on hover. Investigated first: Jedi runs in Pyodide and answers in milliseconds (see Key findings), so it was built.
+- A second Pyodide, in a worker of its own, runs Jedi for every code editor; it starts with the first editor (a few seconds) and reads programs without running them. Until it is ready, or without the network, the editor keeps its own simpler completions.
+- Typing `(` or `,` in a call shows its signature above the line, the parameter being typed in bold with its own description (from the docstring's `Args:`, reST or NumPy sections), and the docstring; it follows the cursor through the call, and Esc, leaving the call or leaving the editor closes it (Ctrl/⌘+Shift+Space brings it back). Resting the mouse on a name shows what it is and its docs. Suggestions come from Jedi, each with its signature and docs beside the list; private names only once `_` is typed.
+- Docs: docstrings for the rclpy stand-in's public API (Google style, so each parameter has its description), `.pyi` stubs for the messages (fields, types, defaults, units), and a definition's `#` comment when it has no docstring. New programs and the examples annotate each callback's message (`msg: BodyState`), so its fields are known.
+- Tests: 282 unit (Jedi's answers on the real stand-in, the stubs against the modules), 62 in the browser (hover on a method and a field, signature help while typing a call, a suggestion's docs).
 
 **03:45 · Smoother typing in the code editor, suggestions not cut off**
 - Suggestions go on the page, so the window no longer cuts them off, and appear as soon as a key is typed rather than 100 ms after.

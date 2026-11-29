@@ -10,6 +10,8 @@ class LoggingSeverity:
 
 
 class RcutilsLogger:
+    """A node's logger: its lines go in the chip's console."""
+
     def __init__(self, name=""):
         self.name = name
         self.level = LEVELS["info"]
@@ -26,23 +28,29 @@ class RcutilsLogger:
         return True
 
     def debug(self, msg, **kw):
+        """Log a line at debug level (not shown at the default level, info)."""
         return self._log("debug", msg, **kw)
 
     def info(self, msg, **kw):
+        """Write a line in the chip's console: `[INFO] [node]: msg`."""
         return self._log("info", msg, **kw)
 
     def warn(self, msg, **kw):
+        """Write a warning in the chip's console."""
         return self._log("warn", msg, **kw)
 
     warning = warn
 
     def error(self, msg, **kw):
+        """Write an error in the chip's console."""
         return self._log("error", msg, **kw)
 
     def fatal(self, msg, **kw):
+        """Write a fatal error in the chip's console."""
         return self._log("fatal", msg, **kw)
 
     def set_level(self, level):
+        """Show only lines at this level or above (`LoggingSeverity.DEBUG`, …)."""
         self.level = int(level)
         return True
 
@@ -50,8 +58,10 @@ class RcutilsLogger:
         return self.level
 
     def get_child(self, name):
+        """A logger named `<this name>.<name>`."""
         return RcutilsLogger(f"{self.name}.{name}")
 
 
 def get_logger(name):
+    """A logger by name, writing in the chip's console."""
     return RcutilsLogger(name)

@@ -1,6 +1,6 @@
 # Code structure
 
-How the web app's source in `web/src/` fits together: which modules exist, what each one is for, and how they depend on each other. It reflects the code as of 28 November 2026, after the refactoring described in [refactoring-proposal.md](refactoring-proposal.md): 136 modules (about 28,600 lines) plus 20 unit-test files and the browser smoke test; the Python package in `python/`; and the C++ engine in `cpp/`.
+How the web app's source in `web/src/` fits together: which modules exist, what each one is for, and how they depend on each other. It reflects the code as of 29 November 2026, after the refactoring described in [refactoring-proposal.md](refactoring-proposal.md): 157 modules (about 31,900 lines) plus 24 unit-test files and the browser smoke test; the Python package in `python/`; and the C++ engine in `cpp/`.
 
 The diagrams are written in Mermaid, which GitHub renders. In VS Code they need a Mermaid preview extension.
 
@@ -249,7 +249,8 @@ Sizes are lines of code.
 | `inspector/JointSection.ts`, `BarSection.ts`, `SpringSection.ts`, `GearSection.ts`, `GroundSection.ts`, `GroupSection.ts`, `ChipSection.ts`, `WireSection.ts` | 38–197 | A section of the inspector per kind of part (a chip's with its program: new, upload, download, files, parameters, console; and its wires; a wire's with its name and length) |
 | `program/BlockEditorView.ts` | 76 | The block editor (Blockly, `zelos`): the toolbox, the chip's wires in its dropdowns, the page's colours, the failed block marked |
 | `program/ProgramWindows.ts`, `program/ProgramWindow.ts` | 145, 256 | The chips' program windows, one per chip, in the drawing: each window's corner a point of the world, placed every frame as the view moves (its size in pixels), with a pointer to its chip; dragged by its title bar, resized from its corner, collapsed to its program's name (then scaled with the zoom, its normal size under the mouse); edits committed (one undo step) on Ctrl/⌘+S, on leaving it and on closing; the line or block where the program stopped; following undo |
-| `program/ProgramEditor.ts`, `program/CodeEditorView.ts` | 25, 91 | `ProgramEditor`, what a program window holds (named so as not to clash with CodeMirror's `EditorView`); the Python editor (CodeMirror 6): highlighting, Tab taking a suggestion or indenting by four spaces, long lines scrolled sideways, suggestions at once and on the page (not cut off by the window), completion of the chip's topics and message fields, the error's line marked |
+| `program/ProgramEditor.ts`, `program/CodeEditorView.ts` | 25, 103 | `ProgramEditor`, what a program window holds (named so as not to clash with CodeMirror's `EditorView`); the Python editor (CodeMirror 6): highlighting, Tab taking a suggestion or indenting by four spaces, long lines scrolled sideways, suggestions at once and on the page (not cut off by the window), the chip's topics completed in strings (and its own completions of fields and methods until Jedi is ready), the error's line marked |
+| `program/pythonHelp.ts` | 198 | Jedi's help in the code editor, as VS Code gives it: completions with their docs beside the list; signature help on `(` and `,` (above the line, the parameter being typed in bold with its description, following the cursor through the call; Esc, leaving the call or the editor closes it; Ctrl/⌘+Shift+Space opens it); hover (300 ms) |
 | `graphs/GraphPanel.ts` | 455 | The graph panel: its state, lazy loading, mouse and placement |
 | `graphs/Plotter.ts` | 576 | Drawing a time graph, a phase plot or a beam diagram on a canvas |
 | `side/SideBar.ts` | 247 | The top block, tool buttons, foldable blocks, the equations panel's fold, sliding panels, the message bar's instruction |
@@ -337,7 +338,8 @@ Sizes are lines of code.
 | `RoutingRuntime.ts` | 43 | Several runtimes as one, each chip on the runtime for its kind |
 | `ProgramTrust.ts` | 60 | Which programs this browser has run before (fingerprints in its storage), so those that came in a file are asked about first |
 | `assets.ts` | 41 | Where Pyodide and Blockly load from: `vendor/` beside a served page, else the CDN; their versions |
-| `python/` | 1,152 (Python) | The `rclpy` stand-in: `_linkage_host.py` (each chip's program in a namespace of its own; subscriptions, then timers, at its ticks; console, simulated time, errors with their line), `rclpy/` (`Node`, publishers, subscriptions, timers, clock, logger, parameters, executors; services and actions refused by name), the messages (`std_msgs`, `sensor_msgs`, `linkage_msgs`, `builtin_interfaces`), `linkage` (attached files), `linkage_blocks` (what block programs compile to: one node, handlers for the events, display units converted) |
+| `language/PythonAssist.ts`, `language/assistWorker.ts`, `language/PythonAssistHost.ts`, `language/_linkage_assist.py` | 94, 51, 99, 198 (Python) | The code editor's help with Python (Jedi, on a Pyodide of its own): one worker for every code editor, started with the first, apart from the chips' worker; answers null until it is ready (or if it cannot load); the stand-in and its stubs written into its file system, the packages a program imports fetched for it to read; completions (private names only once `_` is typed) with each one's docs on request, the signature of the call at the cursor (its parameter's own description from the docstring: reST, Google or NumPy), what a name is (`def f(x)`, `x: float`), and a definition's `#` comment where it has no docstring |
+| `python/` | 1,266 (Python), 129 (stubs) | The `rclpy` stand-in: `_linkage_host.py` (each chip's program in a namespace of its own; subscriptions, then timers, at its ticks; console, simulated time, errors with their line), `rclpy/` (`Node`, publishers, subscriptions, timers, clock, logger, parameters, executors; services and actions refused by name), the messages (`std_msgs`, `sensor_msgs`, `linkage_msgs`, `builtin_interfaces`, each with a `.pyi` stub giving the code editor its fields, types, defaults and units; only the editor's worker reads them), `linkage` (attached files), `linkage_blocks` (what block programs compile to: one node, handlers for the events, display units converted) |
 
 ### `training/` and `panels/training/`: training runs in the app
 
@@ -424,7 +426,7 @@ Its tests (`python/tests/`, pytest) cover the package header, specs and rewards,
 
 ## Tests
 
-Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.spec.ts` (Playwright), opens every example and runs it, and works the inspector (every kind of part), the side bar learning when to hide, graphs, phase plots, a beam diagram, drawing, undo, pulling, the right-click list (every block's entries), the gallery, the drawing styles, a chip wired to a joint whose wire snaps, exporting a mechanism package, opening a training run, replaying its episode and loading its checkpoint onto the chip, describing a training run in the spec editor and saving its spec, and (with the Python environment) training on the local server through the editor, followed live, on the built page. It reaches the app through `window.linkageLab`, set at the end of `main.ts`.
+Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.spec.ts` (Playwright), opens every example and runs it, and works the inspector (every kind of part), the side bar learning when to hide, graphs, phase plots, a beam diagram, drawing, undo, pulling, the right-click list (every block's entries), the gallery, the drawing styles, a chip wired to a joint whose wire snaps, the code editor (Tab, suggestions, errors) and its Python help (signatures while typing a call, hover, suggestions' docs), exporting a mechanism package, opening a training run, replaying its episode and loading its checkpoint onto the chip, describing a training run in the spec editor and saving its spec, and (with the Python environment) training on the local server through the editor, followed live, on the built page. It reaches the app through `window.linkageLab`, set at the end of `main.ts`.
 
 | Test | Lines | Covers |
 |---|---:|---|
@@ -439,6 +441,7 @@ Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.
 | `headless/headless.test.ts` | 78 | An engine episode against the app's run of the same commands, bit for bit; frames split across chunks; a package from other physics refused |
 | `training/training.test.ts` | 61 | Recorded episodes read back and interpolated; runs from a zip: paths below the run's folder, a metrics line still being written, checkpoints |
 | `programs/python.test.ts`, `programs/programs.test.ts` | 304, 50 | The `rclpy` stand-in on a real Pyodide (in Node): the usual node template unchanged, timers and clocks, errors with their lines, what is refused, wire status, parameters and attached files, repeatable randomness; a Python controller moving the pendulum bit for bit as the same one in TypeScript; both examples' programs; a new program as made; block programs compiled with Blockly in Node and run (the arm's sweep, variables shared between events, loose blocks idle, errors on their blocks, a wire gone); trust, routing, the libraries' versions |
+| `programs/language/assist.test.ts` | 131 | Jedi's help on a real Pyodide (in Node; skipped if Jedi cannot be fetched): signatures with the parameter being typed and its description, messages' fields as signatures, hover on fields, variables, functions and modules, doc comments, completions with docs and private names hidden, the stubs matching the messages' modules |
 | `panels/program/program.test.ts` | 24 | Completing a chip's program: its topics in strings, fields and methods after a dot |
 | `programs/policy.test.ts` | 89 | A policy's evaluation against the formula; binding to a chip; programs as attachments; a policy driving the chip, and a run checked against its own record parting by nothing |
 | `mechanics/integrators.test.ts` | 75 | Each integrator's order and energy behaviour |
@@ -449,7 +452,7 @@ Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.
 | `ui/measure.test.ts` | 53 | Engineering units: prefixes, rounding, fixed width |
 | `ui/hideTiming.test.ts` | 88 | The best delay for given away times; learning, bounds, memory, the cap |
 | `ui/eomLatex.test.ts` | 33 | Typesetting |
-| `e2e/smoke.spec.ts` | 687 | The built page in Chromium (above), with Pyodide served from `node_modules` in place of the CDN |
+| `e2e/smoke.spec.ts` | 752 | The built page in Chromium (above), with Pyodide served from `node_modules` in place of the CDN |
 
 ## API reference
 

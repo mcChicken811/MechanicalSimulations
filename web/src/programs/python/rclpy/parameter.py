@@ -21,6 +21,8 @@ class ParameterValue:
 
 
 class Parameter:
+    """A node's parameter: its `name`, `value` and `type_`."""
+
     class Type(IntEnum):
         NOT_SET = 0
         BOOL = 1
@@ -56,6 +58,7 @@ class Parameter:
         self.type_ = Parameter.Type.from_parameter_value(value) if type_ is None else type_
 
     def get_parameter_value(self):
+        """Its value as ROS gives it: a `ParameterValue` (`.double_value`, `.string_value`, …)."""
         return ParameterValue(self.type_, self.value)
 
     def __repr__(self):

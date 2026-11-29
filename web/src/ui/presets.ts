@@ -677,7 +677,7 @@ class Sweep(Node):
         self.create_timer(0.02, self.tick)
         self.error = 0.0
 
-    def on_state(self, msg):
+    def on_state(self, msg: PidState):
         self.error = msg.error
 
     def tick(self):
@@ -765,11 +765,11 @@ class Driver(Node):
         self.create_subscription(JointState, 'motor_g1/state', self.on_motor, 10)
         self.create_subscription(WireStatus, 'wire_status', self.on_wires, 10)
 
-    def on_motor(self, msg):
+    def on_motor(self, msg: JointState):
         speed = msg.velocity[0]
         self.torque.publish(Float64(data=max(-2.5, min(2.5, 1.5 * (TARGET - speed)))))
 
-    def on_wires(self, msg):
+    def on_wires(self, msg: WireStatus):
         if msg.snapped:
             self.get_logger().warn(f'wire {msg.snapped[0]} snapped: the car coasts from here')
 

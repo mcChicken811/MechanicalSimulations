@@ -20,9 +20,10 @@ type Lab = {
   openExample: (i: number) => void;
   select: (s: { kind: string; id: number } | null) => void;
   toScreen: (v: [number, number]) => [number, number];
+  pythonHelp: 'off' | 'loading' | 'ready' | 'failed';
 };
 
-/** Pyodide's files served from node_modules in place of the CDN, so the tests run offline. */
+/** Pyodide's files served from node_modules in place of the CDN, so the tests run offline (packages not there, such as Jedi before the unit tests have fetched it, from the CDN). */
 async function servePyodide(page: Page) {
   const dir = new URL('../node_modules/pyodide/', import.meta.url);
   await page.context().route(/cdn\.jsdelivr\.net\/pyodide\/v[\d.]+\/full\/(.+)$/, async (route) => {
@@ -31,7 +32,7 @@ async function servePyodide(page: Page) {
     try {
       await route.fulfill({ body: await readFile(decodeURIComponent(new URL(name, dir).pathname)), contentType: type, headers: { 'access-control-allow-origin': '*' } });
     } catch {
-      await route.fulfill({ status: 404 });
+      await (name.endsWith('.whl') ? route.continue() : route.fulfill({ status: 404 }));
     }
   });
 }
@@ -268,6 +269,70 @@ test('the code editor: editing and saving a program, undo, completion, and an er
   await page.keyboard.press('r');
   await panel.locator('.pp-close').click();
   await expect(panel).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+/** The middle of the first `word` in the code editor (px), to hover over it. */
+const wordAt = (page: Page, word: string) =>
+  page.evaluate((w) => {
+    const walk = document.createTreeWalker(document.querySelector('.program-window .cm-content')!, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      const k = n.textContent!.indexOf(w);
+      if (k < 0) continue;
+      const r = document.createRange();
+      r.setStart(n, k);
+      r.setEnd(n, k + w.length);
+      const b = r.getBoundingClientRect();
+      return [b.x + b.width / 2, b.y + b.height / 2] as const;
+    }
+    throw new Error(`no ${w}`);
+  }, word);
+
+test('the code editor’s Python help: the signature of the call being typed, docs on hover and beside suggestions', async ({ page }) => {
+  test.setTimeout(120_000);
+  await servePyodide(page);
+  const errors = await open(page);
+  await openExample(page, presets.findIndex((p) => p.name.startsWith('Motor car driven by a chip')));
+  await lab(page, (l) => l.select({ kind: 'chip', id: 0 }));
+  await page.locator('#i-editprog').click();
+  const panel = page.locator('.program-window');
+  await expect(panel.locator('.cm-content')).toContainText('class Driver(Node):');
+  await page.waitForFunction(() => (window as unknown as { linkageLab: Lab }).linkageLab.pythonHelp === 'ready', null, { timeout: 90_000 });
+  // hover: what a method is, and a message's field (from its type, `msg: JointState`)
+  const hoverDoc = page.locator('.cm-tooltip-hover .cm-py-doc');
+  let [x, y] = await wordAt(page, 'create_subscription');
+  await page.mouse.move(x, y);
+  await expect(hoverDoc).toContainText('def create_subscription(msg_type, topic, callback');
+  await expect(hoverDoc).toContainText('Call callback(msg) with each message on a topic');
+  expect(await hoverDoc.evaluate((e) => !e.closest('.program-window'))).toBe(true); // (on the page, not cut off by the window)
+  [x, y] = await wordAt(page, 'velocity');
+  await page.mouse.move(x, y);
+  await expect(hoverDoc).toContainText('velocity: list[float]');
+  await expect(hoverDoc).toContainText('Its rate (rad/s)');
+  // signature help: typing a call shows its signature, the parameter being typed in bold, and its description
+  await page.mouse.move(5, 5);
+  await panel.locator('.cm-content').click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Driver().create_timer(');
+  const signature = page.locator('.cm-py-signature');
+  await expect(signature.locator('b')).toHaveText('timer_period_sec');
+  await expect(signature).toContainText('the period (s), more than 0');
+  await expect(signature).toContainText('every period, in simulated time');
+  await page.keyboard.type('0.02, ');
+  await expect(signature.locator('b')).toHaveText('callback');
+  await page.keyboard.press('Escape');
+  await expect(signature).toHaveCount(0);
+  await page.keyboard.press('ControlOrMeta+Shift+Space'); // (back on demand)
+  await expect(signature.locator('b')).toHaveText('callback');
+  await page.keyboard.press('End'); // (past the call's closing bracket: it goes)
+  await expect(signature).toHaveCount(0);
+  // a suggestion's docs beside the list
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Driver().get_lo');
+  await expect(page.locator('.cm-tooltip-autocomplete')).toContainText('get_logger');
+  await expect(page.locator('.cm-completionInfo')).toContainText('def get_logger()');
+  await expect(page.locator('.cm-completionInfo')).toContainText("The node's logger");
   expect(errors).toEqual([]);
 });
 
