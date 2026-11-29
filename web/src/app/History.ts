@@ -52,6 +52,21 @@ export class History {
   }
 
   /** Record the simulator's state now, unless its time has not moved on since the last frame. */
+  /** A frame recorded elsewhere (a replayed episode), as `record` would have recorded it. */
+  recordFrame(f: { t: number; q: Float64Array; qd: Float64Array; qdd: Float64Array; loads: Loads; e: number; w: number; wm: number; wa: number; phi: number }) {
+    if (this.t.length && f.t <= this.t[this.t.length - 1]) return;
+    this.t.push(f.t);
+    this.q.push(f.q);
+    this.qd.push(f.qd);
+    this.qdd.push(f.qdd);
+    this.loads.push(f.loads);
+    this.e.push(f.e);
+    this.w.push(f.w);
+    this.wm.push(f.wm);
+    this.wa.push(f.wa);
+    this.phi.push(f.phi);
+  }
+
   record(sim: Simulator) {
     if (this.t.length && sim.t <= this.t[this.t.length - 1]) return;
     this.t.push(sim.t);

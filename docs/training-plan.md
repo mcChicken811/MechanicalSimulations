@@ -1,6 +1,6 @@
 # Training controllers: plan
 
-*Plan, 28 November 2026. **Phases T1 (the package) and T2 (training on the Node engine) done 29 November**, with the chips plan's C1 and C2 before them; the rest not started. [As built](#as-built-so-far) lists where the building differs from the plan. It builds on the [programmable chips plan](programmable-chips-plan.md); the two share one [roadmap](programmable-chips-plan.md#roadmap-chips-then-training), and this plan's phases (T1–T8) come after the chips' (C0–C5).*
+*Plan, 28 November 2026. **Phases T1 (the package), T2 (training on the Node engine) and T3 (the viewer, from files) done 29 November**, with the chips plan's C1 and C2 before them; the rest not started. [As built](#as-built-so-far) lists where the building differs from the plan. It builds on the [programmable chips plan](programmable-chips-plan.md); the two share one [roadmap](programmable-chips-plan.md#roadmap-chips-then-training), and this plan's phases (T1–T8) come after the chips' (C0–C5).*
 
 How to train neural networks to control a mechanism, and run the trained network on a chip. The **browser** defines the training (what the controller sees and drives, the reward, the network, the algorithm) and shows it as it runs. A **Python program** on the same computer trains, serving the browser through a local server. A **C++ engine** runs the simulation, from equations the browser derived, so it moves the mechanism exactly as the browser does. The trained network then runs on a chip in the browser, as a program of its own kind.
 
@@ -16,6 +16,7 @@ What phases T1 and T2 built differently from the text below, and why:
 - **Recurrent networks** are not supported yet (a spec asking for one is refused): they need sb3-contrib, and the NumPy form would need the recurrent cell.
 - **ONNX** is exported in one file (weights inside); its outputs are checked against the NumPy form with ONNX's reference evaluator.
 - **Speed, measured** (Apple M2, the swing-up example: 1 coordinate, 50 Hz chip, 1 ms steps): the Node engine runs about 17,000 environment steps a second in one process with 8 environments (each step 20 integration steps); PPO with 8 environments on 2 processes trains 300,000 steps in under a minute, and the policy swings the pendulum up (evaluation return from −300 hanging to +74 after 300,000 steps).
+- **The viewer** reads a run through `RunSource` (one run; the server's list of runs will come with it in T5): `FolderRun` and `ZipRun` so far. A replay records each frame into History as it passes, so the latest frame is always the one shown, as in a live run. The design replayed is set up from the package's own settings (gravity included), not the app's.
 - **The example** is in the app's gallery: *Pendulum to swing up, with a chip for training* (Basics); its spec is `python/examples/swing_up.json`.
 
 ## What the user gets

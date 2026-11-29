@@ -1,6 +1,6 @@
 # Code structure
 
-How the web app's source in `web/src/` fits together: which modules exist, what each one is for, and how they depend on each other. It reflects the code as of 28 November 2026, after the refactoring described in [refactoring-proposal.md](refactoring-proposal.md): 126 modules (about 27,500 lines) plus 18 unit-test files and the browser smoke test; and the Python package in `python/`.
+How the web app's source in `web/src/` fits together: which modules exist, what each one is for, and how they depend on each other. It reflects the code as of 28 November 2026, after the refactoring described in [refactoring-proposal.md](refactoring-proposal.md): 132 modules (about 28,200 lines) plus 19 unit-test files and the browser smoke test; and the Python package in `python/`.
 
 The diagrams are written in Mermaid, which GitHub renders. In VS Code they need a Mermaid preview extension.
 
@@ -84,6 +84,7 @@ Imports flow one way, from the top of this list to the bottom:
 | State and lifecycle | `app/` | `mechanics/`, `render/` (types), `audio/` (types), `ui/` | `tools/`, `panels/` (except types of what it is given) |
 | Drawing and sound | `render/`, `background/`, `audio/` | `mechanics/` (mostly types) | `app/`, `tools/`, `panels/` |
 | Widgets and data | `ui/` | `mechanics/`, `cas/` (typesetting) | `app/`, `tools/`, `panels/` |
+| Training runs | `training/` | `mechanics/` (episodes, npz) | `app/`, `tools/`, `panels/`, `render/`; the DOM (`File` and `fetch` at most) |
 | Chip programs | `programs/` | `mechanics/` (the runtime contract, manifests) | `app/`, `tools/`, `panels/`, `render/`; the DOM (a `Worker` at most) |
 | Physics | `mechanics/` | `cas/` | anything with a DOM |
 | Algebra | `cas/` | nothing | anything else |
@@ -203,10 +204,11 @@ Sizes are lines of code.
 | Module | Lines | Role |
 |---|---:|---|
 | `DesignDocument.ts` | 149 | The design as a document: kept in the browser, brought up to date when read (`normaliseDesign`), its undo history, whether it is saved, its title |
-| `SimulationSession.ts` | 348 | A run: start, play and pause, step in real time through its step gate (the chips' ticks), rebuild on a setting change, break bars and carry on, stop; its events. The run's setup is its `RunCore` |
+| `SimulationSession.ts` | 389 | A run: start, play and pause, step in real time through its step gate (the chips' ticks), or replay a recorded episode in its place; rebuild on a setting change, break bars and carry on, stop; its events. The run's setup is its `RunCore` |
 | `ChipSession.ts` | 83 | The page's side of the chips: makes the run's `ChipBank` and puts it in as the step gate, follows rebuilds, shows what happens (snapped wires, errors) and the status lights |
+| `ReplayDriver.ts` | 57 | Replaying a recorded episode: the simulator set to the recorded state (between ticks, linearly, for drawing), each frame recorded as it passes |
 | `Deriver.ts` | 166 | The current derivation, worked out after each edit (or at once for Play), and typesetting it into the equations panel |
-| `History.ts` | 78 | The run's record, frame by frame, for graphs and the joint forces |
+| `History.ts` | 93 | The run's record, frame by frame, for graphs and the joint forces (a replay's frames recorded as they pass) |
 | `ForceAnalysis.ts` | 227 | Joint forces and loads at any recorded frame, their names and measures, the free-body diagram's arrows |
 | `BeamAnalysis.ts` | 310 | Internal forces and deflection along a bar, bars drawn bent, the beam colouring and its controls |
 | `Viewport.ts` | 88 | The view's scale and origin, the window's size, fitting and following |
@@ -229,7 +231,7 @@ Sizes are lines of code.
 | `DimensionTool.ts` | 151 | Showing and dragging dimensions, and their decimals |
 | `InitialStateTool.ts` | 314 | Setting the initial pose and rates through the equations of motion |
 | `PartTools.ts` | 155 | The one-click tools: delete, mass, motor, lever, PID, lock gear, free (a chip-driven motor takes no lever or controller) |
-| `RunTool.ts` | 112 | Pulling parts and choosing what to measure while it runs or is paused |
+| `RunTool.ts` | 113 | Pulling parts and choosing what to measure while it runs or is paused (a replay: measured, not pulled) |
 | `DuplicatePlacement.ts` | 84 | A copy (duplicate or import) following the mouse until placed |
 | `PidControllers.ts` | 143 | Choosing a controller's sensor; the live text the inspector shows (the specs the simulator runs are `mechanics/run/controllerSpecs`) |
 | `ChipTool.ts` | 56 | Putting a chip on the body clicked (a bar, gear, wheel, propeller, motor housing) or on the ground |
@@ -253,7 +255,7 @@ Sizes are lines of code.
 | `side/ViewBlock.ts`, `side/SoundBlock.ts` | 31, 44 | Labels and following; sound and volume |
 | `side/ProjectFiles.ts` | 257 | Saving, loading and importing designs and projects; exporting a mechanism package for training |
 | `LeverDock.ts` | 196 | The lever dock |
-| `StatusBar.ts` | 111 | The status bar |
+| `StatusBar.ts` | 115 | The status bar (a replay: which episode, how far through) |
 | `GalleryController.ts` | 211 | The user's saved projects and the examples, as the gallery shows them |
 | `CommandPalette.ts` | 318 | The right-click list's generic and per-part entries, and opening it |
 | `CommandRegistry.ts` | 25 | The sources of the right-click list's other entries |
@@ -314,6 +316,7 @@ Sizes are lines of code.
 | `run/controllerSpecs.ts` | 31 | The PID controllers' specs, and a part's sensor spec, from a design |
 | `run/tables.ts` | 146 | The equations as tables (shared atoms, terms per output) and their reference evaluation, bit for bit the compiled functions' |
 | `run/package.ts` | 156 | Mechanism packages (`.llpkg`): the design, settings, tables, initial state and chips, packed with a fingerprint |
+| `run/episode.ts` | 86 | Recorded episodes from training runs (`.npz`): frames as History records them, with what the agent did; the state between frames |
 | `io/npz.ts` | 229 | NumPy's `.npy` and `.npz` formats (zip archives), and the FNV-1a fingerprint hash |
 
 ### `programs/`: running chips' programs
@@ -321,6 +324,15 @@ Sizes are lines of code.
 | Module | Lines | Role |
 |---|---:|---|
 | `FakeRuntime.ts` | 59 | A runtime of TypeScript functions, answering at once or by promise, for tests |
+
+### `training/` and `panels/training/`: training runs in the app
+
+| Module | Lines | Role |
+|---|---:|---|
+| `training/RunSource.ts` | 118 | `RunSource`: a run's record (run.json, metrics, episodes, package, checkpoints), and `FileBackedRun`, the record read from a run's files |
+| `training/FileSource.ts` | 62 | `FolderRun` (a picked folder) and `ZipRun` (a zip of one) |
+| `panels/training/TrainingPanel.ts` | 107 | The Training panel: the run in brief, its learning curve, its episodes to replay, its checkpoints; the Training block's buttons |
+| `panels/training/LearningCurve.ts` | 97 | The learning curve on a canvas: training returns by step, evaluations as dots |
 
 ### `headless/`: the app without the page (Node)
 
@@ -346,7 +358,7 @@ Built into `web/dist/headless.mjs` by `npm run build` (`vite.headless.config.ts`
 | `ui/eomPanel.ts`, `ui/eomLatex.ts` | 204, 151 | The equations panel, typeset in slices; a Derivation as LaTeX |
 | `ui/autohide.ts` | 180 | Panels that slide away and come back; reports when the user leaves and truly comes back |
 | `ui/hideTiming.ts` | 198 | When a panel goes: `HideTiming`, fixed or `AdaptiveHideTiming` (rent-or-buy over the user's recent away times, kept by an `AwayStore`) |
-| `ui/messages.ts`, `ui/dialog.ts`, `ui/files.ts`, `ui/scrub.ts`, `ui/dom.ts` | 11–144 | The message bar, dialogs, files, number boxes, DOM helpers |
+| `ui/messages.ts`, `ui/dialog.ts`, `ui/files.ts` (with folder picking), `ui/scrub.ts`, `ui/dom.ts` | 11–144 | The message bar, dialogs, files, number boxes, DOM helpers |
 | `cas/poly.ts`, `cas/codegen.ts`, `cas/latex.ts` | 393, 121, 139 | Symbolic polynomials; compiling them to JavaScript; typesetting them |
 
 `npm run docs` lists every module with its members.
@@ -372,7 +384,7 @@ Its tests (`python/tests/`, pytest) cover the package header, specs and rewards,
 
 ## main.ts
 
-`main.ts` (777 lines) makes the objects in an order where each one's constructor only uses what exists already; everything else is reached through getters, when it is first used. Most of its length is these getters, one per dependency, which keep each class's dependencies explicit. Its own functions coordinate several objects at once:
+`main.ts` (823 lines) makes the objects in an order where each one's constructor only uses what exists already; everything else is reached through getters, when it is first used. Most of its length is these getters, one per dependency, which keep each class's dependencies explicit. Its own functions coordinate several objects at once:
 
 - `designChanged`: after any edit, the design is marked unsaved, the ground gives way under what moved, the design is kept, the equations are derived again and the inspector redrawn.
 - `undo`, `openPreset` (an example), `togglePlay` (ending what editing was under way first).
@@ -381,7 +393,7 @@ Its tests (`python/tests/`, pytest) cover the package header, specs and rewards,
 
 ## Tests
 
-Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.spec.ts` (Playwright), opens every example and runs it, and works the inspector (every kind of part), the side bar learning when to hide, graphs, phase plots, a beam diagram, drawing, undo, pulling, the right-click list (every block's entries), the gallery, the drawing styles, a chip wired to a joint whose wire snaps, and exporting a mechanism package, on the built page. It reaches the app through `window.linkageLab`, set at the end of `main.ts`.
+Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.spec.ts` (Playwright), opens every example and runs it, and works the inspector (every kind of part), the side bar learning when to hide, graphs, phase plots, a beam diagram, drawing, undo, pulling, the right-click list (every block's entries), the gallery, the drawing styles, a chip wired to a joint whose wire snaps, exporting a mechanism package, and opening a training run and replaying its episode, on the built page. It reaches the app through `window.linkageLab`, set at the end of `main.ts`.
 
 | Test | Lines | Covers |
 |---|---:|---|
@@ -394,6 +406,7 @@ Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.
 | `mechanics/chips/bank.test.ts` | 172 | The manifest; ticks at the chip's rate with commands held and clamped; readings against the simulator; the same run twice and with a runtime answering by promise; snapping and crashes cutting a motor off; rebuilds and restarts; RunCore's reset and varied parameters |
 | `mechanics/run/package.test.ts` | 79 | Tables against the compiled functions, bit for bit, for every example; packages read back exactly; starting where the app starts; a changed file refused |
 | `headless/headless.test.ts` | 78 | An engine episode against the app's run of the same commands, bit for bit; frames split across chunks; a package from other physics refused |
+| `training/training.test.ts` | 61 | Recorded episodes read back and interpolated; runs from a zip: paths below the run's folder, a metrics line still being written, checkpoints |
 | `mechanics/integrators.test.ts` | 75 | Each integrator's order and energy behaviour |
 | `cas/poly.test.ts` | 57 | Symbolic algebra |
 | `background/weather.test.ts` | 159 | Weather spells, triggers, snow |

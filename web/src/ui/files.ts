@@ -87,23 +87,34 @@ let picking: HTMLInputElement | null = null;
  * (Where the browser does not say the dialog was cancelled, an input left over from a cancelled
  * dialog goes when the next one opens.)
  */
-export function pickFile(accept: string): Promise<File | null> {
+export async function pickFile(accept: string): Promise<File | null> {
+  return (await pickFiles(accept, false))?.[0] ?? null;
+}
+
+/** Ask for a folder with the browser's folder dialog: its files (each with its path in webkitRelativePath), or null if cancelled. */
+export function pickFolder(): Promise<File[] | null> {
+  return pickFiles('', true);
+}
+
+/** The file dialog behind pickFile and pickFolder (see pickFile for why the input goes on the page). */
+function pickFiles(accept: string, folder: boolean): Promise<File[] | null> {
   picking?.remove();
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = accept;
+    if (folder) input.webkitdirectory = true;
     input.tabIndex = -1;
     input.setAttribute('aria-hidden', 'true');
     input.style.cssText = 'position:fixed;left:-10000px;top:0;width:1px;height:1px;opacity:0;pointer-events:none';
     document.body.append(input);
     picking = input;
-    const done = (file: File | null) => {
+    const done = (files: File[] | null) => {
       input.remove();
       if (picking === input) picking = null;
-      resolve(file);
+      resolve(files);
     };
-    input.addEventListener('change', () => done(input.files?.[0] ?? null), { once: true });
+    input.addEventListener('change', () => done(input.files?.length ? [...input.files] : null), { once: true });
     input.addEventListener('cancel', () => done(null), { once: true });
     input.click();
   });

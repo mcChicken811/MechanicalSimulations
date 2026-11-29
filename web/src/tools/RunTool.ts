@@ -93,6 +93,7 @@ export class RunTool {
         this.app.renderInspector();
       }
     }
+    if (this.app.session.replay) this.grab = null; // a replay is a record: parts are measured, not pulled
   }
 
   /** Let go: the pull ends; paused, a click (no drag) on the part already measured lets it go. */

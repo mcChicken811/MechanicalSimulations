@@ -160,6 +160,64 @@ test('exporting a mechanism package for training', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('opening a training run and replaying a recorded episode', async ({ page }) => {
+  // a small run made here: the swing-up example's package, and an episode recorded on the engine
+  const { buildPackage, packPackage } = await import('../src/mechanics/run/package');
+  const { EngineServer, OP } = await import('../src/headless/EngineServer');
+  const { writeNpz, writeZip } = await import('../src/mechanics/io/npz');
+  const { swingUpPendulum } = await import('../src/ui/presets');
+  const { defaultFriction } = await import('../src/mechanics/simulate');
+  const { writeFile } = await import('node:fs/promises');
+  const settings = { gravity: 9.81, damping: 0, friction: defaultFriction(), integrator: 'rk4' as const, step: 0.001, tolerance: 1e-6 };
+  const pkg = buildPackage(swingUpPendulum(), settings);
+  const bytes = packPackage(pkg);
+  const server = new EngineServer();
+  await server.open({ package: bytes, chip: 0, envs: 1 });
+  const one = new Uint8Array(8);
+  new DataView(one.buffer).setUint32(0, 1, true);
+  await server.handle(OP.RESET, one);
+  const frames = [server.state(0)];
+  for (let k = 0; k < 50; k++) {
+    await server.handle(OP.STEP, new Uint8Array(new Float64Array([1]).buffer));
+    frames.push(server.state(0));
+  }
+  const col = (k: 't' | 'e' | 'w' | 'wm' | 'wa' | 'phi') => Float64Array.from(frames, (f) => f[k]);
+  const mat = (k: 'q' | 'qd' | 'qdd') => ({ data: Float64Array.from(frames.flatMap((f) => f[k])), shape: [frames.length, frames[0][k].length] });
+  const n = frames.length;
+  const episode = writeNpz(
+    { t: col('t'), q: mat('q'), qd: mat('qd'), qdd: mat('qdd'), e: col('e'), w: col('w'), wm: col('wm'), wa: col('wa'), phi: col('phi'), obs: { data: new Float64Array(n * 9), shape: [n, 9] }, actions: { data: Float64Array.from({ length: n }, (_, i) => (i < n - 1 ? 1 : NaN)), shape: [n, 1] }, rewards: Float64Array.from({ length: n }, (_, i) => (i < n - 1 ? 0.1 : NaN)) },
+    { loads: frames.map((f) => f.loads), meta: { kind: 'eval', number: 0, step: 4096, return: 5, length: 50, why: 'time' } },
+  );
+  const enc = new TextEncoder();
+  const run = { format: 'linkage-lab-run', version: 1, spec: { algorithm: { name: 'ppo', steps: 8192 }, episode: { seconds: 1 } }, package: pkg.fingerprint, chip: 0, status: 'finished', created: '', finished: '', observations: [{ topic: 'bar_1/state', field: 'y' }], actions: [{ topic: 'motor_g1/command', low: -1, high: 1 }], period: 0.02, envs: 4, versions: {} };
+  const zip = writeZip([
+    { name: 'run9/run.json', data: enc.encode(JSON.stringify(run)) },
+    { name: 'run9/package.llpkg', data: bytes },
+    { name: 'run9/metrics.jsonl', data: enc.encode('{"step":4096,"time":1,"return":-250}\n{"step":8192,"time":2,"return":-120,"eval_return":5}\n') },
+    { name: 'run9/episodes/index.json', data: enc.encode(JSON.stringify([{ kind: 'eval', number: 0, step: 4096, return: 5, length: 50, why: 'time', file: 'eval-00000.npz', frames: n }])) },
+    { name: 'run9/episodes/eval-00000.npz', data: episode },
+  ]);
+  const zipPath = test.info().outputPath('run9.zip');
+  await writeFile(zipPath, zip);
+
+  const errors = await open(page);
+  await page.locator('[data-block="training"] .block-head').click();
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('#open-run-zip').click()]);
+  await chooser.setFiles(zipPath);
+  await expect(page.locator('#training-panel')).toContainText('Training run run9 (finished)');
+  await expect(page.locator('#training-panel')).toContainText('best evaluation —');
+  await page.locator('[data-replay]').click();
+  await expect(page.locator('#status')).toContainText('Replaying evaluation episode 1 at step 4,096', { timeout: 5000 });
+  await expect(page.locator('#training-panel')).toBeHidden();
+  await page.waitForTimeout(1300); // past its end (1 s): it stops there
+  await expect(page.locator('#status')).toContainText('Paused on evaluation episode 1');
+  const q = await lab(page, (l) => (l.sim ? [...l.sim.q] : null));
+  expect(q![0]).toBeCloseTo(frames[n - 1].q[0], 9); // the last recorded frame
+  await page.locator('#show-run').click();
+  await expect(page.locator('#training-panel')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test('the right-click list, the gallery and the drawing styles', async ({ page }) => {
   const errors = await open(page);
   await page.mouse.click(1300, 150, { button: 'right' });

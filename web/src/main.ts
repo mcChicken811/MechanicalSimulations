@@ -6,6 +6,11 @@
  *
  * @module
  */
+import { TrainingPanel } from './panels/training/TrainingPanel';
+import type { EpisodeEntry, RunRecord, RunSource } from './training/RunSource';
+import { unpackPackage, buildPackage } from './mechanics/run/package';
+import { RunCore } from './mechanics/run/RunCore';
+import { deriveEquations } from './mechanics/derive';
 import 'katex/dist/katex.min.css';
 import './style.css';
 import { defaultFriction } from './mechanics/simulate';
@@ -26,7 +31,8 @@ import { GalleryController } from './panels/GalleryController';
 import { ForceAnalysis } from './app/ForceAnalysis';
 import { BeamAnalysis, BEAM_Q } from './app/BeamAnalysis';
 import { CommandPalette } from './panels/CommandPalette';
-import { Deriver } from './app/Deriver';
+import { Deriver, errorText } from './app/Deriver';
+import { cloneDesign } from './mechanics/model';
 import { ChipSession } from './app/ChipSession';
 import { SimulationSession } from './app/SimulationSession';
 import { $, esc } from './ui/dom';
@@ -590,6 +596,12 @@ const sideBar: SideBar = new SideBar({
   get viewport() { return viewport; },
 });
 
+const trainingPanel: TrainingPanel = new TrainingPanel({
+  get messages() { return messages; },
+  get sfx() { return sfx; },
+  get replayEpisode() { return replayEpisode; },
+});
+document.body.append(trainingPanel.el);
 const galleryCtl: GalleryController = new GalleryController({
   get applyProject() { return projectFiles.applyProject.bind(projectFiles); },
   get buildProject() { return projectFiles.buildProject.bind(projectFiles); },
@@ -604,6 +616,36 @@ const galleryCtl: GalleryController = new GalleryController({
   get unsaved() { return doc.unsaved; },
 });
 
+
+/**
+ * Replay a training run's recorded episode on the drawing: the run's design (the drawing it
+ * replaces comes back with Undo), set up with the settings it was trained with, its record played
+ * as a run. Warns if this version of the app's physics differs from the one it was trained on.
+ */
+async function replayEpisode(source: RunSource, run: RunRecord, entry: EpisodeEntry) {
+  try {
+    const [pkg, ep] = await Promise.all([source.packageBytes().then(unpackPackage), source.episode(entry.file)]);
+    const design = normaliseDesign(cloneDesign(pkg.design));
+    if (!design) throw new Error('its package holds no design');
+    const der = deriveEquations(design, { gravity: pkg.settings.gravity });
+    if (der.coords.length !== ep.frames[0]?.q.length) throw new Error(`its episode has ${ep.frames[0]?.q.length} coordinates, its design ${der.coords.length}`);
+    session.stop();
+    doc.pushUndo();
+    doc.design = design;
+    doc.title = source.name;
+    selModel.current = null;
+    selModel.multi = null;
+    designChanged();
+    const label = `${entry.kind === 'eval' ? 'evaluation' : 'training'} episode ${entry.number + 1} at step ${entry.step.toLocaleString()}`;
+    session.startReplay(new RunCore(design, der, pkg.settings), ep, label);
+    sideBar.refreshControls();
+    viewport.fit();
+    const same = buildPackage(design, pkg.settings, der).fingerprint === run.package;
+    messages.notify(`Replaying ${label} of ${source.name}: return ${entry.return.toFixed(1)}. Pause and click a part to measure it; Reset ends the replay.${same ? '' : ' This version of the app derives the mechanism differently from the one it was trained with: the motion shown is the recorded one, but measurements may differ.'}`);
+  } catch (e) {
+    messages.notify(`That episode could not be replayed: ${errorText(e)}`);
+  }
+}
 
 function openPreset(i: number) {
   const p = presets[i];
@@ -748,6 +790,7 @@ const statusBar: StatusBar = new StatusBar({
   get graphs() { return graphs; },
   get hasInitialRates() { return initialTool.hasRates.bind(initialTool); },
   get messages() { return messages; },
+  get replay() { return session.replay; },
   get running() { return session.running; },
   get sim() { return session.sim; },
   get simError() { return session.error; },

@@ -47,7 +47,7 @@ export class ChipSession {
   private start() {
     const d = this.app.design;
     const sim = this.app.session.sim;
-    if (!sim || !d.chips?.length) return;
+    if (!sim || !d.chips?.length || this.app.session.replay) return; // (a replay runs no chips: it is a record)
     this.bank = new ChipBank(d, sim, this.runtime, this.programs(d));
     this.bank.on((e) => this.shown(e));
     this.app.session.gate = this.bank;

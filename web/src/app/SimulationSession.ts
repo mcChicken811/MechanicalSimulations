@@ -8,6 +8,8 @@
  */
 import { peak } from '../mechanics/beam';
 import type { StepGate } from '../mechanics/chips/ChipBank';
+import type { RecordedEpisode } from '../mechanics/run/episode';
+import { ReplayDriver } from './ReplayDriver';
 import { breakBars, breakPoints } from '../mechanics/fracture';
 import { RunCore } from '../mechanics/run/RunCore';
 import { bodyName, cloneDesign, type Design, gearName, pointLabel } from '../mechanics/model';
@@ -62,6 +64,8 @@ export class SimulationSession {
   core: RunCore | null = null;
   /** What may hold the run at a point in simulated time before a step (the chips' ticks); null for nothing. */
   gate: StepGate | null = null;
+  /** A recorded episode being replayed in place of simulating, if one is. */
+  replay: ReplayDriver | null = null;
   /** The gate's promise the run is waiting on, if any. */
   private waiting: Promise<void> | null = null;
   private readonly listeners: [SessionEvent, () => void][] = [];
@@ -155,6 +159,7 @@ export class SimulationSession {
 
   stop() {
     this.core = null;
+    this.replay = null;
     this.waiting = null;
     if (this.unbroken) {
       // the bars as drawn again (keeping what was edited while it ran)
@@ -170,10 +175,31 @@ export class SimulationSession {
     this.emit('stopped');
   }
 
-  /** Play (starting a run if there is none) or pause. */
+  /**
+   * Replay a recorded episode on a run of its design (set up with the settings it was trained
+   * with): Play, Pause, Step and Reset work it as a run; measurements and graphs show its record.
+   */
+  startReplay(core: RunCore, episode: RecordedEpisode, label: string) {
+    if (this.sim) this.stop();
+    this.core = core;
+    this.replay = new ReplayDriver(episode, label, (f) => this.app.history.recordFrame(f), () => this.app.resetHistory());
+    this.debt = 0;
+    this.waiting = null;
+    this.app.resetHistory();
+    this.replay.show(core.sim);
+    this.showState(core.sim.q);
+    this.error = null;
+    this.running = true;
+    this.emit('started');
+  }
+
+  /** Play (starting a run if there is none) or pause; a replay at its end starts again. */
   togglePlay() {
     if (!this.sim) this.start();
-    else this.running = !this.running;
+    else if (this.replay?.ended && !this.running) {
+      this.replay.restart(this.sim);
+      this.running = true;
+    } else this.running = !this.running;
     this.app.sfx(this.running ? 'play' : 'pause');
     this.emit('toggled');
   }
@@ -221,6 +247,16 @@ export class SimulationSession {
 
   advance(seconds: number) {
     if (!this.sim) return;
+    if (this.replay) {
+      // a recorded episode: nothing is simulated
+      const more = this.replay.advance(this.sim, seconds);
+      this.showState(this.sim.q);
+      if (!more) {
+        this.running = false;
+        this.app.refreshControls();
+      }
+      return;
+    }
     const h = this.stepping.h;
     if (this.waiting) {
       // held at a gate (a chip's tick): the time is owed, and stepping resumes when it opens
@@ -264,12 +300,17 @@ export class SimulationSession {
     }
     if (!this.app.grab) this.sim.appliedForce = [0, 0];
     // drawn at the frame's own time: the run is `debt` (under a step) behind the clock
-    const q = this.sim.drawnState(this.debt);
-    this.positions = this.sim.jointPositions(q);
-    this.gearAngles = this.sim.gearAngles(q);
-    this.motorAngles = this.sim.motorAngles(q);
-    this.spinAngles = this.sim.spinAngles(q);
-    this.heat = this.sim.heat();
+    this.showState(this.sim.drawnState(this.debt));
+  }
+
+  /** What is drawn: the parts at state q. */
+  private showState(q: ArrayLike<number>) {
+    const sim = this.sim!;
+    this.positions = sim.jointPositions(q);
+    this.gearAngles = sim.gearAngles(q);
+    this.motorAngles = sim.motorAngles(q);
+    this.spinAngles = sim.spinAngles(q);
+    this.heat = sim.heat();
   }
 
   saveBreaking() {
@@ -281,7 +322,7 @@ export class SimulationSession {
    * the recorded state): each where its |M| is largest in every stretch over the threshold.
    */
   checkBreaks() {
-    if (!this.sim || !this.breaking.on || !this.app.history.t.length) return;
+    if (!this.sim || this.replay || !this.breaking.on || !this.app.history.t.length) return;
     const found: { link: number; u: number[]; xs: number[]; M: number }[] = [];
     for (const l of this.app.design.links) {
       if (l.rack) continue; // a rack does not break

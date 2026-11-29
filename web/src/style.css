@@ -1945,3 +1945,51 @@ html[class*='theme-'] input[type='radio'],
 html[class*='theme-'] input[type='range'] {
   accent-color: var(--primary);
 }
+
+/* ---- the Training panel: a training run, its learning curve and recorded episodes ---- */
+#training-panel {
+  position: fixed;
+  z-index: 15;
+  right: 330px;
+  top: 70px;
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100vh - 140px);
+  overflow: auto;
+  padding: 10px 14px;
+}
+
+#training-panel[hidden] {
+  display: none;
+}
+
+#training-panel .tp-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+#training-panel .tp-curve {
+  display: block;
+  width: 100%;
+  height: 200px;
+  margin: 6px 0;
+}
+
+#training-panel .tp-list {
+  max-height: 260px;
+  overflow: auto;
+}
+
+#training-panel table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+#training-panel th,
+#training-panel td {
+  text-align: left;
+  padding: 3px 6px;
+  border-bottom: 1px solid var(--line);
+}

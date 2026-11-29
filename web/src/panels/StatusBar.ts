@@ -23,6 +23,8 @@ export interface StatusBarApp {
   readonly hasInitialRates: () => boolean;
   readonly messages: Messages;
   readonly running: boolean;
+  /** The episode being replayed, if one is. */
+  readonly replay: { label: string; t: number; duration: number } | null;
   readonly sim: Simulator | null;
   readonly simError: string | null;
   readonly simHeat: Heat;
@@ -100,8 +102,10 @@ export class StatusBar {
     const { T, V } = this.app.sim.energy();
     const F = Math.hypot(...this.app.grabPull);
     const phi = this.app.sim.constraintError();
+    const r = this.app.replay;
+    const head = r ? `${this.app.running ? 'Replaying' : 'Paused on'} ${r.label} · t = <b>${r.t.toFixed(2)}</b> of ${r.duration.toFixed(2)} s` : `${this.app.running ? 'Running' : 'Paused'} · t = <b>${this.app.sim.t.toFixed(2)} s</b>`;
     this.app.statusEl.innerHTML =
-      `${this.app.running ? 'Running' : 'Paused'} · t = <b>${this.app.sim.t.toFixed(2)} s</b> · ${this.figure('E', `E = T + V = <b>${(T + V).toFixed(4)} J</b>`)}` +
+      `${head} · ${this.figure('E', `E = T + V = <b>${(T + V).toFixed(4)} J</b>`)}` +
       (this.app.sim.sys.nc ? ` · ${this.figure('phi', `max|Φ| = ${phi.toExponential(1)}`)}` : '') +
       (this.app.grab ? ` · |F| = <b>${F.toFixed(1)} N</b>` : '') +
       (this.app.sim.ground ? ` · ${this.app.sim.contactCount()} touching the ground` : '') +
