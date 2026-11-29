@@ -372,6 +372,11 @@ Each bug with its symptom, its cause and the fix.
 
 ### Saturday 29 November: chips and training
 
+**17:30 · CRAP under 10 in the status bar and the right-click list**
+- `StatusBar.render` (28) into the editing words (a count per kind of part), the running words (a list of figures, each shown when it applies) and the replay's head; `energyText` (17) into the hottest place (a list of heat sources, each naming its own) and a table of work terms. `CommandPalette.partCommands` (29): a `PartCommands` class in the new `panels/partCommands.ts`, a method per kind of part editing and for running, sharing its entries, number fields, dimensions and tool clicks; `open` split into what is under the mouse and selecting it.
+- Checked by tests written first against the code before, as snapshots: every status line, and every part's entries editing and running, with what running each does and setting each number (`StatusBar.test.ts`, `CommandPalette.test.ts`).
+- Tests: 448 unit.
+
 **17:10 · CRAP under 10 in the spec editor** → [docs/code-structure.md](code-structure.md#panels-the-page)
 - `SpecEditor.change` (complexity 49) is a table of setters, one per plain control, beside a method per ticked box (observed, commanded, started moving, varied) and per row control; its form's HTML (`render`, 14) is built section by section by `SpecForm` in the new `panels/training/specForm.ts`, and reading a spec's reward terms into rows (15) is a list of templates tried in order. Checked against the editor before: a scripted session of 79 edits, saves, loads and reopenings, the form's HTML and the spec built identical after each.
 - Tests: `SpecEditor.test.ts` (9); 438 unit.

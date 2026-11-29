@@ -274,9 +274,10 @@ Sizes are lines of code.
 | `cursor/cursorSet.ts` | 76 | The cursor set: every form's SVG as a CSS custom property, one block per drawing style, with its hotspot and a system cursor of the same meaning as fallback; installed and decoded at start; `cursorValue(form)`. The whole page names its forms from it (style.css; the graph panel from its code) |
 | `cursor/CursorLayer.ts` | 127 | Words beside the cursor, following the pointer: the tool's name when the tool changes while editing (out 3 s, then back in), what the page is busy with while it is; the toolbar's icons, names and keys |
 | `cursor/cursorArt.ts` | 183 | The cursors' pictures (32 px SVG) with where the click lands: each tool's (arrow or crosshair, its toolbar icon on a plate) and the shapes (arrow, pointing, open and closed hands, move, copy, text bar, two-headed arrows, crosshair, the loading wheel in eight frames), in the page's drawing style (plain, blueprint, pencil) |
-| `StatusBar.ts` | 128 | The status bar (a replay: which episode, how far through; the chips' real-time factor when their programs hold the run back) |
+| `StatusBar.ts` | 164 | The status bar (a replay: which episode, how far through; the chips' real-time factor when their programs hold the run back) |
 | `GalleryController.ts` | 211 | The user's saved projects and the examples, as the gallery shows them |
-| `CommandPalette.ts` | 326 | The right-click list's generic and per-part entries, and opening it |
+| `CommandPalette.ts` | 191 | The right-click list's generic entries, and opening it (on a part: its own entries first) |
+| `partCommands.ts` | 232 | A part's own entries (`PartCommands`): editing, what the tools do to it and its numbers, by kind of part; running, measuring and graphing it, a bar's internal forces |
 | `CommandRegistry.ts` | 25 | The sources of the right-click list's other entries |
 
 ### `render/`: drawing the machine
@@ -506,6 +507,8 @@ Test helpers live in `web/src/testing/` (left out of coverage): `canvas.ts`, a c
 | `programs/worker/ChipWorkerCore.test.ts` | 65 | The network taken away from a scope and its prototypes and given back; loading, ticks and resets; failures answered |
 | `programs/language/AssistWorkerCore.test.ts` | 26 | Jedi started once, a program's packages fetched, requests answered or refused before it starts |
 | `training/TrainingSpec.test.ts` | 46 | Reward shapes, the default spec, the spec's problems in order, parts named as the trainer names them |
+| `panels/StatusBar.test.ts` | 111 | The status bar's words editing, on an error (told once), running with every figure, replaying; rewritten only on a change; its energy buttons |
+| `panels/CommandPalette.test.ts` | 135 | Every kind of part's own entries editing and running, each run and each number set (a snapshot); the general entries from the side panel; opening on a part, a chip, nothing |
 | `panels/training/SpecEditor.test.ts` | 216 | Terms and endings read as rows; every kind of term and ending edited into the spec; observations, commands, rates, varied parameters and learning settings; saving, starting and problems; another chip, starting over, loading, reopening; no chip |
 | `panels/graphs/Plotter.test.ts` | 150 | Ticks, labels and fitted ranges; a graph's window, layout, curve through holes, cursor and tooltip (the nearest value known), notes, a range set by hand; phase plots in 2D and 3D, hovered near and far; a bar's diagram, its loads' places and hovered value; every plot in every style |
 | `app/normaliseDesign.test.ts` | 57 | Designs from older versions brought up to date, step by step |

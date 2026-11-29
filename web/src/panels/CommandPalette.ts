@@ -6,17 +6,16 @@
  *
  * @module
  */
-import { BEAM_Q, type BeamAnalysis } from '../app/BeamAnalysis';
+import type { BeamAnalysis } from '../app/BeamAnalysis';
 import type { ForceAnalysis } from '../app/ForceAnalysis';
-import type { BeamQ } from '../mechanics/beam';
 import type { PartSet } from '../mechanics/fragment';
 import type { MaterialPoint, PoseEditor } from '../mechanics/initial';
 import type { DDimension, Design } from '../mechanics/model';
 import type { Simulator } from '../mechanics/simulate';
 import type { MeshTarget, ToolName } from '../tools/types';
-import { measuresOf } from '../ui/measure';
 import { type Command, Palette } from '../ui/palette';
-import { type Selection, toScreen, toWorld, type Vec, type View } from '../render/render';
+import { type Selection, toWorld, type Vec, type View } from '../render/render';
+import { PartCommands } from './partCommands';
 import { $ } from '../ui/dom';
 import type { GraphPanel } from './graphs/GraphPanel';
 import type { CommandRegistry } from './CommandRegistry';
@@ -67,6 +66,9 @@ export interface CommandPaletteApp {
   readonly toolClick: (w: Vec, sp: Vec) => void;
   readonly view: View;
 }
+
+/** The part whose entries a hit on a lever or a PID controller gives: its gear. */
+const ownPart = (hit: Selection): Selection => (hit.kind === 'lever' || hit.kind === 'pid' ? { kind: 'gear', id: hit.id } : hit);
 
 /** Builds the right-click list's entries from the side panel and the part under the mouse, and opens it. */
 export class CommandPalette {
@@ -136,30 +138,29 @@ export class CommandPalette {
    * own entries first (selecting it, so it shows which); elsewhere, everything.
    */
   open(x: number, y: number, sp: Vec) {
-    const hit = this.app.ic || this.app.duplicating || this.app.drawing ? null : this.app.hitTest(toWorld(this.app.view, sp));
-    if (!hit) {
-      this.palette.open(x, y, this.entries.bind(this));
-      return;
-    }
-    if (hit.kind === 'chip' || hit.kind === 'wire') {
+    const hit = this.hitAt(sp);
+    const everything = () => this.palette.open(x, y, this.entries.bind(this));
+    if (hit?.kind === 'chip' || hit?.kind === 'wire') {
       // a chip or a wire: selected, with the general list (its settings are in the inspector)
-      this.app.selection = hit;
-      this.app.multi = null;
-      this.app.renderInspector();
-      this.palette.open(x, y, this.entries.bind(this));
-      return;
+      this.selectOnly(hit);
+      return everything();
     }
-    const part: Selection = hit.kind === 'lever' || hit.kind === 'pid' ? { kind: 'gear', id: hit.id } : hit;
-    if (!this.app.selectionExists(part)) {
-      this.palette.open(x, y, this.entries.bind(this));
-      return;
-    }
-    if (part.kind !== this.app.selection?.kind || part.id !== this.app.selection?.id) {
-      this.app.selection = part;
-      this.app.multi = null;
-      this.app.renderInspector();
-    }
+    const part = hit && ownPart(hit);
+    if (!part || !this.app.selectionExists(part)) return everything();
+    if (part.kind !== this.app.selection?.kind || part.id !== this.app.selection?.id) this.selectOnly(part);
     this.palette.open(x, y, this.entries.bind(this), { title: this.app.partTitle(part.kind, part.id).replace(/^./, (c) => c.toUpperCase()), items: () => (this.app.selectionExists(part) ? this.partCommands(part) : []) });
+  }
+
+  /** The part under screen point sp (none while setting the initial state, placing a copy or drawing). */
+  private hitAt(sp: Vec): Selection | null {
+    return this.app.ic || this.app.duplicating || this.app.drawing ? null : this.app.hitTest(toWorld(this.app.view, sp));
+  }
+
+  /** `s` selected alone, shown in the inspector. */
+  private selectOnly(s: Selection) {
+    this.app.selection = s;
+    this.app.multi = null;
+    this.app.renderInspector();
   }
 
   /** Where a part is, to click at with a tool: a joint, a bar's middle, a gear's centre, a spring's middle. */
@@ -185,142 +186,6 @@ export class CommandPalette {
    * its E and I, the beam colouring).
    */
   partCommands(s: Selection): Command[] {
-    const out: Command[] = [];
-    const name = this.app.partTitle(s.kind, s.id);
-    const group = name.replace(/^./, (c) => c.toUpperCase());
-    const plain = (h: string) => h.replace(/<sub>(.*?)<\/sub>/g, '$1').replace(/<[^>]+>/g, '');
-    const kind = s.kind as 'point' | 'link' | 'gear' | 'spring';
-    const inspect = () => {
-      this.app.selection = s;
-      this.app.multi = null;
-      this.app.inspectSettings = false;
-      this.app.renderInspector();
-    };
-    /** Do what clicking it with tool t does; keep the tool when it needs more clicks (join, pin, a rail, initial state, a PID's sensor). */
-    const withTool = (t: ToolName, keep = false) => () => {
-      const prev = this.app.tool;
-      const w = this.partAnchor(s);
-      this.app.setTool(t);
-      this.app.toolClick(w, toScreen(this.app.view, w));
-      if (!keep && this.app.tool === t) this.app.setTool(prev);
-    };
-    /** A number of the part's, set right in the list (one undo step; saved, and derived again unless `look` only). */
-    const field = (label: string, get: () => number, set: (v: number) => void, step: string, unit: string, look = false): Command => ({
-      label,
-      group,
-      value: {
-        type: 'number',
-        min: '0',
-        max: '',
-        step,
-        unit,
-        get: () => String(+get().toPrecision(6)),
-        set: (v) => {
-          const x = parseFloat(v);
-          if (!Number.isFinite(x)) return;
-          this.app.pushUndo();
-          set(x);
-          if (look) {
-            localStorage.setItem(this.app.STORAGE_KEY, JSON.stringify(this.app.persistable()));
-            this.app.beamAnalysis.cache.clear();
-          } else this.app.designChanged({ keepInspector: true });
-        },
-      },
-    });
-    const dimension = (label: string): Command => {
-      const shown = !!this.app.design.dimensions?.some((x) => x.kind === s.kind && x.id === s.id);
-      return { label: shown ? `Hide its ${label}` : `Show its ${label}`, group, keywords: 'dimension', on: shown, toggle: true, run: () => this.app.toggleDimension({ kind: kind as DDimension['kind'], id: s.id }) };
-    };
-  
-    if (this.app.sim) {
-      // running: measure it, graph it, and a bar's internal forces
-      out.push({ label: `Measure ${name}`, group, keywords: 'inspector quantities', run: inspect });
-      if (s.kind === 'link' && this.app.forceAnalysis.now()) {
-        const l = this.app.design.links.find((x) => x.id === s.id)!;
-        for (const q of ['M', 'V', 'N', 'w'] as BeamQ[])
-          out.push({ label: `${BEAM_Q[q].name[0].toUpperCase()}${BEAM_Q[q].name.slice(1)} along it`, group, keywords: 'beam diagram internal force', run: () => {
-            inspect();
-            this.app.beamAnalysis.openDiagram(s.id, q);
-          } });
-        if (!l.rack) {
-          out.push(field("Young's modulus E (this bar)", () => (l.E ?? this.app.beamAnalysis.deflect.E) / 1e9, (v) => (l.E = v * 1e9), '1', 'GPa', true));
-          out.push(field('Second moment of area I (this bar)', () => (l.I ?? this.app.beamAnalysis.deflect.I) * 1e8, (v) => (l.I = v * 1e-8), '0.01', 'cm⁴', true));
-        }
-        out.push(...this.entries().filter((c) => c.group === 'Beam forces'));
-      }
-      for (const m of [...measuresOf(this.app.design, kind, s.id, this.app.g0()), ...this.app.forceAnalysis.forceMeasures(kind, s.id), ...this.app.forceAnalysis.loadMeasures(kind, s.id)])
-        out.push({ label: `Graph ${plain(m.sym)}: ${m.name}`, group, keywords: 'graph plot over time', run: () => {
-          inspect();
-          this.app.graphs.open(kind, s.id, m);
-        } });
-      return out;
-    }
-  
-    // editing
-    out.push({ label: `Edit ${name} in the inspector`, group, keywords: 'select settings', run: inspect });
-    if (s.kind === 'link') {
-      const l = this.app.design.links.find((x) => x.id === s.id)!;
-      out.push({ label: 'Join it to another body…', group, keywords: 'weld rigid join bodies', run: withTool('join', true) });
-      out.push(field('Mass', () => l.mass, (v) => (l.mass = Math.max(0.01, v)), '0.1', 'kg'));
-      if (!l.rack) {
-        out.push(field("Young's modulus E (for deflection)", () => (l.E ?? this.app.beamAnalysis.deflect.E) / 1e9, (v) => (l.E = v * 1e9), '1', 'GPa', true));
-        out.push(field('Second moment of area I (for deflection)', () => (l.I ?? this.app.beamAnalysis.deflect.I) * 1e8, (v) => (l.I = v * 1e-8), '0.01', 'cm⁴', true));
-      }
-      out.push({
-        label: l.rack ? 'Make it a plain bar (no teeth)' : 'Make it a rack (toothed)',
-        group,
-        on: !!l.rack,
-        toggle: true,
-        run: () => {
-          this.app.pushUndo();
-          if (l.rack) {
-            delete l.rack;
-            this.app.design.rackMeshes = this.app.design.rackMeshes.filter((m) => m.rack !== l.id);
-          } else l.rack = 1;
-          this.app.designChanged();
-        },
-      });
-      out.push(dimension('length'));
-    } else if (s.kind === 'point') {
-      const p = this.app.design.points.find((x) => x.id === s.id)!;
-      const constrained = p.kind !== 'free' || !!p.pin || !!p.slide || p.gear !== undefined;
-      out.push({ label: 'Pin it (onto a body, or the ground)…', group, keywords: 'pin fix ground', run: withTool('pin', true) });
-      out.push({ label: 'Put it on a rail…', group, keywords: 'slider rail slide', run: withTool('slider', true) });
-      if (constrained) out.push({ label: 'Make it free', group, keywords: 'free unpin', run: withTool('free') });
-      out.push({ label: p.mass > 0 ? 'Remove its mass' : 'Hang a mass on it', group, keywords: 'mass weight', run: withTool('mass') });
-      if (p.mass > 0) out.push(field('Point mass', () => p.mass, (v) => (p.mass = Math.max(0, v)), '0.1', 'kg'));
-      out.push(field('x', () => p.x, (v) => (p.x = v), '0.01', 'm'));
-      out.push(field('y', () => p.y, (v) => (p.y = v), '0.01', 'm'));
-      out.push(dimension('position'));
-    } else if (s.kind === 'gear') {
-      const g = this.app.design.gears.find((x) => x.id === s.id)!;
-      out.push({ label: g.motor ? 'Remove its motor' : 'Put a motor on it', group, keywords: 'motor drive torque', run: withTool('motor') });
-      if (!g.propeller) out.push({ label: g.locked ? 'Unlock it' : 'Lock it (no turning)', group, keywords: 'lock brake', on: g.locked, toggle: true, run: withTool('lockGear') });
-      out.push({ label: g.motor?.lever ? 'Remove its lever' : 'Give its motor a lever', group, keywords: 'lever throttle control', run: withTool('lever') });
-      out.push({ label: g.motor?.pid ? 'Remove its PID controller' : 'Put a PID controller on it…', group, keywords: 'pid controller sensor', run: withTool('pid', !g.motor?.pid) });
-      out.push({ label: 'Join it to another body…', group, keywords: 'weld rigid join bodies', run: withTool('join', true) });
-      out.push(field('Mass', () => g.mass, (v) => (g.mass = Math.max(0.001, v)), '0.1', 'kg'));
-      if (g.motor && !g.motor.lever && !g.motor.pid) out.push(field('Motor torque', () => g.motor!.torque, (v) => (g.motor!.torque = v), '0.1', 'N·m'));
-      if (g.motor) out.push(field('Motor no-load speed (0: constant torque)', () => g.motor!.noLoadRpm, (v) => (g.motor!.noLoadRpm = Math.max(0, v)), '1', 'rpm'));
-      out.push(dimension('radius'));
-    } else if (s.kind === 'spring') {
-      const sp = this.app.design.springs.find((x) => x.id === s.id)!;
-      out.push(field('Stiffness k', () => sp.k, (v) => (sp.k = Math.max(0, v)), '1', 'N/m'));
-      out.push(field('Rest length', () => sp.rest, (v) => (sp.rest = Math.max(0, v)), '0.01', 'm'));
-      out.push({ label: 'Tension only (a cable)', group, keywords: 'cable rope slack', on: !!sp.tensionOnly, toggle: true, run: () => {
-        this.app.pushUndo();
-        sp.tensionOnly = !sp.tensionOnly;
-        this.app.designChanged({ keepInspector: true });
-      } });
-      out.push(dimension('length'));
-    }
-    if (s.kind !== 'spring') out.push({ label: 'Set its initial motion…', group, keywords: 'initial state velocity', run: withTool('initial', true) });
-    out.push({ label: 'Duplicate it', group, keywords: 'copy', hint: 'Ctrl D', run: () => {
-      this.app.selection = s;
-      this.app.multi = null;
-      this.app.startDuplicate();
-    } });
-    out.push({ label: `Delete ${name}`, group, keywords: 'remove', run: () => this.app.deleteSelection(s) });
-    return out;
+    return new PartCommands(this.app, s, this.app.partTitle(s.kind, s.id), () => this.partAnchor(s), () => this.entries()).all();
   }
 }

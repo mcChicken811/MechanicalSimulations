@@ -34,6 +34,21 @@ export interface StatusBarApp {
   readonly chipsText: () => string;
 }
 
+/** "n things", or "1 thing". */
+const counted = (n: number, word: string) => `<b>${n}</b> ${word}${n === 1 ? '' : 's'}`;
+
+/** What the design has, kind by kind (bars always; the rest when there are any). */
+function partCounts(d: Design): string[] {
+  const bars = d.links.filter((l) => !l.rack).length;
+  const wheels = d.gears.filter((g) => g.wheel).length;
+  const props = d.gears.filter((g) => g.propeller).length;
+  const kinds: [number, string][] = [[d.links.length - bars, 'rack'], [d.springs.length, 'spring'], [d.gears.length - wheels - props, 'gear'], [wheels, 'wheel'], [props, 'propeller']];
+  return [counted(bars, 'bar'), ...kinds.filter(([n]) => n).map(([n, word]) => counted(n, word))];
+}
+
+/** The hottest place, from a table of heats (by id) and what each id is: [its temperature rise, its name]. */
+type HeatSource = [Map<number, number>, (id: number) => string | undefined];
+
 /** The status bar, redrawn every frame. */
 export class StatusBar {
   /** The last simulation error put in the message bar. */
@@ -46,35 +61,50 @@ export class StatusBar {
       const sr = b && this.app.graphs.energySeries(b.dataset.q!);
       if (!sr || !this.app.sim) return;
       e.preventDefault();
-      if (e.shiftKey) this.app.graphs.addSeries('system', 0, sr.m, sr.at);
-      else if (this.app.graphs.current && !this.app.graphs.current.extra.length && this.app.graphs.current.kind === 'system' && this.app.graphs.current.key === sr.m.key) this.app.graphs.close();
-      else this.app.graphs.open('system', 0, sr.m, sr.at);
+      this.pressed(sr, e.shiftKey);
     });
   }
 
+  /** An energy figure pressed: added to a phase plot (shift), its graph closed if it is the one open alone, else opened. */
+  private pressed(sr: NonNullable<ReturnType<GraphPanel['energySeries']>>, shift: boolean) {
+    const g = this.app.graphs;
+    const c = g.current;
+    if (shift) g.addSeries('system', 0, sr.m, sr.at);
+    else if (c && !c.extra.length && c.kind === 'system' && c.key === sr.m.key) g.close();
+    else g.open('system', 0, sr.m, sr.at);
+  }
+
+  /** Where it is hottest: [the temperature rise (K), where]; 0 if nowhere. */
+  private hottest(): [number, string] {
+    const d = this.app.design;
+    const sources: HeatSource[] = [
+      [this.app.simHeat.joints, (id) => `joint ${pointLabel(id)}`],
+      [this.app.simHeat.meshes, (id) => ((m) => m && `gears g${gearLabel(m.a)}–g${gearLabel(m.b)}`)(d.meshes.find((x) => x.id === id))],
+      [this.app.simHeat.racks, (id) => ((m) => m && `gear g${gearLabel(m.gear)} on rack ${linkLabel(m.rack)}`)(d.rackMeshes.find((x) => x.id === id))],
+    ];
+    let best: [number, string] = [0, ''];
+    for (const [heats, name] of sources)
+      for (const [id, T] of heats) {
+        const where = T > best[0] && name(id);
+        if (where) best = [T, where];
+      }
+    return best;
+  }
+
   energyText(s: Simulator): string {
-    let hottest = 0;
-    let where = '';
-    for (const [id, T] of this.app.simHeat.joints) if (T > hottest) [hottest, where] = [T, `joint ${pointLabel(id)}`];
-    for (const [id, T] of this.app.simHeat.meshes) {
-      const m = this.app.design.meshes.find((x) => x.id === id);
-      if (T > hottest && m) [hottest, where] = [T, `gears g${gearLabel(m.a)}–g${gearLabel(m.b)}`];
-    }
-    for (const [id, T] of this.app.simHeat.racks) {
-      const m = this.app.design.rackMeshes.find((x) => x.id === id);
-      if (T > hottest && m) [hottest, where] = [T, `gear g${gearLabel(m.gear)} on rack ${linkLabel(m.rack)}`];
-    }
+    const [hottest, where] = this.hottest();
     const { T, V } = s.energy();
     const motors = s.sys.derivation.motors.length > 0;
     const air = s.sys.derivation.propellers.length > 0;
     const heat = this.app.friction.enabled || s.dissipated > 0;
-    return (
-      (heat ? ` · ${this.figure('W', `heat W = <b>${s.dissipated.toFixed(3)} J</b>`)}` : '') +
-      (motors ? ` · ${this.figure('Wm', `motor work W<sub>m</sub> = <b>${s.motorWork.toFixed(3)} J</b>`)}` : '') +
-      (air ? ` · ${this.figure('Wa', `air work W<sub>a</sub> = <b>${s.airWork.toFixed(3)} J</b>`)}` : '') +
-      ` · ${this.figure('budget', `E${heat ? ' + W' : ''}${motors ? ' − W<sub>m</sub>' : ''}${air ? ' − W<sub>a</sub>' : ''} = ${(T + V + s.dissipated - s.motorWork - s.airWork).toFixed(4)} J`)}` +
-      (hottest > 0.01 ? ` · hottest: ${where} +${hottest.toFixed(1)} K` : '')
-    );
+    const terms: [boolean, string, string, string][] = [
+      [heat, 'W', `heat W = <b>${s.dissipated.toFixed(3)} J</b>`, ' + W'],
+      [motors, 'Wm', `motor work W<sub>m</sub> = <b>${s.motorWork.toFixed(3)} J</b>`, ' − W<sub>m</sub>'],
+      [air, 'Wa', `air work W<sub>a</sub> = <b>${s.airWork.toFixed(3)} J</b>`, ' − W<sub>a</sub>'],
+    ];
+    const shown = terms.filter(([on]) => on);
+    const budget = `E${shown.map((x) => x[3]).join('')} = ${(T + V + s.dissipated - s.motorWork - s.airWork).toFixed(4)} J`;
+    return shown.map(([, key, html]) => ` · ${this.figure(key, html)}`).join('') + ` · ${this.figure('budget', budget)}` + (hottest > 0.01 ? ` · hottest: ${where} +${hottest.toFixed(1)} K` : '');
   }
 
   /** An energy figure on the status bar, a button for its graph (highlighted while graphed). */
@@ -92,37 +122,43 @@ export class StatusBar {
   }
 
   render() {
-    const nBars = this.app.design.links.filter((l) => !l.rack).length;
-    const nRacks = this.app.design.links.length - nBars;
-    const nSprings = this.app.design.springs.length;
-    const nWheels = this.app.design.gears.filter((g) => g.wheel).length;
-    const nProps = this.app.design.gears.filter((g) => g.propeller).length;
-    const nGears = this.app.design.gears.length - nWheels - nProps;
-    if (this.app.simError) {
-      this.show(`<span class="err">${this.app.simError}</span>`);
-      if (this.app.simError !== this.toldError) this.app.messages.notify(this.app.simError, 'error'); // up top as well, once
-      this.toldError = this.app.simError;
+    const error = this.app.simError;
+    if (error) {
+      this.show(`<span class="err">${error}</span>`);
+      if (error !== this.toldError) this.app.messages.notify(error, 'error'); // up top as well, once
+      this.toldError = error;
       return;
     }
     this.toldError = null;
-    if (!this.app.sim) {
-      const dof = this.app.derivation ? this.app.derivation.coords.length - this.app.derivation.constraints.length : 0;
-      this.show(`Editing · <b>${nBars}</b> bar${nBars === 1 ? '' : 's'}${nRacks ? ` · <b>${nRacks}</b> rack${nRacks === 1 ? '' : 's'}` : ''}${nSprings ? ` · <b>${nSprings}</b> spring${nSprings === 1 ? '' : 's'}` : ''}${nGears ? ` · <b>${nGears}</b> gear${nGears === 1 ? '' : 's'}` : ''}${nWheels ? ` · <b>${nWheels}</b> wheel${nWheels === 1 ? '' : 's'}` : ''}${nProps ? ` · <b>${nProps}</b> propeller${nProps === 1 ? '' : 's'}` : ''} · <b>${dof}</b> degree${dof === 1 ? '' : 's'} of freedom${this.app.hasInitialRates() ? ' · starts moving (initial velocities set)' : ''}`);
-      return;
-    }
-    const { T, V } = this.app.sim.energy();
-    const F = Math.hypot(...this.app.grabPull);
-    const phi = this.app.sim.constraintError();
-    const r = this.app.replay;
-    const head = r ? `${this.app.running ? 'Replaying' : 'Paused on'} ${r.label} · t = <b>${r.t.toFixed(2)}</b> of ${r.duration.toFixed(2)} s` : `${this.app.running ? 'Running' : 'Paused'} · t = <b>${this.app.sim.t.toFixed(2)} s</b>`;
-    this.show(
-      `${head} · ${this.figure('E', `E = T + V = <b>${(T + V).toFixed(4)} J</b>`)}` +
-      (this.app.sim.sys.nc ? ` · ${this.figure('phi', `max|Φ| = ${phi.toExponential(1)}`)}` : '') +
-      (this.app.grab ? ` · |F| = <b>${F.toFixed(1)} N</b>` : '') +
-      (this.app.sim.ground ? ` · ${this.app.sim.contactCount()} touching the ground` : '') +
-      (this.app.friction.enabled || this.app.sim.dissipated > 0 || this.app.sim.sys.derivation.motors.length ? this.energyText(this.app.sim) : '') +
-      ` · ${this.app.steppingText()}` +
-      (this.app.running ? ((c) => (c ? ` · ${c}` : ''))(this.app.chipsText()) : ''),
-    );
+    this.show(this.app.sim ? this.runningText(this.app.sim) : this.editingText());
+  }
+
+  /** While editing: what is drawn, its degrees of freedom, and whether it starts moving. */
+  private editingText(): string {
+    const der = this.app.derivation;
+    const dof = der ? der.coords.length - der.constraints.length : 0;
+    const moving = this.app.hasInitialRates() ? ' · starts moving (initial velocities set)' : '';
+    return `Editing · ${[...partCounts(this.app.design), `<b>${dof}</b> degree${dof === 1 ? '' : 's'} of freedom`].join(' · ')}${moving}`;
+  }
+
+  /** Running, paused or replaying: the time, and the figures. */
+  private head(sim: Simulator): string {
+    const [r, on] = [this.app.replay, this.app.running];
+    if (r) return `${on ? 'Replaying' : 'Paused on'} ${r.label} · t = <b>${r.t.toFixed(2)}</b> of ${r.duration.toFixed(2)} s`;
+    return `${on ? 'Running' : 'Paused'} · t = <b>${sim.t.toFixed(2)} s</b>`;
+  }
+
+  /** While it runs: the time, energy, constraint error, the pull, contacts, work and heat, stepping and the chips. */
+  private runningText(sim: Simulator): string {
+    const { T, V } = sim.energy();
+    const chips = this.app.running ? this.app.chipsText() : '';
+    const parts: [unknown, () => string][] = [
+      [true, () => this.figure('E', `E = T + V = <b>${(T + V).toFixed(4)} J</b>`)],
+      [sim.sys.nc, () => this.figure('phi', `max|Φ| = ${sim.constraintError().toExponential(1)}`)],
+      [this.app.grab, () => `|F| = <b>${Math.hypot(...this.app.grabPull).toFixed(1)} N</b>`],
+      [sim.ground, () => `${sim.contactCount()} touching the ground`],
+    ];
+    const worked = this.app.friction.enabled || sim.dissipated > 0 || sim.sys.derivation.motors.length;
+    return `${this.head(sim)}${parts.filter(([on]) => on).map(([, text]) => ` · ${text()}`).join('')}${worked ? this.energyText(sim) : ''} · ${this.app.steppingText()}${chips ? ` · ${chips}` : ''}`;
   }
 }
