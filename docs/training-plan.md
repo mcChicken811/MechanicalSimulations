@@ -11,7 +11,7 @@ Contents: [What the user gets](#what-the-user-gets) · [Scope](#scope) · [Princ
 The branch `training` has the chips plan's C1–C2 and the training plan's T1–T7 done, each with its tests and docs. Next:
 
 1. **The rest of the C++ engine:** ground contact, slider end stops, propellers, friction and RK45 (packages using them are refused, saying so, and train on the Node engine).
-2. **T8** (compiled equations, if needed), then the chips plan's **C3–C5** (Python programs on chips in Pyodide, the code editor, the block editor).
+2. **T8** (compiled equations, if needed). The chips plan's C3–C5 (Python programs on chips, the code editor, the block editor) are done, on the branch `chip-programs`; its reward blocks for the spec editor are not built.
 
 How to run everything: `cd web && npm run build && npx vitest run && npx playwright test`; `cd python && .venv/bin/python -m pytest -m "not slow"` (`-m slow` trains the swing-up for real, under a minute). The Python environment is `python/.venv` (git-ignored); recreate it with `python3 -m venv python/.venv && python/.venv/bin/pip install -e "python[server,onnx,test]"`, and build the C++ engine into it with `python/.venv/bin/pip install nanobind scikit-build-core && python/.venv/bin/pip install --no-build-isolation -e cpp` (CMake and a C++20 compiler; its tests are skipped without it).
 

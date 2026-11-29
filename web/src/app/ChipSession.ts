@@ -13,6 +13,8 @@ import { ChipBank, type ChipEvent, type ChipStatus } from '../mechanics/chips/Ch
 import type { ChipError, ChipRuntime, CompiledProgram } from '../mechanics/chips/runtime';
 import { chipLabel, type Design, wireName } from '../mechanics/model';
 import { compileProgram, runsInPython } from '../programs/ChipProgram';
+import { blockContext } from '../programs/blocks/blocks';
+import { manifestOf } from '../mechanics/chips/topics';
 import { PolicyRuntime } from '../programs/PolicyRuntime';
 import { ProgramTrust } from '../programs/ProgramTrust';
 import { PyodideRuntime } from '../programs/PyodideRuntime';
@@ -86,7 +88,7 @@ export class ChipSession {
   /** "chips: 0.6× real time" when the programs hold the run back; blank otherwise. */
   realTimeText(): string {
     const s = this.app.session;
-    if (!this.bank || !this.python || !s.running || !s.sim) {
+    if (!this.bank || !this.python || !s.running || !s.sim || (this.app.design.chips ?? []).some((c) => this.bank!.status(c.id) === 'loading')) {
       this.samples.length = 0;
       return '';
     }
@@ -136,7 +138,6 @@ export class ChipSession {
       ask: () => this.askUntrusted(),
       stage: (s) => {
         if (s === 'python') this.app.messages.notify('Loading Python for the chips’ programs (the first time: about 13 MB, then kept)…');
-        else if (s === 'packages') this.app.messages.notify('Loading the packages the programs import…');
       },
     }));
   }
@@ -150,11 +151,11 @@ export class ChipSession {
     return ok;
   }
 
-  /** The chips' programs a runtime can run (a block program waits for chips phase C5). */
+  /** The chips' programs, as their runtimes run them (a block program compiles as it loads). */
   private programs(d: Design): Map<number, CompiledProgram> {
     const out = new Map<number, CompiledProgram>();
     for (const c of d.chips ?? []) {
-      const p = c.program && compileProgram(c.program);
+      const p = c.program && compileProgram(c.program, c.program.kind === 'blocks' ? blockContext(d, c, manifestOf(d, c)) : undefined);
       if (p) out.set(c.id, p);
       else if (c.program) this.app.messages.notify(`Chip ${chipLabel(c.id)}'s ${c.program.kind} program cannot run in this version.`);
     }
@@ -186,7 +187,7 @@ export class ChipSession {
       const err = e.error;
       this.say(err.chip, ...(err.traceback || err.message).trimEnd().split('\n').map((text) => ({ level: 'error' as const, text })));
       this.app.programStopped(err);
-      const where = err.line ? ` at line ${err.line}` : '';
+      const where = err.line ? ` at line ${err.line}` : err.block ? ' in a block (marked in Edit blocks…)' : '';
       if (err.stuck) {
         this.app.session.pause();
         this.app.messages.notify(`Chip ${chipLabel(err.chip)}'s program stopped: ${err.message}. The run is paused; Reset, then Play, starts the programs again.`, 'error');

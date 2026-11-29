@@ -705,6 +705,47 @@ export function chipArm(): Design {
   return d;
 }
 
+/** The arm's sweep as blocks: every 20 ms, the PID target set to amplitude × sin(360° × time / period). */
+const num = (n: number) => ({ shadow: { type: 'math_number', fields: { NUM: n } } });
+const op = (OP: string, A: unknown, B: unknown) => ({ block: { type: 'math_arithmetic', fields: { OP }, inputs: { A, B } } });
+const param = (NAME: string, DEFAULT: number) => ({ block: { type: 'chip_param', fields: { NAME, DEFAULT } } });
+const ARM_BLOCKS = {
+  blocks: {
+    languageVersion: 0,
+    blocks: [
+      {
+        type: 'chip_every',
+        x: 20,
+        y: 20,
+        fields: { MS: 20 },
+        inputs: {
+          DO: {
+            block: {
+              type: 'chip_pid_set',
+              fields: { WIRE: 'pid_g1' },
+              inputs: { VALUE: op('MULTIPLY', param('amplitude', 34), { block: { type: 'math_trig', fields: { OP: 'SIN' }, inputs: { NUM: op('MULTIPLY', num(360), op('DIVIDE', { block: { type: 'chip_time' } }, param('period', 4))) } } }) },
+            },
+          },
+        },
+      },
+      {
+        type: 'chip_every',
+        x: 20,
+        y: 160,
+        fields: { MS: 1000 },
+        inputs: { DO: { block: { type: 'chip_say', inputs: { VALUE: { block: { type: 'text_join', extraState: { itemCount: 2 }, inputs: { ADD0: { shadow: { type: 'text', fields: { TEXT: 'error (°): ' } } }, ADD1: { block: { type: 'math_round', fields: { OP: 'ROUND' }, inputs: { NUM: { block: { type: 'chip_pid_get', fields: { WIRE: 'pid_g1', FIELD: 'error' } } } } } } } } } } } } },
+      },
+    ],
+  },
+};
+
+/** The robot-arm joint swept by a chip's block program (the same sweep as the Python one). */
+export function chipArmBlocks(): Design {
+  const d = chipArm();
+  d.chips![0].program = { kind: 'blocks', workspace: ARM_BLOCKS };
+  return d;
+}
+
 /** The car's program: holds its wheel's speed, and says when its wire snaps. */
 const CAR_PROGRAM = `"""Drives the car at a steady speed until its wire snaps (then the motor is cut off)."""
 
@@ -1246,6 +1287,7 @@ export const presets: Preset[] = [
   { name: 'Pendulum to swing up, with a chip for training', group: 'Basics', build: () => swingUpPendulum() },
   { name: 'Motor car with cruise control (PID on its speed)', group: 'Basics', build: () => cruiseCar(), follow: true },
   { name: 'Robot-arm joint swept by a chip’s Python program', group: 'Basics', build: () => chipArm() },
+  { name: 'Robot-arm joint swept by a chip’s block program', group: 'Basics', build: () => chipArmBlocks() },
   { name: 'Motor car driven by a chip until its wire snaps', group: 'Basics', build: () => chipCar(), follow: true },
   {
     name: 'Pendulum on a vertical rail',
@@ -1298,6 +1340,7 @@ const DESCRIPTIONS: Record<string, string> = {
   "Robot-arm joint held by a PID controller": "A motor on a fixed axle holds an arm at the angle its lever sets, through a PID controller, against gravity and a swinging forearm.",
   "Motor car with cruise control (PID on its speed)": "The motor car with a PID controller holding its speed over the hills.",
   'Robot-arm joint swept by a chip’s Python program': "The robot-arm joint with a chip in place of its lever: the chip's Python program (a ROS 2 node) sets the PID controller's target to a sine, and logs how far the arm lags. Its amplitude and period are parameters, set in the chip's inspector.",
+  'Robot-arm joint swept by a chip’s block program': "The same sweep built from blocks, Scratch-style: every 20 ms the PID controller's target is set to amplitude × sin(360° × time ÷ period), and once a second the chip says how far the arm lags. Blocks work in degrees; Edit blocks… opens them.",
   'Motor car driven by a chip until its wire snaps': "The motor car driven by a chip on the ground: its Python program holds the wheel's speed through the motor's state. The wire is 4 m long, so it snaps as the car drives away; the program is told, and the motor, cut off, stops pulling.",
   "Pendulum on a vertical rail": "A pendulum hanging from a block that slides on a vertical rail."
 };

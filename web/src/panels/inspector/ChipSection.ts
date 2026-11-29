@@ -9,7 +9,8 @@
 import type { Inspector, InspectorApp } from './Inspector';
 import { manifestOf } from '../../mechanics/chips/topics';
 import { bodyName, chipLabel, type DChip, type DProgram, gearLabel, pointLabel, wireName, type DWire } from '../../mechanics/model';
-import { declaredParameters, fromBase64, policyDoc, pythonTemplate, toBase64 } from '../../programs/ChipProgram';
+import { fromBase64, policyDoc, programParameters, pythonTemplate, toBase64 } from '../../programs/ChipProgram';
+import { blocksTemplate } from '../../programs/blocks/blocks';
 import { esc } from '../../ui/dom';
 import { pickFile, pickManyFiles, saveBytes } from '../../ui/files';
 
@@ -43,6 +44,7 @@ export class ChipSection {
   private programText(p: DProgram | null): string {
     if (!p) return '<span class="muted">none</span>';
     if (p.kind === 'python') return `Python <span class="muted">(${esc(p.fileName ?? 'written here')}, ${p.source.split('\n').length} lines)</span>`;
+    if (p.kind === 'blocks') return `blocks <span class="muted">(${(JSON.stringify(p.workspace).match(/"type":/g) ?? []).length} blocks)</span>`;
     const doc = policyDoc(p);
     if (!doc) return esc(`${p.kind} program`);
     return `policy <span class="muted">(${esc(doc.algorithm.toUpperCase())}${doc.trainedSteps !== undefined ? `, ${doc.trainedSteps.toLocaleString()} steps` : ''}${doc.evalReturn !== undefined ? `, evaluation return ${doc.evalReturn.toFixed(1)}` : ''}; observes ${doc.observations.length}, commands ${doc.actions.map((a) => esc(a.topic)).join(', ')})</span>`;
@@ -53,7 +55,7 @@ export class ChipSection {
     const p = c.program;
     const py = p?.kind === 'python';
     return [
-      py ? '<button id="i-editprog" title="Write the program in the program panel">Edit program…</button>' : '<button id="i-newprog" title="A new Python program for this chip: a ROS 2 node with its topics, to fill in">New Python program</button>',
+      py ? '<button id="i-editprog" title="Write the program in the program panel">Edit program…</button>' : p?.kind === 'blocks' ? '<button id="i-editprog" title="Build the program from blocks in the program panel">Edit blocks…</button>' : '<button id="i-newprog" title="A new Python program for this chip: a ROS 2 node with its topics, to fill in">New Python program</button> <button id="i-newblocks" title="A new block program for this chip: built from blocks, Scratch-style">New block program</button>',
       '<button id="i-uploadprog" title="Put a Python program (.py) from a file on this chip">Upload .py…</button>',
       py ? '<button id="i-downloadprog" title="Save this program as a .py file">Download .py</button>' : '',
       '<button id="i-loadpolicy" title="Put a trained policy on this chip: choose its .json and .npz (a checkpoint of a training run)">Load policy files…</button>',
@@ -61,12 +63,12 @@ export class ChipSection {
     ].join(' ');
   }
 
-  /** A Python program's attached files and parameters. */
-  private pythonDetails(p: Extract<DProgram, { kind: 'python' }>): string {
+  /** A program's attached files (Python's) and parameters. */
+  private programDetails(p: DProgram): string {
     const files = p.attachments ?? [];
-    const params = declaredParameters(p.source);
+    const params = programParameters(p);
     return `
-      <div class="field"><span>Files</span><span>${files.map((a) => `<span class="chip-file">${esc(a.name)} <span class="muted">${sizeText(Math.floor((a.data.length * 3) / 4))}</span> <button data-unattach="${esc(a.name)}" title="Remove this file">×</button></span>`).join(' ')} <button id="i-attach" title="Attach files the program reads by name (data, weights): open('name') or linkage.attachment('name')">Attach files…</button></span></div>
+      ${p.kind !== 'python' ? '' : `<div class="field"><span>Files</span><span>${files.map((a) => `<span class="chip-file">${esc(a.name)} <span class="muted">${sizeText(Math.floor((a.data.length * 3) / 4))}</span> <button data-unattach="${esc(a.name)}" title="Remove this file">×</button></span>`).join(' ')} <button id="i-attach" title="Attach files the program reads by name (data, weights): open('name') or linkage.attachment('name')">Attach files…</button></span></div>`}
       ${params.map((q) => `<label class="field">${esc(q.name)}<input type="text" data-param="${esc(q.name)}" value="${esc(p.parameters?.[q.name] ?? '')}" placeholder="${esc(q.default || 'its default')}" title="Parameter ${esc(q.name)}: blank for its default (${esc(q.default || 'none')})"></label>`).join('')}`;
   }
 
@@ -100,7 +102,7 @@ export class ChipSection {
       <label class="field">Program rate (Hz)<input id="i-rate" type="number" min="1" max="1000" step="10" value="${c.rateHz}" ${disabled}></label>
       <div class="field"><span>Program</span><span>${this.programText(p)}</span></div>
       <div class="field"><span></span><span>${this.programButtons(c)}</span></div>
-      ${p?.kind === 'python' ? this.pythonDetails(p) : ''}
+      ${p && p.kind !== 'policy' ? this.programDetails(p) : ''}
       ${running && p && p.kind !== 'policy' ? '<p class="muted">Changes to the program apply at the next Play.</p>' : ''}
       ${p && p.kind !== 'policy' ? `<div class="field"><span>Console</span><span><button id="i-clearconsole" title="Clear the console">Clear</button></span></div><pre id="i-console" class="chip-console" data-chip="${id}">${this.consoleHtml(id)}</pre>` : ''}
       <div class="field"><span>Wires</span><span>${wires.length ? '' : '<span class="muted">none</span> '}<button id="i-wire" ${disabled}>Run a wire…</button></span></div>
@@ -134,6 +136,10 @@ export class ChipSection {
     el.querySelector('#i-noprogram')?.addEventListener('click', () => this.setProgram(c, null));
     el.querySelector('#i-newprog')?.addEventListener('click', () => {
       this.setProgram(c, { kind: 'python', source: pythonTemplate(manifestOf(d, c)) });
+      this.app.editProgram(id);
+    });
+    el.querySelector('#i-newblocks')?.addEventListener('click', () => {
+      this.setProgram(c, { kind: 'blocks', workspace: blocksTemplate(manifestOf(d, c)) });
       this.app.editProgram(id);
     });
     el.querySelector('#i-editprog')?.addEventListener('click', () => this.app.editProgram(id));

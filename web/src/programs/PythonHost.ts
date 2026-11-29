@@ -30,7 +30,7 @@ export interface ChipLoad {
 interface TickJson {
   write: (number | null)[];
   logs: ChipLog[];
-  error: (ChipError & { line: number | null }) | null;
+  error: (ChipError & { line: number | null; block: string | null }) | null;
 }
 
 /** The host on an interpreter. */
@@ -84,7 +84,7 @@ export class PythonHost {
       const out = JSON.parse(this.host.tick(chip, input.t, reads, JSON.stringify(input.snapped))) as TickJson;
       res.outputs.set(chip, { write: Float64Array.from(out.write, (v) => (v === null ? NaN : v)) });
       res.logs.push(...out.logs);
-      if (out.error) res.errors.push({ chip, message: out.error.message, traceback: out.error.traceback, ...(out.error.line ? { line: out.error.line } : {}) });
+      if (out.error) res.errors.push({ chip, message: out.error.message, traceback: out.error.traceback, ...(out.error.block ? { block: out.error.block } : out.error.line ? { line: out.error.line } : {}) });
     }
     return res;
   }

@@ -40,6 +40,8 @@ import { Deriver, errorText } from './app/Deriver';
 import { chipLabel, cloneDesign, type DChip, type Design, type DProgram } from './mechanics/model';
 import type { ChipError } from './mechanics/chips/runtime';
 import { ProgramPanel } from './panels/program/ProgramPanel';
+import { BlockEditorView } from './panels/program/BlockEditorView';
+import { blockContext } from './programs/blocks/blocks';
 import { ChipSession } from './app/ChipSession';
 import { SimulationSession } from './app/SimulationSession';
 import { $, esc } from './ui/dom';
@@ -633,6 +635,7 @@ const programPanel: ProgramPanel = new ProgramPanel({
   get manifest() { return (c: DChip) => manifestOf(doc.design, c); },
   get running() { return () => !!session.sim; },
   get console() { return (chip: number) => chipSession.console(chip); },
+  get editorFor() { return (p: DProgram, c: DChip) => (p.kind === 'blocks' ? new BlockEditorView(blockContext(doc.design, c, manifestOf(doc.design, c))) : null); },
   get commit() {
     return (chip: number, p: DProgram) => {
       const c = doc.design.chips?.find((x) => x.id === chip);

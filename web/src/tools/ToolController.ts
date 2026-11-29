@@ -201,7 +201,7 @@ export class ToolController {
     this.toolKeys = { v: 'select', i: 'initial', u: 'dimension', b: 'bar', k: 'rack', s: 'spring', g: 'gear', w: 'wheel', p: 'propeller', m: 'mass', l: 'lockGear', o: 'motor', e: 'lever', c: 'pid', j: 'join', f: 'pin', x: 'slider', n: 'free', d: 'delete', h: 'chip', t: 'wire' };
     window.addEventListener('keydown', (e) => {
       const target = e.target as HTMLElement;
-      if (target.closest('input, select, textarea')) return;
+      if (target.closest('input, select, textarea, [data-own-keys]')) return; // (an editor's keys are its own)
       if (this.app.galleryCtl.gallery.isOpen || document.querySelector('.dialog-backdrop')) return; // the gallery and dialogs have their own keys
       if (this.app.bgEditor.active) {
         if (this.app.bgEditor.key(e)) e.preventDefault(); // Esc leaves, Delete removes the chosen image

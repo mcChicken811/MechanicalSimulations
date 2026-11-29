@@ -254,6 +254,44 @@ test('the code editor: editing and saving a program, undo, completion, and an er
   expect(errors).toEqual([]);
 });
 
+test('the block editor: a new block program, its toolbox, running blocks, and a block whose wire has gone', async ({ page }) => {
+  test.setTimeout(90_000);
+  await servePyodide(page);
+  const errors = await open(page);
+  // the arm example's blocks run: the chip says how far the arm lags
+  await openExample(page, presets.findIndex((p) => p.name.startsWith('Robot-arm joint swept by a chip’s block')));
+  await lab(page, (l) => l.select({ kind: 'chip', id: 0 }));
+  await page.locator('#i-editprog').click();
+  const panel = page.locator('#program-panel');
+  await expect(panel.locator('.blocklySvg')).toBeVisible({ timeout: 20_000 });
+  await expect(panel).toContainText('set PID');
+  await page.mouse.click(700, 700);
+  await page.keyboard.press('Space');
+  await expect(panel.locator('.pp-console')).toContainText('error (°):', { timeout: 30_000 });
+  await page.keyboard.press('r');
+  await panel.locator('.pp-close').click();
+  // a new block program on the swing-up's chip: every tick, its motor's torque; the toolbox has the chip's blocks
+  await openExample(page, presets.findIndex((p) => p.name.startsWith('Pendulum to swing up')));
+  await lab(page, (l) => l.select({ kind: 'chip', id: 0 }));
+  await page.locator('#i-newblocks').click();
+  await expect(panel.locator('.blocklySvg')).toBeVisible();
+  await expect(panel).toContainText('set motor');
+  await panel.locator('.blocklyToolboxCategory', { hasText: 'PID' }).click();
+  await expect(panel.locator('.blocklyFlyout:not(.blocklyTrashcanFlyout)')).toContainText('set PID');
+  await panel.locator('.pp-close').click();
+  expect(await lab(page, (l) => l.design.chips![0].program?.kind)).toBe('blocks');
+  // its motor's wire deleted: the block is marked, and the run says where
+  await lab(page, (l) => (l.design.wires = l.design.wires!.filter((w) => w.to.kind !== 'motor')));
+  await page.locator('#i-editprog').click();
+  await page.mouse.click(700, 700);
+  await page.keyboard.press('Space');
+  await expect(panel.locator('.pp-error')).toContainText('Stopped in the marked block', { timeout: 30_000 });
+  await expect(panel.locator('.pp-error')).toContainText('motor_g1, which chip C1 no longer has');
+  await expect(page.locator('#hint')).toContainText('in a block');
+  await page.keyboard.press('r');
+  expect(errors).toEqual([]);
+});
+
 test('exporting a mechanism package for training', async ({ page }) => {
   const errors = await open(page);
   await openExample(page, 0);

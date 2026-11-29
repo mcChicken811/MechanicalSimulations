@@ -8,6 +8,8 @@
 import type { CompiledProgram } from '../mechanics/chips/runtime';
 import type { DProgram } from '../mechanics/model';
 import { type ChipManifest, readTopics, type Topic, writeTopics } from '../mechanics/chips/topics';
+import { type BlockContext, blockParameters, compileBlocks, failingProgram } from './blocks/blocks';
+import { loadBlockly } from './blocks/loadBlockly';
 import type { PolicyDoc } from './PolicyNetwork';
 
 /** Bytes as base64 (in pieces, so large files don't overflow the call stack). */
@@ -41,16 +43,39 @@ export function policyDoc(p: DProgram | null): PolicyDoc | null {
   }
 }
 
-/** A program as a runtime runs it: its source, its files as bytes, its parameters. Null for a kind with no runtime yet (blocks). */
-export function compileProgram(p: DProgram): CompiledProgram | null {
+/**
+ * A program as a runtime runs it: its source, its files as bytes, its parameters. A block program
+ * compiles to Python when it is about to run (`prepare`: Blockly loads first), for its chip
+ * (`blocks`); null without that.
+ */
+export function compileProgram(p: DProgram, blocks?: BlockContext): CompiledProgram | null {
   const attachments = (p.attachments ?? []).map((a) => ({ name: a.name, data: fromBase64(a.data) }));
   if (p.kind === 'policy') return { source: '', attachments };
   if (p.kind === 'python') return { source: p.source, attachments, params: { ...p.parameters } };
-  return null;
+  if (!blocks) return null;
+  const out: CompiledProgram = {
+    source: '',
+    attachments,
+    params: { ...p.parameters },
+    async prepare() {
+      const { B, py } = await loadBlockly();
+      try {
+        out.source = compileBlocks(B, py, p.workspace, blocks);
+      } catch (e) {
+        out.source = failingProgram(e); // (stops on its block when it runs)
+      }
+    },
+  };
+  return out;
 }
 
 /** Which runtime runs a kind of program: policies in TypeScript, the rest in Python. */
 export const runsInPython = (p: DProgram) => p.kind !== 'policy';
+
+/** The parameters a program declares (in Python, or as parameter blocks), with their defaults. */
+export function programParameters(p: DProgram): { name: string; default: string }[] {
+  return p.kind === 'python' ? declaredParameters(p.source) : p.kind === 'blocks' ? blockParameters(p.workspace) : [];
+}
 
 /** The parameters a Python program declares (`declare_parameter('name', default)`), with their defaults as written. */
 export function declaredParameters(source: string): { name: string; default: string }[] {

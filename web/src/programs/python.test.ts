@@ -5,7 +5,9 @@ import type { TickInputs } from '../mechanics/chips/runtime';
 import { type ChipManifest, manifestOf } from '../mechanics/chips/topics';
 import { RunCore } from '../mechanics/run/RunCore';
 import { defaultFriction } from '../mechanics/simulate';
-import { chipArm, chipCar, swingUpPendulum } from '../ui/presets';
+import { chipArm, chipArmBlocks, chipCar, swingUpPendulum } from '../ui/presets';
+import type { Design, DProgram } from '../mechanics/model';
+import { blockContext, compileBlocks, failingProgram } from './blocks/blocks';
 import { compileProgram, pythonTemplate } from './ChipProgram';
 import { FakeRuntime } from './FakeRuntime';
 import { type ChipLoad, PythonHost, PythonHostRuntime } from './PythonHost';
@@ -194,25 +196,26 @@ rclpy.init(); rclpy.spin(PD())
   });
 });
 
-describe('the examples’ programs, and a new program', () => {
-  /** Run a design for `seconds` with its chips' Python programs; the core, the bank's events and the console. */
-  function runDesign(d: ReturnType<typeof chipArm>, seconds: number) {
-    const core = RunCore.derive(d, { gravity: 9.81, damping: 0, friction: defaultFriction() });
-    const programs = new Map(d.chips!.map((c) => [c.id, compileProgram(c.program!)!]));
-    const bank = new ChipBank(core.design, core.sim, new PythonHostRuntime(host), programs);
-    const events: ChipEvent[] = [];
-    bank.on((e) => events.push(e));
-    const h = 0.001;
-    const track: [number, number][] = [];
-    for (let i = 0; i < seconds / h; i++) {
-      expect(bank.before(core.sim, h)).toBe(true);
-      core.sim.step(h);
-      if (i % 100 === 0) track.push([core.sim.t, core.sim.q[0]]);
-    }
-    host.reset();
-    return { core, events, track, logs: events.flatMap((e) => (e.kind === 'log' ? [e.log.text] : [])), errors: events.flatMap((e) => (e.kind === 'error' ? [e.error.message] : [])) };
+/** Run a design for `seconds` with its chips' Python programs; the core, the bank's events, the console, the errors. */
+function runDesign(d: Design, seconds: number) {
+  const core = RunCore.derive(d, { gravity: 9.81, damping: 0, friction: defaultFriction() });
+  const programs = new Map(d.chips!.map((c) => [c.id, compileProgram(c.program!)!]));
+  const bank = new ChipBank(core.design, core.sim, new PythonHostRuntime(host), programs);
+  const events: ChipEvent[] = [];
+  bank.on((e) => events.push(e));
+  const h = 0.001;
+  const track: [number, number][] = [];
+  for (let i = 0; i < seconds / h; i++) {
+    expect(bank.before(core.sim, h)).toBe(true);
+    core.sim.step(h);
+    if (i % 100 === 0) track.push([core.sim.t, core.sim.q[0]]);
   }
+  host.reset();
+  const errs = events.flatMap((e) => (e.kind === 'error' ? [e.error] : []));
+  return { core, events, track, logs: events.flatMap((e) => (e.kind === 'log' ? [e.log.text] : [])), errors: errs.map((e) => e.message), blockErrors: errs.map((e) => ({ block: e.block, message: e.message })) };
+}
 
+describe('the examples’ programs, and a new program', () => {
   it('the arm follows the sine its program sets as its PID target', () => {
     const { errors, logs, core, track } = runDesign(chipArm(), 4);
     expect(errors).toEqual([]);
@@ -235,5 +238,67 @@ describe('the examples’ programs, and a new program', () => {
     expect(out.flatMap((o) => o.errors)).toEqual([]);
     expect(logs).toEqual([]);
     expect(out[1].write).toEqual([0]);
+  });
+});
+
+describe('block programs', () => {
+  /** A design's block program compiled with Blockly (in Node), and run. */
+  async function runBlocks(d: Design, seconds: number) {
+    const B = await import('blockly');
+    const { pythonGenerator } = await import('blockly/python');
+    const c = d.chips![0];
+    const program = c.program as Extract<DProgram, { kind: 'blocks' }>;
+    let source: string;
+    try {
+      source = compileBlocks(B, pythonGenerator, program.workspace, blockContext(d, c, manifestOf(d, c)));
+    } catch (e) {
+      source = failingProgram(e);
+    }
+    c.program = { kind: 'python', source };
+    return { source, ...runDesign(d, seconds) };
+  }
+
+  /** The arm with these blocks (and variables) on its chip. */
+  const withBlocks = (blocks: unknown[], variables: { name: string; id: string }[] = []): Design => {
+    const d = chipArm();
+    d.chips![0].program = { kind: 'blocks', workspace: { blocks: { languageVersion: 0, blocks }, variables } };
+    return d;
+  };
+  const num = (NUM: number) => ({ block: { type: 'math_number', fields: { NUM } } });
+  const say = (block: unknown, id?: string) => ({ type: 'chip_say', ...(id ? { id } : {}), inputs: { VALUE: { block } } });
+
+  it('sweep the arm as the same program in Python does, in degrees', async () => {
+    const { errors, logs, track, source } = await runBlocks(chipArmBlocks(), 3);
+    expect(errors).toEqual([]);
+    expect(source).toContain("p.set_pid('pid_g1', ");
+    expect(logs[0]).toMatch(/^error \(°\): -?\d+$/);
+    expect(Math.max(...track.map(([, q]) => q)) - Math.min(...track.map(([, q]) => q))).toBeGreaterThan(0.5);
+  });
+
+  it('share variables between events, run only blocks under an event, and start with the first readings', async () => {
+    const { logs, errors } = await runBlocks(
+      withBlocks(
+        [
+          { type: 'chip_on_start', x: 0, y: 0, inputs: { DO: { block: { type: 'variables_set', fields: { VAR: { id: 'n' } }, inputs: { VALUE: num(10) }, next: { block: say({ type: 'chip_pid_get', fields: { WIRE: 'pid_g1', FIELD: 'measurement' } }) } } } } },
+          { type: 'chip_every', x: 0, y: 200, fields: { MS: 40 }, inputs: { DO: { block: { type: 'math_change', fields: { VAR: { id: 'n' } }, inputs: { DELTA: num(1) }, next: { block: say({ type: 'variables_get', fields: { VAR: { id: 'n' } } }) } } } } },
+          { ...say({ type: 'text', fields: { TEXT: 'loose: never said' } }), x: 300, y: 0 },
+        ],
+        [{ name: 'n', id: 'n' }],
+      ),
+      0.1,
+    );
+    expect(errors).toEqual([]);
+    expect(logs[0]).toMatch(/^-?\d+(\.\d+)?$/); // (the arm's angle at the start, in degrees)
+    expect(logs.slice(1, 3)).toEqual(['11', '12']);
+    expect(logs).not.toContain('loose: never said');
+  });
+
+  it('stop on the block that failed, and on a block whose wire has gone', async () => {
+    const divide = { type: 'math_arithmetic', fields: { OP: 'DIVIDE' }, inputs: { A: num(1), B: num(0) } };
+    const zero = await runBlocks(withBlocks([{ type: 'chip_every', x: 0, y: 0, fields: { MS: 20 }, inputs: { DO: { block: say(divide, 'divide') } } }]), 0.1);
+    expect(zero.blockErrors).toEqual([{ block: 'divide', message: 'ZeroDivisionError: division by zero' }]);
+    const gone = await runBlocks(withBlocks([{ type: 'chip_every', x: 0, y: 0, fields: { MS: 20 }, inputs: { DO: { block: { type: 'chip_motor_set', id: 'motor', fields: { WIRE: 'motor_g7' }, inputs: { VALUE: num(1) } } } } }]), 0.1);
+    expect(gone.blockErrors[0].block).toBe('motor');
+    expect(gone.blockErrors[0].message).toMatch(/uses wire motor_g7, which chip C1 no longer has/);
   });
 });

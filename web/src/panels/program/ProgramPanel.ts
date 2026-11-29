@@ -28,7 +28,7 @@ export interface ProgramPanelApp {
   /** Put an edited program on its chip: one undo step, trusted. */
   readonly commit: (chip: number, program: DProgram) => void;
   /** The editor for a kind of program (blocks come with the block editor). */
-  readonly editorFor?: (p: DProgram) => ProgramEditor | null;
+  readonly editorFor?: (p: DProgram, chip: DChip) => ProgramEditor | null;
 }
 
 /** The program panel. */
@@ -47,12 +47,12 @@ export class ProgramPanel {
     this.el.id = 'program-panel';
     this.el.className = 'panel';
     this.el.hidden = true;
+    this.el.dataset.ownKeys = ''; // (keys typed here are not the app's shortcuts; Blockly's own still reach the document)
     this.el.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         this.commit();
       }
-      e.stopPropagation(); // (keys typed here are not the app's shortcuts)
     });
     this.el.addEventListener('focusout', (e) => {
       if (!this.el.contains(e.relatedTarget as Node | null)) this.commit();
@@ -69,7 +69,7 @@ export class ProgramPanel {
     const c = this.app.chips().find((x) => x.id === chip);
     if (!c?.program || c.program.kind === 'policy') return;
     this.close();
-    const editor = this.app.editorFor?.(c.program) ?? (c.program.kind === 'python' ? new CodeEditorView() : null);
+    const editor = this.app.editorFor?.(c.program, c) ?? (c.program.kind === 'python' ? new CodeEditorView() : null);
     if (!editor) return;
     this.chip = chip;
     this.editor = editor;
@@ -87,7 +87,7 @@ export class ProgramPanel {
     this.el.querySelector('.pp-save')!.addEventListener('click', () => this.commit());
     this.el.querySelector('.pp-close')!.addEventListener('click', () => this.close());
     await editor.mount(this.el.querySelector<HTMLElement>('.pp-editor')!, c.program, this.app.manifest(c), () => {
-      this.changed = true;
+      this.changed = JSON.stringify(editor.program()) !== this.committed; // (an editor may report changes as it loads)
       this.state();
     });
     this.consoleChanged(chip);

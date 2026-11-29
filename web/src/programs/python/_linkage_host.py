@@ -56,6 +56,7 @@ class Chip:
         self.logs = []
         self.line = ""
         self.error = None
+        self.block = None  # the block running, in a block program (set by linkage_blocks._b)
         self.reported = False  # (an error is told once, at the tick after it happened, or the first after loading)
 
     def log(self, level, text):
@@ -147,7 +148,7 @@ def _error(c, e):
     message = "".join(traceback.format_exception_only(type(e), e)).strip()
     if isinstance(e, ModuleNotFoundError) and e.name and e.name.split(".")[0].endswith(("_msgs", "_srvs")):
         message += " (a chip has std_msgs, sensor_msgs and linkage_msgs)"
-    return {"chip": c.id, "message": message, "traceback": "Traceback (most recent call last):\n" + text, "line": line}
+    return {"chip": c.id, "message": message, "traceback": "Traceback (most recent call last):\n" + text, "line": line, "block": c.block}
 
 
 def begin(seed: int) -> None:
@@ -228,6 +229,7 @@ def tick(cid: int, t: float, reads_json: str, snapped_json: str) -> str:
     c = chips[cid]
     c.t = t
     c.tick_no += 1
+    c.block = None
     if c.error is None and not c.shut:
         current = c
         os.chdir(c.folder)

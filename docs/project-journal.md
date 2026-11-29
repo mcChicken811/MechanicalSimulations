@@ -289,6 +289,12 @@ Each bug with its symptom, its cause and the fix.
 
 ### Saturday 29 November: chips and training
 
+**02:50 · The block editor (chips plan, phase C5)** → [docs/project-description.md](project-description.md#chips-and-wires), [docs/programmable-chips-plan.md](programmable-chips-plan.md#as-built)
+- **New block program** and **Edit blocks…**: Blockly (`zelos`, Scratch-style) in the program panel, with the chip's blocks (events, motors, PID controllers, sensors, time, wires, the console, parameters) and Blockly's own. Block programs compile to Python as they run (calls of `linkage_blocks`), never shown or saved; blocks use degrees and rpm; an error marks the block it happened in, found from the statement prefix each block's code starts with. Blockly loads, by script tag, the first time it is needed.
+- Example: *Robot-arm joint swept by a chip's block program*, the Python example's sweep as blocks.
+- Fixed on the way: the program panel stopped keys from reaching the document, so Blockly's own (Delete, copy, paste) would not have worked; the app's shortcuts now skip elements marked `data-own-keys` instead. The panel showed "changed" as Blockly loaded, and the status bar showed the chips holding the run back while Python was still loading.
+- Tests: 274 unit (4 new: block programs compiled with Blockly in Node and run), 60 in the browser (2 new: the block editor, its toolbox, the example's blocks running, a block whose wire has gone; the example).
+
 **02:35 · The code editor (chips plan, phase C4)** → [docs/project-description.md](project-description.md#chips-and-wires), [docs/code-structure.md](code-structure.md#panels-the-page)
 - **Edit program…** (and **New Python program**) opens the program panel: CodeMirror 6 with Python's highlighting and indentation, completion of the chip's topic names in strings and of message fields and node methods after a dot, and the chip's console under it. It floats, resizes, stays open while running, and keeps edits (one undo step each) on Ctrl/⌘+S, on leaving it and on closing; while running it says edits apply at the next Play. A program's error marks its line.
 - The page grows to 1.8 MB with CodeMirror inside it (a page opened from disk cannot load module chunks from files beside it).
