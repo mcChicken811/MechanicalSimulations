@@ -1,6 +1,6 @@
 # Code structure
 
-How the web app's source in `web/src/` fits together: which modules exist, what each one is for, and how they depend on each other. It reflects the code as of 28 November 2026, after the refactoring described in [refactoring-proposal.md](refactoring-proposal.md): 109 modules (about 25,400 lines) plus 15 unit-test files and the browser smoke test.
+How the web app's source in `web/src/` fits together: which modules exist, what each one is for, and how they depend on each other. It reflects the code as of 28 November 2026, after the refactoring described in [refactoring-proposal.md](refactoring-proposal.md): 118 modules (about 26,300 lines) plus 16 unit-test files and the browser smoke test.
 
 The diagrams are written in Mermaid, which GitHub renders. In VS Code they need a Mermaid preview extension.
 
@@ -83,6 +83,7 @@ Imports flow one way, from the top of this list to the bottom:
 | State and lifecycle | `app/` | `mechanics/`, `render/` (types), `audio/` (types), `ui/` | `tools/`, `panels/` (except types of what it is given) |
 | Drawing and sound | `render/`, `background/`, `audio/` | `mechanics/` (mostly types) | `app/`, `tools/`, `panels/` |
 | Widgets and data | `ui/` | `mechanics/`, `cas/` (typesetting) | `app/`, `tools/`, `panels/` |
+| Chip programs | `programs/` | `mechanics/` (the runtime contract, manifests) | `app/`, `tools/`, `panels/`, `render/`; the DOM (a `Worker` at most) |
 | Physics | `mechanics/` | `cas/` | anything with a DOM |
 | Algebra | `cas/` | nothing | anything else |
 
@@ -132,6 +133,8 @@ flowchart LR
 - **Deriving** (`mechanics/derive.ts`, run by `Deriver`) picks generalized coordinates, builds T and V as symbolic polynomials, and adds the constraints. `Deriver` runs it in slices behind the equations panel's progress fill, then typesets the result.
 - **Compiling** (`NumericSystem`) turns the symbols into plain JavaScript with `cas/codegen`, so a step costs no algebra.
 - **Simulating** (`Simulator`) solves M·q̈ = f + Q + Φ_qᵀλ. Each kind of generalized force is a class of its own in `mechanics/simulate/`, which the simulator calls in turn; `Stepper` holds the integrators (Runge–Kutta tableaux, symplectic Euler and Verlet, adaptive RK45). The simulator keeps the state, the KKT solve, the energy bookkeeping and its public API. Stepping makes no garbage (its buffers are reused): it runs a thousand times a second.
+- **Setting up** (`RunCore`): the simulator from the derivation, with the run's settings, the initial rates and the PID controllers; the same for the app and a run without the page. Its reset puts the parameters back (commands change them), so a run can start over without compiling again.
+- **Chips** (`ChipBank`, the run's step gate): before every step, the wires are measured; at each chip's ticks its readings go to its runtime and its commands come back, and the run does not step past a tick until they have.
 - **Pacing** (`SimulationSession.advance`): each frame runs the whole steps of real time since the last (at most 0.1 s of them) and keeps the remainder; the parts are drawn at the frame's own time, the state carried on by q̇ over that remainder (`Simulator.drawnState`). The real time a frame stands for comes from `FrameClock`: the display's refresh period, learned, in whole periods locked to the clock, not the frame callback's stamp (which wanders by milliseconds in Safari). Starting a run reuses the background derivation when it is of the design as it is (`Deriver.now`).
 - **Analysing** is done from the record. `ForceAnalysis` reconstructs every joint force by inverse dynamics at any recorded frame; `BeamAnalysis` turns a bar's loads into axial force, shear, bending moment and deflection; `SimulationSession` breaks bars past the threshold and carries the run on with the pieces.
 
@@ -199,7 +202,8 @@ Sizes are lines of code.
 | Module | Lines | Role |
 |---|---:|---|
 | `DesignDocument.ts` | 149 | The design as a document: kept in the browser, brought up to date when read (`normaliseDesign`), its undo history, whether it is saved, its title |
-| `SimulationSession.ts` | 367 | A run: start, play and pause, step in real time, rebuild on a setting change, break bars and carry on, watch the chips' wires every step, stop; its events |
+| `SimulationSession.ts` | 348 | A run: start, play and pause, step in real time through its step gate (the chips' ticks), rebuild on a setting change, break bars and carry on, stop; its events. The run's setup is its `RunCore` |
+| `ChipSession.ts` | 83 | The page's side of the chips: makes the run's `ChipBank` and puts it in as the step gate, follows rebuilds, shows what happens (snapped wires, errors) and the status lights |
 | `Deriver.ts` | 166 | The current derivation, worked out after each edit (or at once for Play), and typesetting it into the equations panel |
 | `History.ts` | 78 | The run's record, frame by frame, for graphs and the joint forces |
 | `ForceAnalysis.ts` | 227 | Joint forces and loads at any recorded frame, their names and measures, the free-body diagram's arrows |
@@ -207,7 +211,7 @@ Sizes are lines of code.
 | `Viewport.ts` | 88 | The view's scale and origin, the window's size, fitting and following |
 | `SelectionModel.ts` | 34 | The selected part, the hover, the parts chosen together, the clipboard |
 | `JointTrail.ts` | 66 | The selected joint's path while it runs |
-| `FrameLoop.ts` | 217 | The frame loop and the scene it draws |
+| `FrameLoop.ts` | 221 | The frame loop and the scene it draws |
 | `FrameClock.ts` | 95 | The time each frame stands for: whole refresh periods, locked to the clock |
 
 ### `tools/`: input
@@ -222,11 +226,11 @@ Sizes are lines of code.
 | `JoinTool.ts` | 62 | Joining two bodies into one, or separating them |
 | `ConstrainTool.ts` | 193 | The Pin and Slider tools in steps, and Free joint |
 | `DimensionTool.ts` | 151 | Showing and dragging dimensions, and their decimals |
-| `InitialStateTool.ts` | 321 | Setting the initial pose and rates through the equations of motion |
+| `InitialStateTool.ts` | 314 | Setting the initial pose and rates through the equations of motion |
 | `PartTools.ts` | 155 | The one-click tools: delete, mass, motor, lever, PID, lock gear, free (a chip-driven motor takes no lever or controller) |
 | `RunTool.ts` | 112 | Pulling parts and choosing what to measure while it runs or is paused |
 | `DuplicatePlacement.ts` | 84 | A copy (duplicate or import) following the mouse until placed |
-| `PidControllers.ts` | 165 | Choosing a controller's sensor; the controller specs the simulator runs |
+| `PidControllers.ts` | 143 | Choosing a controller's sensor; the live text the inspector shows (the specs the simulator runs are `mechanics/run/controllerSpecs`) |
 | `ChipTool.ts` | 56 | Putting a chip on the body clicked (a bar, gear, wheel, propeller, motor housing) or on the ground |
 | `WireTool.ts` | 157 | Running wires from a chip to a motor, a PID controller or a part to sense; one driver per motor and per controller |
 | `PartLocator.ts` | 310 | Where parts are now (and the pose chips are placed at), and hit testing, chips and wires included |
@@ -286,7 +290,8 @@ Sizes are lines of code.
 | `simulate/GroundContact.ts` | 461 | Ground contact: joints, rims and bars on terrain peaks, friction, impacts |
 | `simulate/SliderStops.ts` | 105 | Slider end stops |
 | `simulate/MotorDrive.ts` | 60 | Motor torque along the speed–torque line, and its stiffness limit |
-| `simulate/Controllers.ts` | 116 | Running the PID controllers |
+| `simulate/Controllers.ts` | 68 | Running the PID controllers, reading what they measure through `Sensors` |
+| `simulate/Sensors.ts` | 117 | Reading quantities on parts (positions, angles, rates, spin) with ∂/∂q, evaluated once per state; shared by the PID controllers and the chips, allocation-free |
 | `simulate/Propellers.ts` | 72 | Propeller thrust, torque and rotor drag |
 | `simulate/FrictionHeat.ts` | 112 | Rayleigh friction and the heat it makes |
 | `simulate/GrabSpring.ts` | 58 | The user's pull |
@@ -300,6 +305,18 @@ Sizes are lines of code.
 | `chips/anchors.ts` | 121 | Where chips and wire ends are: points fixed on bars, gears, housings or the ground, placed at any pose without allocating |
 | `chips/wiring.ts` | 46 | Dropping chips and wires whose parts are gone; one driver per motor and per PID controller |
 | `chips/WireMonitor.ts` | 106 | Wires during a run: their stretch, and snapping, checked every step |
+| `chips/topics.ts` | 83 | A chip's manifest: its topics from its wires, their message types and fields, in a fixed, versioned order |
+| `chips/runtime.ts` | 69 | The runtime contract: `ChipRuntime`, a tick's inputs (readings in manifest order) and outputs (commands), logs and errors |
+| `chips/ChipIO.ts` | 178 | Chips' readings from the simulator (motor, PID and part states) and their commands applied (torques, targets); the fail-safe for snapped wires and crashed programs |
+| `chips/ChipBank.ts` | 225 | The chips of a run without the page: the `StepGate` (wires every step, each chip's ticks, waiting on a runtime that answers by promise), statuses, events |
+| `run/RunCore.ts` | 153 | A run's setup without the page: the simulator with its settings, initial rates and controllers; reset (parameters varied); carrying the state into a rebuilt or broken mechanism |
+| `run/controllerSpecs.ts` | 31 | The PID controllers' specs, and a part's sensor spec, from a design |
+
+### `programs/`: running chips' programs
+
+| Module | Lines | Role |
+|---|---:|---|
+| `FakeRuntime.ts` | 59 | A runtime of TypeScript functions, answering at once or by promise, for tests |
 
 ### `ui/` and `cas/`
 
@@ -319,7 +336,7 @@ Sizes are lines of code.
 
 ## main.ts
 
-`main.ts` (772 lines) makes the objects in an order where each one's constructor only uses what exists already; everything else is reached through getters, when it is first used. Most of its length is these getters, one per dependency, which keep each class's dependencies explicit. Its own functions coordinate several objects at once:
+`main.ts` (777 lines) makes the objects in an order where each one's constructor only uses what exists already; everything else is reached through getters, when it is first used. Most of its length is these getters, one per dependency, which keep each class's dependencies explicit. Its own functions coordinate several objects at once:
 
 - `designChanged`: after any edit, the design is marked unsaved, the ground gives way under what moved, the design is kept, the equations are derived again and the inspector redrawn.
 - `undo`, `openPreset` (an example), `togglePlay` (ending what editing was under way first).
@@ -338,6 +355,7 @@ Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.
 | `mechanics/fracture.test.ts` | 131 | Breaking and carrying the motion across |
 | `mechanics/fragment.test.ts` | 126 | Copy and paste |
 | `mechanics/chips/chips.test.ts` | 138 | Anchors, wires snapping, names, pruning, normalising, copying and breaking with chips |
+| `mechanics/chips/bank.test.ts` | 172 | The manifest; ticks at the chip's rate with commands held and clamped; readings against the simulator; the same run twice and with a runtime answering by promise; snapping and crashes cutting a motor off; rebuilds and restarts; RunCore's reset and varied parameters |
 | `mechanics/integrators.test.ts` | 75 | Each integrator's order and energy behaviour |
 | `cas/poly.test.ts` | 57 | Symbolic algebra |
 | `background/weather.test.ts` | 159 | Weather spells, triggers, snow |

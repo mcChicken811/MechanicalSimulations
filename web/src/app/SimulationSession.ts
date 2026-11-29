@@ -7,10 +7,11 @@
  * @module
  */
 import { peak } from '../mechanics/beam';
-import { WireMonitor } from '../mechanics/chips/WireMonitor';
-import { breakBars, breakPoints, transferState } from '../mechanics/fracture';
-import { bodyName, chipLabel, cloneDesign, type Design, gearName, pointLabel, wireName } from '../mechanics/model';
-import { type ControllerSpec, type FrictionSettings, type GroundSettings, type Heat, type Integrator, INTEGRATORS, NumericSystem, Simulator } from '../mechanics/simulate';
+import type { StepGate } from '../mechanics/chips/ChipBank';
+import { breakBars, breakPoints } from '../mechanics/fracture';
+import { RunCore } from '../mechanics/run/RunCore';
+import { bodyName, cloneDesign, type Design, gearName, pointLabel } from '../mechanics/model';
+import { type FrictionSettings, type Heat, type Integrator, INTEGRATORS, Simulator } from '../mechanics/simulate';
 import { $ } from '../ui/dom';
 import type { Messages } from '../ui/messages';
 import type { Selection, Vec } from '../render/render';
@@ -28,20 +29,17 @@ export const finiteState = (s: Simulator) => s.q.every(Number.isFinite) && s.qd.
 // ---- bars that break (the side panel's Bars break at |M| ≥) ----
 export const BREAK_KEY = 'linkage-lab:breaking';
 
-/** What happens to a run: started, stopped (Reset), or Play / Pause pressed. */
-export type SessionEvent = 'started' | 'stopped' | 'toggled';
+/** What happens to a run: started, stopped (Reset), Play / Pause pressed, or carried on in a new simulator (a setting changed, bars broke). */
+export type SessionEvent = 'started' | 'stopped' | 'toggled' | 'rebuilt';
 
 /** What a run needs from the rest of the app. */
 export interface SimulationSessionApp {
-  readonly applyInitialRates: (s: Simulator) => void;
   readonly beamAnalysis: BeamAnalysis;
   readonly belowGround: () => boolean;
-  readonly controllerSpecs: () => ControllerSpec[];
   readonly deriver: Deriver;
   design: Design;
   readonly friction: FrictionSettings;
   grab: { a: number; b: number; s: number; gear?: { id: number; u: number; v: number } } | null;
-  readonly groundSettings: () => GroundSettings | null;
   readonly history: History;
   readonly messages: Messages;
   readonly mouseWorld: Vec;
@@ -60,13 +58,16 @@ export interface SimulationSessionApp {
 
 /** The simulation run, if any, and how it is stepped. */
 export class SimulationSession {
-  /** The wires of the run, watched every step for snapping; null with none. */
-  wires: WireMonitor | null = null;
+  /** The run's setup and its simulator, while there is a run. */
+  core: RunCore | null = null;
+  /** What may hold the run at a point in simulated time before a step (the chips' ticks); null for nothing. */
+  gate: StepGate | null = null;
+  /** The gate's promise the run is waiting on, if any. */
+  private waiting: Promise<void> | null = null;
   private readonly listeners: [SessionEvent, () => void][] = [];
   readonly stepping: { integrator: Integrator; h: number; tolerance: number };
   /** Simulated time owed to the clock (s): carried from frame to frame, so any step keeps real time. */
   debt: number = 0;
-  sim: Simulator | null = null;
   positions: Map<number, Vec> = new Map<number, Vec>();
   gearAngles: Map<number, number> = new Map<number, number>();
   motorAngles: Map<number, number> = new Map<number, number>();
@@ -122,38 +123,39 @@ export class SimulationSession {
     });
   }
 
+  /** The run's simulator, while there is a run. */
+  get sim(): Simulator | null {
+    return this.core?.sim ?? null;
+  }
+
   start() {
     this.app.deriver.now();
     if (!this.app.deriver.derivation || this.app.deriver.derivation.coords.length === 0) {
       this.error = 'Nothing can move yet: draw a bar attached to something that is not fully pinned.';
       return;
     }
-    this.sim = new Simulator(new NumericSystem(this.app.deriver.derivation));
+    this.core = new RunCore(this.app.design, this.app.deriver.derivation, { damping: this.app.settings.damping, friction: this.app.friction });
+    const sim = this.core.sim;
     this.debt = 0;
-    this.sim.damping = this.app.settings.damping;
-    this.sim.friction = this.app.friction;
-    this.sim.ground = this.app.groundSettings();
-    this.app.applyInitialRates(this.sim);
+    this.waiting = null;
     this.app.resetHistory();
     this.app.recordState();
-    this.sim.setControllers(this.app.controllerSpecs());
-    this.wires = this.app.design.wires?.length ? new WireMonitor(this.app.design, this.sim) : null;
-    for (const c of this.sim.controllers)
+    for (const c of sim.controllers)
       if (c.sign === 0) this.app.messages.notify(`${gearName(this.app.design, c.motor)}'s motor cannot move what its PID controller measures here, so the controller does nothing. Set its pushing direction to Forward or Reverse to drive it anyway.`);
-    if (this.sim.ground && this.app.belowGround()) this.app.messages.notify('Some joints start below the ground, so it pushes them up.');
-    this.positions = this.sim.jointPositions();
-    this.heat = this.sim.heat();
-    this.gearAngles = this.sim.gearAngles();
-    this.motorAngles = this.sim.motorAngles();
-    this.spinAngles = this.sim.spinAngles();
+    if (sim.ground && this.app.belowGround()) this.app.messages.notify('Some joints start below the ground, so it pushes them up.');
+    this.positions = sim.jointPositions();
+    this.heat = sim.heat();
+    this.gearAngles = sim.gearAngles();
+    this.motorAngles = sim.motorAngles();
+    this.spinAngles = sim.spinAngles();
     this.error = null;
     this.running = true;
     this.emit('started');
   }
 
   stop() {
-    this.sim = null;
-    this.wires = null;
+    this.core = null;
+    this.waiting = null;
     if (this.unbroken) {
       // the bars as drawn again (keeping what was edited while it ran)
       this.app.design = this.app.persistable();
@@ -188,26 +190,25 @@ export class SimulationSession {
   /** Re-derive with new settings while keeping the current state (coordinates are unchanged). */
   rebuild() {
     this.app.deriver.now();
-    if (!this.sim || !this.app.deriver.derivation) return;
-    if (this.app.deriver.derivation.coords.length !== this.sim.q.length) this.app.resetHistory(); // a different mechanism: its history no longer applies
-    const next = new Simulator(new NumericSystem(this.app.deriver.derivation));
-    next.q.set(this.sim.q);
-    next.qd.set(this.sim.qd);
-    next.t = this.sim.t;
-    next.damping = this.app.settings.damping;
-    next.friction = this.app.friction;
-    next.ground = this.app.groundSettings();
-    next.motorWork = this.sim.motorWork; // the energy budget carries on across a parameter change
-    next.airWork = this.sim.airWork;
-    next.setControllers(this.app.controllerSpecs(), this.sim.controllers);
-    this.wires?.rebind(this.app.design, next);
-    // same topology (only parameters changed), so the heat carries over
-    if (next.jointHeat.length === this.sim.jointHeat.length && next.meshHeat.length === this.sim.meshHeat.length) {
-      next.jointHeat.set(this.sim.jointHeat);
-      next.meshHeat.set(this.sim.meshHeat);
-      next.dissipated = this.sim.dissipated;
-    }
-    this.sim = next;
+    if (!this.core || !this.app.deriver.derivation) return;
+    if (this.app.deriver.derivation.coords.length !== this.core.sim.q.length) this.app.resetHistory(); // a different mechanism: its history no longer applies
+    this.core.design = this.app.design;
+    this.core.setSettings({ damping: this.app.settings.damping, friction: this.app.friction });
+    this.core.rebuild(this.app.deriver.derivation);
+    this.emit('rebuilt');
+  }
+
+  /**
+   * Hold the run until a gate opens, then step on through the time owed, within this frame (a
+   * worker answers in well under a frame); a reply for a run since stopped does nothing.
+   */
+  private wait(gate: Promise<void>) {
+    this.waiting = gate;
+    void gate.then(() => {
+      if (this.waiting !== gate) return;
+      this.waiting = null;
+      if (this.running) this.advance(0);
+    });
   }
 
   /** The solver could not take a step: stop, and say why. */
@@ -218,20 +219,14 @@ export class SimulationSession {
     this.app.refreshControls();
   }
 
-  /** Wires that just snapped: say which, with the sound of it. */
-  private wiresSnapped(ids: readonly number[]) {
-    const d = this.app.design;
-    const names = ids.flatMap((id) => {
-      const w = d.wires?.find((x) => x.id === id);
-      return w ? [`${wireName(d, w)} of chip ${chipLabel(w.chip)}`] : [];
-    });
-    this.app.messages.notify(`Wire ${names.join(' and ')} snapped: stretched past ${ids.length === 1 ? 'its' : 'their'} length. Nothing passes along ${ids.length === 1 ? 'it' : 'them'} until Reset.`);
-    this.app.sfx('snap');
-  }
-
   advance(seconds: number) {
     if (!this.sim) return;
     const h = this.stepping.h;
+    if (this.waiting) {
+      // held at a gate (a chip's tick): the time is owed, and stepping resumes when it opens
+      this.debt = Math.min(this.debt + seconds, 0.1);
+      return;
+    }
     this.sim.integrator = this.stepping.integrator;
     this.sim.tolerance = this.stepping.tolerance;
     // whole steps of h for the time this frame stands for (and what was left over), at most 0.1 s of them
@@ -243,14 +238,18 @@ export class SimulationSession {
     this.sim.damping = this.app.settings.damping;
     this.sim.grab = this.app.grab ? { ...this.app.grab, target: this.app.mouseWorld, stiffness: this.app.settings.stiffness } : null;
     for (let i = 0; i < steps; i++) {
+      if (this.gate) {
+        const open = this.gate.before(this.sim, h);
+        if (open !== true) {
+          this.debt += (steps - i) * h;
+          this.wait(open);
+          break;
+        }
+      }
       if (this.app.trail.id >= 0) this.app.recordTrail(this.sim);
       if (!this.sim.step(h)) {
         this.stepFailed();
         break;
-      }
-      if (this.wires) {
-        const snapped = this.wires.check();
-        if (snapped.length) this.wiresSnapped(snapped);
       }
     }
     if (this.app.trail.id >= 0) this.app.recordTrail(this.sim);
@@ -296,7 +295,6 @@ export class SimulationSession {
 
   /** Cut the bars and carry on: derive the cut mechanism, and start it from the state it was in. */
   breakNow(found: { link: number; u: number[]; xs: number[]; M: number }[]) {
-    const old = this.sim!;
     const before = this.app.design;
     const names = found.map((f) => `${bodyName(this.app.design, { kind: 'link', id: f.link })} (|M| = ${Math.abs(f.M).toFixed(2)} N·m, at ${f.xs.map((x) => `${x.toFixed(2)} m`).join(' and ')} from ${pointLabel(this.app.design.links.find((l) => l.id === f.link)!.a)})`);
     const res = breakBars(this.app.design, found);
@@ -312,12 +310,9 @@ export class SimulationSession {
       return;
     }
     this.unbroken ??= cloneDesign(before);
-    const next = new Simulator(new NumericSystem(this.app.deriver.derivation));
-    const st = transferState(old.sys, old.q, old.qd, next.sys, res.cuts, res.pieces);
-    next.q.set(st.q);
-    next.qd.set(st.qd);
-    next.project();
-    if (!finiteState(next)) {
+    this.core!.setSettings({ damping: this.app.settings.damping, friction: this.app.friction });
+    const next = this.core!.breakTo(this.app.design, this.app.deriver.derivation, res.cuts, res.pieces);
+    if (!next) {
       // the state could not be carried over: leave it whole and stop breaking
       this.app.design = before;
       this.app.deriver.now();
@@ -326,19 +321,6 @@ export class SimulationSession {
       this.app.messages.notify(`${names.join('; ')} would break, but the motion could not be carried over to the pieces, so breaking is turned off.`);
       return;
     }
-    next.energyOffset = old.energy().V - next.energy().V; // V's zero moves with the mechanism: E carries on
-    next.t = old.t;
-    next.damping = this.app.settings.damping;
-    next.friction = this.app.friction;
-    next.ground = this.app.groundSettings();
-    next.motorWork = old.motorWork;
-    next.airWork = old.airWork;
-    next.dissipated = old.dissipated;
-    next.setControllers(this.app.controllerSpecs(), old.controllers);
-    // heat stays with its joints and meshes
-    const heatOf = new Map(old.sys.derivation.joints.map((j, i) => [j.id, old.jointHeat[i]]));
-    next.sys.derivation.joints.forEach((j, i) => (next.jointHeat[i] = heatOf.get(j.id) ?? 0));
-    if (next.meshHeat.length === old.meshHeat.length) next.meshHeat.set(old.meshHeat);
     // a pull on a broken bar holds the piece it was on
     if (this.app.grab && !this.app.grab.gear) {
       const g = this.app.grab;
@@ -350,16 +332,15 @@ export class SimulationSession {
         this.app.grab = { a: l.a, b: l.b, s: (u - pc.u0) / (pc.u1 - pc.u0) };
       }
     }
-    this.sim = next;
-    this.wires?.rebind(this.app.design, next);
     this.app.resetHistory();
     this.app.recordState();
-    this.positions = this.sim.jointPositions();
-    this.gearAngles = this.sim.gearAngles();
-    this.motorAngles = this.sim.motorAngles();
-    this.spinAngles = this.sim.spinAngles();
-    this.heat = this.sim.heat();
+    this.positions = next.jointPositions();
+    this.gearAngles = next.gearAngles();
+    this.motorAngles = next.motorAngles();
+    this.spinAngles = next.spinAngles();
+    this.heat = next.heat();
     if (this.app.selection && !this.app.selectionExists(this.app.selection)) this.app.selection = null;
+    this.emit('rebuilt');
     this.app.renderInspector();
     this.app.messages.notify(`Broke: ${names.join('; ')}. Reset puts the bars back.`);
     this.app.sfx('snap');

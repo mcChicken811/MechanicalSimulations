@@ -9,8 +9,7 @@ import { anchorAt, chipAnchor, type Pose, wireEndAnchor } from '../../mechanics/
 import { chipLabel, type DChip, type Design, type DWire } from '../../mechanics/model';
 import { C, isSelected, type Scene, toScreen, type Vec, type View } from '../render';
 
-/** A chip's status, shown by its light: no program, its program running, or stopped by an error. */
-export type ChipStatus = 'idle' | 'running' | 'crashed';
+export type { ChipStatus } from '../../mechanics/chips/ChipBank';
 
 /** A chip's board on screen (px), centred on where it is fixed. */
 export const CHIP_SIZE = { w: 24, h: 16 };
@@ -157,7 +156,7 @@ function drawChip(ctx: CanvasRenderingContext2D, v: View, s: Scene, c: DChip, po
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   if (s.labels !== false) ctx.fillText(chipLabel(c.id), 3, 0.5);
-  ctx.fillStyle = status === 'running' ? '#3fbf5f' : status === 'crashed' ? C.force : '#777';
+  ctx.fillStyle = status === 'running' ? '#3fbf5f' : status === 'crashed' ? C.force : status === 'loading' ? '#e0a32e' : '#777'; // green, red, amber, grey
   ctx.beginPath();
   ctx.arc(-w / 2 + 4.5, -h / 2 + 4.5, 2, 0, Math.PI * 2);
   ctx.fill();

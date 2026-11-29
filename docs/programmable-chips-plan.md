@@ -1,6 +1,6 @@
 # Programmable chips: plan
 
-*Plan, 28 November 2026. **Phase C1 (chips and wires) done 29 November**; the rest not started. It covers tier 1: chips whose programs run inside the app, written in Python against a ROS 2-style API. The [training plan](training-plan.md) builds on it; the [roadmap](#roadmap-chips-then-training) gives the order of both. A bridge to a real ROS 2 system (tier 2) is left for later, and the design keeps room for it.*
+*Plan, 28 November 2026. **Phases C1 (chips and wires) and C2 (the run without Python) done 29 November**; the rest not started. Where the building changed a sketch below, the text says so. It covers tier 1: chips whose programs run inside the app, written in Python against a ROS 2-style API. The [training plan](training-plan.md) builds on it; the [roadmap](#roadmap-chips-then-training) gives the order of both. A bridge to a real ROS 2 system (tier 2) is left for later, and the design keeps room for it.*
 
 How to add a **chip**: a massless part fixed on any rigid body (or on the ground) that runs a program. Wires connect it to motors, PID controllers and sensors. A wire stretched past its length snaps, and from then on nothing passes along it. Programs are written against a ROS 2-style API (`rclpy`'s nodes, topics and timers) and run in the browser in Python, in step with the simulation. They come in three kinds: a **Python program**, uploaded first and then written in an editor in the app; a **block program**, built from Scratch-style blocks and compiled to Python in the background; and, from the training plan, a **policy program**, a trained network.
 
@@ -314,7 +314,7 @@ sequenceDiagram
 | `mechanics/chips/ChipBank.ts` | The chips during a run, without the page: a `StepGate`; owns `ChipIO`, `WireMonitor` and the runtime; rebinds on rebuilds and breaks; events |
 | `mechanics/simulate/Sensors.ts` | Reading a quantity on a part with its rate and ∂/∂q, moved out of `Controllers` (and made allocation-free), used by PID controllers and chips |
 | `programs/ChipProgram.ts` | `ChipProgram`, `CompiledProgram`, `programOf(d)`: `PythonProgram` passes its source through; `BlockProgram` compiles; `PolicyProgram` comes with the training plan |
-| `programs/ChipRuntime.ts` | The runtime interface, `TickInputs`, `TickResult` |
+| `mechanics/chips/runtime.ts` | The runtime interface, `TickInputs`, `TickResult` (as built: beside `ChipBank`, so `mechanics/` never imports `programs/`) |
 | `programs/PyodideRuntime.ts` | The worker's main-thread side: loading, ticks, the time limit, restarting, logs and errors |
 | `programs/worker/chipWorker.ts` | The worker: Pyodide, the stand-in, one namespace per chip, attachments as files, running a tick |
 | `programs/worker/python/` | The stand-in as Python files imported as text (`?raw`): `rclpy/`, `std_msgs/`, `sensor_msgs/`, `linkage_msgs/`, `linkage` (attachments), the blocks' helpers |
@@ -348,12 +348,13 @@ sequenceDiagram
 Sketches; names may change in the building.
 
 ```ts
-/** A point in simulated time the run may not step past until the gate lets it. */
+/**
+ * What may hold a run before a step. (As built: one call before every step, which also measures
+ * the wires, rather than the sketch's nextGate and pass.)
+ */
 interface StepGate {
-  /** The next gate after t (s); Infinity if none. */
-  nextGate(t: number): number;
-  /** At the gate, with the state there: true to carry on now, or a promise to wait for. */
-  pass(sim: Simulator): true | Promise<void>;
+  /** Before a step of h from the simulator's state: true to step now, or a promise to wait for first. */
+  before(sim: Simulator, h: number): true | Promise<void>;
 }
 
 /** Everything a run needs besides the design, as plain data (the side panel's settings, frozen). */
@@ -380,12 +381,14 @@ interface ChipManifest {
   topics: { name: string; type: MessageType; dir: 'in' | 'out'; wire: number; fields: string[] }[];
 }
 
+// As built, readings and commands are numbers in manifest order, not named messages: the same
+// arrays serve a Python program and a training agent, and nothing is allocated per tick.
 interface TickInputs {
   t: number;                                                  // simulated time (s)
-  messages: { topic: string; data: Record<string, number | number[]> }[];
-  snapped: string[];                                          // wires that snapped since the last tick
+  read: Float64Array[];                                       // per topic the chip reads, its fields (NaN: wire snapped)
+  snapped: readonly string[];                                 // its wires that snapped since its last tick
 }
-interface TickOutputs { commands: { topic: string; data: number }[] }
+interface TickOutputs { write: Float64Array }                 // per topic the chip publishes (NaN: no new command)
 
 /** The chips during a run, without the page; the app, Node and the training engines use it alike. */
 interface ChipBank extends StepGate {
@@ -445,8 +448,8 @@ Each phase ships on its own, with the tests passing and the docs and journal bro
 |---|---|
 | **C0. Spike** (a day or two, nothing merged) | Pyodide in an inline worker on a page opened from disk, in Chrome and Safari, loaded from a CDN and inlined; the round trip of a tick with a small Python callback; start-up time and memory; terminating and restarting; removing the network from the worker. Results go in the journal and settle the loading decision. |
 | **C1. Chips and wires** | The data, normalising, the Chip and Wire tools, hit testing, drawing (sag, tension), inspector sections, deleting, copying, breaking bars with chips on them, right-click entries, sounds. Wires snap during a run, with the message and the sound. No programs yet. |
-| **C2. The run, without Python** | `RunCore` and `controllerSpecs`, with `SimulationSession` moved onto them; `Sensors` moved out of `Controllers`; `ChipIO`, `topics` (the manifest, versioned), `WireMonitor` and `ChipBank`; the `StepGate` in the session; `ChipSession`; `FakeRuntime`; the fail-safe; the status lights; the real-time factor in the status bar. All tested in Node. |
-| **C3. Python, uploaded** | `PyodideRuntime`, the worker, the `rclpy` stand-in and messages, upload and download, attachments, the console, errors with their line, the time limit, parameters, asking before running a file's programs. Examples: a robot arm whose chip sets its PID target to a sine; a car driven by a chip on the ground until its wire snaps. |
+| **C2. The run, without Python** | `RunCore` and `controllerSpecs`, with `SimulationSession` moved onto them; `Sensors` moved out of `Controllers`; `ChipIO`, `topics` (the manifest, versioned), `WireMonitor` and `ChipBank`; the `StepGate` in the session; `ChipSession`; `FakeRuntime`; the fail-safe; the status lights. All tested in Node. (Done; the real-time factor in the status bar moved to C3, where a runtime first takes real time.) |
+| **C3. Python, uploaded** | `PyodideRuntime`, the worker, the `rclpy` stand-in and messages, upload and download, attachments, the console, errors with their line, the time limit, parameters, asking before running a file's programs, the chips' real-time factor in the status bar. Examples: a robot arm whose chip sets its PID target to a sine; a car driven by a chip on the ground until its wire snaps. |
 | **C4. The code editor** | `ProgramPanel`, `EditorView`, `CodeEditorView` (CodeMirror 6): completion of topics and fields, error markers, new programs from a template, undo when committed. |
 | **C5. The block editor** | Blockly (`zelos`), the blocks and their generators, `BlockProgram` and `BlockCompiler`, dropdowns from the chip's wires, errors and running blocks shown on the blocks, the drawing styles' colours and fonts in its theme. Example: the robot arm again, as blocks. |
 

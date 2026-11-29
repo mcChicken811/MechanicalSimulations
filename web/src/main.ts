@@ -27,6 +27,7 @@ import { ForceAnalysis } from './app/ForceAnalysis';
 import { BeamAnalysis, BEAM_Q } from './app/BeamAnalysis';
 import { CommandPalette } from './panels/CommandPalette';
 import { Deriver } from './app/Deriver';
+import { ChipSession } from './app/ChipSession';
 import { SimulationSession } from './app/SimulationSession';
 import { $, esc } from './ui/dom';
 import { DesignDocument, STORAGE_KEY, normaliseDesign } from './app/DesignDocument';
@@ -111,7 +112,7 @@ const inspectorView: Inspector = new Inspector({
       sideBar.refreshControls();
     };
   },
-  get wireStretch() { return (id: number) => session.wires?.stretch(id) ?? NaN; },
+  get wireStretch() { return (id: number) => chipSession.wireStretch(id); },
   get pids() { return pids; },
   get selModel() { return selModel; },
   get session() { return session; },
@@ -120,17 +121,14 @@ const inspectorView: Inspector = new Inspector({
 });
 
 const session: SimulationSession = new SimulationSession({
-  get applyInitialRates() { return initialTool.applyRates.bind(initialTool); },
   get beamAnalysis() { return beamAnalysis; },
   get belowGround() { return groundEd.belowGround.bind(groundEd); },
-  get controllerSpecs() { return pids.specs.bind(pids); },
   get deriver() { return deriver; },
   get design() { return doc.design; },
   set design(v) { doc.design = v; },
   get friction() { return friction; },
   get grab() { return runTool.grab; },
   set grab(v) { runTool.grab = v; },
-  get groundSettings() { return groundEd.settings.bind(groundEd); },
   get history() { return history; },
   get messages() { return messages; },
   get mouseWorld() { return toolCtl.mouseWorld; },
@@ -146,7 +144,13 @@ const session: SimulationSession = new SimulationSession({
   get settings() { return settings; },
   get sfx() { return sfx; },
   get trail() { return jointTrail.path; },
+});const chipSession: ChipSession = new ChipSession({
+  get design() { return doc.design; },
+  get messages() { return messages; },
+  get session() { return session; },
+  get sfx() { return sfx; },
 });
+
 // what editing does when a run starts and stops (the tools' and panels' own state)
 session.on('started', () => {
   drawTool.drawing = null;
@@ -324,6 +328,7 @@ const sfx = (c: Cue) => sound.cue(c);
 // browsers start audio only from a gesture
 for (const ev of ['pointerdown', 'keydown'] as const) window.addEventListener(ev, () => sound.unlock(), { capture: true });
 const frameLoop: FrameLoop = new FrameLoop({
+  get chips() { return chipSession; },
   get beamAnalysis() { return beamAnalysis; },
   get bgBlock() { return bgBlock; },
   get bgGL() { return bgGL; },

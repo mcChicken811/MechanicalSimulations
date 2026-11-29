@@ -12,7 +12,7 @@ import type { DesignDocument } from '../app/DesignDocument';
 import type { Derivation } from '../mechanics/derive';
 import { type MaterialPoint, PoseEditor } from '../mechanics/initial';
 import { bodyName, type DGear, gearLabel, gearName, pointLabel } from '../mechanics/model';
-import { NumericSystem, Simulator } from '../mechanics/simulate';
+import { NumericSystem } from '../mechanics/simulate';
 import type { Messages } from '../ui/messages';
 import type { Vec } from '../render/render';
 import type { Cue } from '../audio/sound';
@@ -70,13 +70,6 @@ export class InitialStateTool {
 
   hasRates() {
     return Object.values(this.app.doc.design.initialRates ?? {}).some((v) => Math.abs(v) > 1e-12);
-  }
-
-  /** Start the simulation moving at the initial rates, made consistent with the constraints. */
-  applyRates(s: Simulator) {
-    if (!this.hasRates()) return;
-    this.storedRates(s.sys.derivation).forEach((v, i) => (s.qd[i] = v));
-    s.project();
   }
 
   /** A coordinate's name: its symbol (HTML) and what it measures. */

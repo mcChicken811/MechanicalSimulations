@@ -8,6 +8,7 @@
  * @module
  */
 import { type FrictionSettings, Simulator } from '../mechanics/simulate';
+import type { ChipSession } from './ChipSession';
 import type { StatusBar } from '../panels/StatusBar';
 import type { GraphPanel } from '../panels/graphs/GraphPanel';
 import type { Inspector } from '../panels/inspector/Inspector';
@@ -44,6 +45,7 @@ import type { Viewport } from './Viewport';
 /** What the frame loop reads and drives in the rest of the app. */
 export interface FrameLoopApp {
   readonly beamAnalysis: BeamAnalysis;
+  readonly chips: ChipSession;
   readonly bgBlock: BackgroundBlock;
   readonly bgGL: GLPainter | null;
   readonly constrainTool: ConstrainTool;
@@ -181,7 +183,8 @@ export class FrameLoop {
       spinRate: (id: number) => this.app.simSpinRate(id) ?? 0,
       thrust: (id: number) => (this.app.session.sim ? (this.app.session.sim.thrust.get(id) ?? 0) : undefined),
       heat: this.app.session.sim ? this.app.session.heat : null,
-      wireStretch: (id: number) => this.app.session.wires?.stretch(id) ?? NaN,
+      wireStretch: (id: number) => this.app.chips.wireStretch(id),
+      chipStatus: (id: number) => this.app.chips.status(id),
       grab: grabScene,
       simulating: !!this.app.session.sim,
       labels: this.app.settings.labels,

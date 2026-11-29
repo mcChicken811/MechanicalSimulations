@@ -10,7 +10,6 @@ import type { SelectionModel } from '../app/SelectionModel';
 import type { SimulationSession } from '../app/SimulationSession';
 import type { Cue } from '../audio/sound';
 import { bodyName, type DBodyRef, defaultGains, type DGear, type DSensor, LEVER_TARGET_SCALE, measurable, pidTarget, pointLabel, type Quantity, QUANTITY_UNIT, quantityName } from '../mechanics/model';
-import type { ControllerSpec } from '../mechanics/simulate';
 import { fmtQ } from '../panels/LeverDock';
 import type { SideBar } from '../panels/side/SideBar';
 import type { Vec } from '../render/render';
@@ -122,27 +121,6 @@ export class PidControllers {
     this.app.selModel.current = { kind: 'pid', id: gear };
     this.app.toolCtl.setTool('select');
     this.app.designChanged();
-  }
-
-  /** The PID controllers, as the simulator takes them. */
-  specs(): ControllerSpec[] {
-    return this.app.doc.design.gears.flatMap((g): ControllerSpec[] => {
-      const pc = g.motor?.pid;
-      if (!pc?.sensor) return [];
-      const { body, quantity } = pc.sensor;
-      let sensor: ControllerSpec['sensor'];
-      if (body.kind === 'point') sensor = { quantity, point: body.id };
-      else if (body.kind === 'link') {
-        const l = this.app.doc.design.links.find((x) => x.id === body.id);
-        if (!l) return [];
-        sensor = { quantity, a: l.a, b: l.b };
-      } else {
-        const sg = this.app.doc.design.gears.find((x) => x.id === body.id);
-        if (!sg) return [];
-        sensor = { quantity, gear: sg.id, center: sg.center, angle0: sg.propeller?.angle ?? 0 };
-      }
-      return [{ motor: g.id, sensor, kp: pc.kp, ki: pc.ki, kd: pc.kd, max: Math.abs(g.motor!.torque), target: pidTarget(pc), direction: pc.direction ?? 'auto' }];
-    });
   }
 
   /** The controller's live line in the inspector: what it measures, aims at and puts out. */

@@ -6,6 +6,7 @@
  *
  * @module
  */
+import { groundSettingsOf } from '../mechanics/run/RunCore';
 import type { Deriver } from '../app/Deriver';
 import type { DesignDocument } from '../app/DesignDocument';
 import type { SelectionModel } from '../app/SelectionModel';
@@ -102,8 +103,7 @@ export class GroundEditor {
 
   /** The design's ground for the simulator, or null. */
   settings(): GroundSettings | null {
-    const g = this.app.doc.design.ground;
-    return g ? { points: g.points.map((p) => [p[0], p[1]] as [number, number]), restitution: g.restitution, friction: g.friction } : null;
+    return groundSettingsOf(this.app.doc.design);
   }
 
   note() {
