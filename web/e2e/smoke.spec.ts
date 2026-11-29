@@ -681,7 +681,8 @@ test('the right-click list, the gallery and the drawing styles', async ({ page }
   await page.mouse.click(1300, 150, { button: 'right' });
   await page.keyboard.type('gravity');
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Gallery…' }).click();
+  await page.getByRole('button', { name: 'Gallery…' }).evaluate((b) => (b as HTMLButtonElement).click()); // (the side bar may have slid away by now under load)
+  await expect(page.locator('#gallery')).toBeVisible();
   await page.keyboard.press('Escape');
   for (const kind of ['blueprint', 'paper', 'mountains', 'none']) {
     await page.evaluate((k) => {
