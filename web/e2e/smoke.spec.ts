@@ -1,5 +1,9 @@
 import type { Page } from '@playwright/test';
+import { Buffer } from 'node:buffer';
 import { writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import process from 'node:process';
+import { pathToFileURL } from 'node:url';
 import { presets } from '../src/ui/presets';
 import { barMid, expect, lab, type Lab, open, openExample, servePyodide, test } from './lab';
 
@@ -615,6 +619,20 @@ test('training on the local server, followed live, and its policy on the chip', 
     await writeFile(specPath, JSON.stringify(spec));
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
+    if (process.env.E2E_PAGE) {
+      // measuring coverage: the page and its files from the coverage build, the server's API as it is
+      const { readFile: read } = await import('node:fs/promises');
+      const root = new URL('.', pathToFileURL(resolve(process.env.E2E_PAGE)));
+      const origin = new URL(url).origin;
+      // (the API left to the server; the live WebSocket needs Chromium's local network checks off: playwright.config.ts)
+      await page.route((u) => u.origin === origin && !u.pathname.startsWith('/api/'), async (route) => {
+        const path = new URL(route.request().url()).pathname;
+        const body = await read(decodeURIComponent(new URL(`.${path === '/' ? '/index.html' : path}`, root).pathname)).catch(() => null);
+        if (!body) return route.continue();
+        const type = path.endsWith('.js') || path.endsWith('.mjs') ? 'text/javascript' : path.endsWith('.css') ? 'text/css' : path.endsWith('.wasm') ? 'application/wasm' : path === '/' || path.endsWith('.html') ? 'text/html' : 'application/octet-stream';
+        return route.fulfill({ body: Buffer.from(body), contentType: type });
+      });
+    }
     await page.goto(url);
     await page.waitForFunction(() => 'linkageLab' in window);
     await openExample(page, presets.findIndex((p) => p.name.startsWith('Pendulum to swing up')));

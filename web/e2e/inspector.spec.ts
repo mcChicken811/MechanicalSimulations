@@ -45,11 +45,15 @@ async function openNamed(page: Page, name: string): Promise<Sel[]> {
   }, name);
 }
 
-/** Every control of the part's inspector worked in turn (the part selected again before each; settings first while it runs); how many. */
-async function workControls(page: Page, sel: Sel, settings: boolean): Promise<number> {
+/**
+ * Every control of the part's inspector worked in turn, each on the part as it was: editing, the
+ * example opened again before each (`example`: its index); while it runs (null), the part selected
+ * again and its settings opened. How many were worked.
+ */
+async function workControls(page: Page, sel: Sel, example: number | null): Promise<number> {
   return page.evaluate(
-    ([s, set]) => {
-      type L = { select: (x: Sel | null) => void; design: Record<string, { id: number }[]> };
+    ([s, ex]) => {
+      type L = { select: (x: Sel | null) => void; openExample: (i: number) => void; design: Record<string, { id: number }[]> };
       const l = (window as unknown as { linkageLab: L }).linkageLab;
       // files, editors and picks that wait for the user
       const skip = new Set(['i-uploadprog', 'i-loadpolicy', 'i-attach', 'i-downloadprog', 'i-psensor', 'i-wire', 'i-editprog', 'i-newprog', 'i-newblocks', 'm-back']);
@@ -57,9 +61,10 @@ async function workControls(page: Page, sel: Sel, settings: boolean): Promise<nu
       const fire = (c: Element, ...evs: string[]) => evs.forEach((e) => c.dispatchEvent(new Event(e, { bubbles: true })));
       let done = 0;
       for (let i = 0; i < 60; i++) {
+        if (ex !== null) l.openExample(ex);
         if (!(l.design[list] ?? []).some((x) => x.id === s.id)) break; // deleted
         l.select(s);
-        if (set) (document.querySelector('#m-settings') as HTMLElement | null)?.click();
+        if (ex === null) (document.querySelector('#m-settings') as HTMLElement | null)?.click();
         const all = [...document.querySelectorAll<HTMLInputElement>('#inspector input, #inspector select, #inspector button')].filter((c) => !c.disabled && !skip.has(c.id));
         if (i >= all.length) break;
         const c = all[i];
@@ -76,7 +81,7 @@ async function workControls(page: Page, sel: Sel, settings: boolean): Promise<nu
       }
       return done;
     },
-    [sel, settings] as const,
+    [sel, example] as const,
   );
 }
 
@@ -85,7 +90,8 @@ for (const name of EXAMPLES)
     test.setTimeout(120_000);
     const errors = await open(page);
     let worked = 0;
-    for (const sel of await openNamed(page, name)) worked += await workControls(page, sel, false);
+    const index = await page.evaluate((n) => (window as unknown as { linkageLab: { examples: string[] } }).linkageLab.examples.indexOf(n), name);
+    for (const sel of await openNamed(page, name)) worked += await workControls(page, sel, index);
     // while it runs (paused, so parts stay put): the measurements, each graphed and added to a phase plot; then the settings
     const parts = (await openNamed(page, name)).filter((s) => ['point', 'link', 'gear', 'spring'].includes(s.kind));
     await page.mouse.move(700, 450);
@@ -100,7 +106,7 @@ for (const name of EXAMPLES)
         for (const r of rows.slice(0, 4)) r.click();
         rows[1]?.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
       }, sel);
-      worked += await workControls(page, sel, true);
+      worked += await workControls(page, sel, null);
     }
     await page.keyboard.press('r');
     expect(worked).toBeGreaterThan(10);

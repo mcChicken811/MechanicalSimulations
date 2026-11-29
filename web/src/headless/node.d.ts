@@ -47,5 +47,6 @@ declare module 'node:fs' {
 declare module 'node:buffer' {
   export class Buffer extends Uint8Array {
     static from(s: string | Uint8Array): Buffer;
+    static alloc(n: number): Buffer;
   }
 }
