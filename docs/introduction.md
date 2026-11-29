@@ -10,12 +10,13 @@
 
 | Path | What it holds |
 |---|---|
-| `src/` | All source code. `cas/` is the algebra kernel, `mechanics/` the physics, `ui/` the interface, `main.ts` the app controller. Tests sit beside the code as `*.test.ts`. |
+| `src/` | All source code, one job per class (see [code-structure.md](code-structure.md)). `app/` holds the app's state and lifecycle (the document, the run, the view), `tools/` the input on the drawing, `panels/` the page's panels, `render/` the drawing of the machine, `background/` the backgrounds, `audio/` the sound, `ui/` small widgets and the examples, `mechanics/` the physics, `cas/` the algebra kernel; `main.ts` puts them together. Tests sit beside the code as `*.test.ts`. |
 | `dist/index.html` | The built app, one file with everything inside. It is committed, so it runs straight after cloning. |
 | `docs/` | The documentation listed below. |
 | `docs/api/` | The generated API reference (made by `npm run docs`, not committed). |
+| `e2e/` | The browser smoke test (Playwright): every example opens and runs, and the main ways of working with the app, on the built page. |
 | `tools/docs/` | The TypeDoc package used by `npm run docs` (kept apart because it needs TypeScript 6). |
-| `package.json`, `tsconfig.json`, `vite.config.ts`, `typedoc.json` | Scripts and dependencies; compiler, build and test settings; API reference settings. |
+| `package.json`, `tsconfig.json`, `vite.config.ts`, `playwright.config.ts`, `typedoc.json` | Scripts and dependencies; compiler, build and test settings; smoke test settings; API reference settings. |
 
 ## Documentation
 
@@ -27,7 +28,7 @@
 | [code-structure.md](code-structure.md) | How the code is organised: block diagrams of the modules and how they connect, the physics pipeline, the frame loop, and a reference of every module. |
 | [code-style.md](code-style.md) | The coding style rules to follow in new and changed code. |
 | [project-journal.md](project-journal.md) | The project's history, newest first: key findings, bugs resolved with their causes, and every change by date. |
-| [refactoring-proposal.md](refactoring-proposal.md) | A proposal, not yet built, to split `main.ts` and the other large modules into classes with one job each, in phases. |
+| [refactoring-proposal.md](refactoring-proposal.md) | The plan that split `main.ts` and the other large modules into classes with one job each, and how far it has been carried out. |
 | [eom-automation-report.md](eom-automation-report.md) | The research behind the automatic equations of motion: the method, the tools that use it, and how it was validated. |
 | `api/index.html` | The API reference: every module, class, function and type, generated from the code's doc comments. Run `npm run docs` first. |
 
@@ -47,12 +48,15 @@ npm install
 |---|---|
 | `npm run dev` | Starts a development server (usually http://localhost:5173) that reloads on every change in `src/`. |
 | `npm run build` | Type-checks, then builds `dist/index.html`. Run it after changing the source, before committing. |
-| `npm test` | Runs all the tests once (Vitest). |
+| `npm test` | Runs all the unit tests once (Vitest). |
+| `npm run test:e2e` | Builds, then runs the browser smoke test (Playwright, in Chromium). Run it before committing a change to the app. |
 | `npm run typecheck` | Type-checks without building. |
 | `npm run preview` | Serves the built `dist/` locally. |
 | `npm run docs` | Generates the API reference into `docs/api/`. The first run installs TypeDoc into `tools/docs/`. |
 
 **Running some tests:** Vitest runs from `src/`, so name test files relative to it, for example `npx vitest run mechanics/beam`. Use `npx vitest` to rerun tests as files change.
+
+**The smoke test** opens `dist/index.html` from disk, so build first (`npm run test:e2e` does). Playwright is pinned to 1.61, whose Chromium is revision 1228; if that browser isn't installed, `npx playwright install chromium` fetches it. `npx playwright test -g "Tower Bridge"` runs the tests whose names match.
 
 **Opening the source page directly won't work:** `src/index.html` loads TypeScript, which only the dev server or the build can compile. Use `npm run dev`, or build and open `dist/index.html`.
 

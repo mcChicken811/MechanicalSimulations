@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { inkStressColor, letter, parseColor, reink } from './inkstyle';
-import { inkFor, inkOn, inkStyleOf, NO_BACKGROUND, type BackgroundState } from './background';
+import { inkFor, inkOn, inkStyleOf, NO_BACKGROUND, type BackgroundState } from '../background/background';
 
 const BLUE: [number, number, number, number] = [124, 154, 195, 1];
 const PAPER: [number, number, number, number] = [250, 247, 239, 1];

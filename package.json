@@ -9,12 +9,14 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "docs": "npm --prefix tools/docs install --no-audit --no-fund --silent && npm --prefix tools/docs run build"
+    "docs": "npm --prefix tools/docs install --no-audit --no-fund --silent && npm --prefix tools/docs run build",
+    "test:e2e": "npm run build && playwright test"
   },
   "dependencies": {
     "katex": "^0.19.1"
   },
   "devDependencies": {
+    "@playwright/test": "~1.61.0",
     "@types/katex": "^0.16.8",
     "typescript": "^7.0.2",
     "vite": "^8.3.8",

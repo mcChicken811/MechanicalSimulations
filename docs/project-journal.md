@@ -27,6 +27,14 @@ Contents: [At a glance](#at-a-glance) · [Key findings](#key-findings) · [Bugs 
 
 Research conclusions, measurements, and things learned about the physics or the platform that shaped the design.
 
+**28 Nov · The refactoring changed nothing a user can see, checked two ways**
+- *Motion:* every example run for 2 s with the simulator before the refactoring (from git) and after gives the same state bit for bit, with friction and ground contact on; so does every integrator on nine examples.
+- *Drawing:* every example in editing view, drawn by the build before and the build after, gives the same canvas pixel for pixel in plain, pencil and blueprint styles. The only differences were the PID sensors' lights, which blink with time.
+
+**28 Nov · Two TypeScript traps met while splitting classes**
+- A class field's initializer runs before a constructor parameter property is set, so `x = new Thing(this.app)` as a field sees no `app` (TS2729). Such fields are set in the constructor instead.
+- TypeScript 6 (used by TypeDoc) reports types inferred in a cycle that TypeScript 7 (the build) accepts: objects in `main.ts` whose getters return one another. Writing their types out fixes both.
+
 **28 Nov · Rain was slow because of canvas copies, not raindrops**
 - A CPU profile on a 2× screen (Apple M2) showed drawing the drops cost about 0.3 ms a frame. Nearly all the time was `drawImage`: each lit layer was copied through a scratch canvas, then the composite to the screen.
 - Scene tiles were made at twice the intended size on high-density screens (4800 × 3200, about 61 MB each). Capping them at their on-screen size was most of the gain.
@@ -216,6 +224,12 @@ Each bug with its symptom, its cause and the fix.
 ## Change log
 
 ### Friday 28 November: interface, files, backgrounds and rendering
+
+**18:10 · Refactoring, phases 0 to 6** → [docs/refactoring-proposal.md](refactoring-proposal.md#status), [docs/code-structure.md](code-structure.md)
+- `main.ts` went from 6,478 lines to 738: it now only makes the objects and connects them. The code is in classes with one job each, in `app/` (document, run, equations, record, view, selection, frame loop), `tools/` (a class per tool and the input routing), `panels/` (inspector sections, graphs, side-panel blocks, lever dock, status bar, gallery, right-click list), `render/` (a renderer per kind of part), `background/` and `audio/`.
+- The simulator's forces are classes of their own (`mechanics/simulate/`), and `render.ts`'s module-level state became a `RenderContext` passed down.
+- A browser smoke test (`npm run test:e2e`, Playwright) now opens every example and works the main features on the built page: 46 tests. Unit tests: 205.
+- Behaviour is unchanged: see *Key findings*. Phase 7 (splitting `deriveSteps`) is left open.
 
 **18:05 · Refactoring proposal** → [docs/refactoring-proposal.md](refactoring-proposal.md)
 - A phased plan to split `main.ts` (6,478 lines, 228 module-level variables) and the other large modules into classes with one job each: app state, tools, panels, part kinds, rendering, the simulator's force elements and the derivation's contributions. Not started.

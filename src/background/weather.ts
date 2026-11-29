@@ -17,7 +17,6 @@
  *
  * @module
  */
-
 import type { FallParams, RGBA } from './painter';
 
 export type WeatherKind = 'clear' | 'cloudy' | 'rain' | 'storm' | 'thunder' | 'hail' | 'snow';

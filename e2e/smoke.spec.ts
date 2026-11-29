@@ -1,0 +1,194 @@
+import { expect, test, type Page } from '@playwright/test';
+import { presets } from '../src/ui/presets';
+
+/** The built page, opened from disk as a user would. */
+const PAGE = new URL('../dist/index.html', import.meta.url).href;
+
+type Lab = {
+  design: {
+    points: { id: number; x: number; y: number }[];
+    links: { id: number; a: number; b: number }[];
+    gears: { id: number; center: number; radius: number; propeller?: unknown }[];
+    springs: { id: number; a: number; b: number }[];
+  };
+  sim: { q: Float64Array; qd: Float64Array } | null;
+  running: boolean;
+  simError: string | null;
+  openExample: (i: number) => void;
+  toScreen: (v: [number, number]) => [number, number];
+};
+
+/** Opens the page and collects its errors: every test ends by checking there were none. */
+async function open(page: Page): Promise<string[]> {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  await page.goto(PAGE);
+  await page.waitForFunction(() => 'linkageLab' in window);
+  return errors;
+}
+
+/** Runs f on the page's `window.linkageLab` (f must not use anything from this file). */
+const lab = <T>(page: Page, f: (l: Lab) => T) => page.evaluate(`(${f.toString()})(window.linkageLab)`) as Promise<T>;
+
+async function openExample(page: Page, i: number) {
+  await page.evaluate((k) => (window as unknown as { linkageLab: Lab }).linkageLab.openExample(k), i);
+}
+
+/** Screen position of a bar's midpoint, as drawn. */
+async function barMid(page: Page, id: number): Promise<[number, number]> {
+  return page.evaluate((lid) => {
+    const l = (window as unknown as { linkageLab: Lab }).linkageLab;
+    const bar = l.design.links.find((x) => x.id === lid)!;
+    const [a, b] = [bar.a, bar.b].map((pid) => l.design.points.find((p) => p.id === pid)!);
+    return l.toScreen([(a.x + b.x) / 2, (a.y + b.y) / 2]);
+  }, id);
+}
+
+test.describe('every example opens and runs', () => {
+  presets.forEach((p, i) => {
+    test(p.name, async ({ page }) => {
+      const errors = await open(page);
+      await openExample(page, i);
+      await page.keyboard.press('Space');
+      await page.waitForTimeout(700);
+      const state = await lab(page, (l) => ({ running: l.running, error: l.simError, finite: !!l.sim && [...l.sim.q, ...l.sim.qd].every(Number.isFinite) }));
+      expect(state).toEqual({ running: true, error: null, finite: true });
+      await page.keyboard.press('r');
+      expect(await lab(page, (l) => l.sim)).toBeNull();
+      expect(errors).toEqual([]);
+    });
+  });
+});
+
+test('measuring a bar, its graphs, a phase plot and a beam diagram', async ({ page }) => {
+  const errors = await open(page);
+  await openExample(page, 0);
+  await page.getByRole('button', { name: 'Step' }).click();
+  const id = await lab(page, (l) => l.design.links[l.design.links.length - 1].id);
+  await page.mouse.click(...(await barMid(page, id)));
+  const rows = page.locator('#inspector .m-row');
+  await expect(rows.first()).toBeVisible();
+  expect(await rows.count()).toBeGreaterThan(10);
+  await rows.nth(0).click();
+  await expect(page.locator('#graph')).toBeVisible();
+  await rows.nth(1).click({ modifiers: ['Shift'] });
+  await expect(page.locator('#graph .g-title')).toContainText('2D phase');
+  await page.locator('#inspector .m-row.m-beam').first().click();
+  await expect(page.locator('#graph .g-title')).toContainText('along');
+  await page.keyboard.press('Space');
+  await page.waitForTimeout(500);
+  await page.keyboard.press('Space');
+  await expect(page.locator('#inspector .m-val').first()).not.toHaveText('–');
+  expect(errors).toEqual([]);
+});
+
+test('drawing parts, undo, and pulling while running', async ({ page }) => {
+  const errors = await open(page);
+  await openExample(page, 0);
+  const before = await lab(page, (l) => l.design.links.length);
+  await page.mouse.move(1000, 300);
+  await page.keyboard.press('b');
+  await page.mouse.click(1000, 300);
+  await page.mouse.click(1150, 320);
+  await page.keyboard.press('g');
+  await page.mouse.click(1000, 600);
+  await page.mouse.click(1050, 600);
+  expect(await lab(page, (l) => [l.design.links.length, l.design.gears.length])).toEqual([before + 1, 1]);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await lab(page, (l) => l.design.gears.length)).toBe(0);
+  await page.keyboard.press('Space');
+  const id = await lab(page, (l) => l.design.links[l.design.links.length - 1].id);
+  const at = await barMid(page, id);
+  await page.mouse.move(...at);
+  await page.mouse.down();
+  await page.mouse.move(at[0] + 60, at[1] - 40, { steps: 5 });
+  await page.waitForTimeout(300);
+  await page.mouse.up();
+  expect(await lab(page, (l) => l.simError)).toBeNull();
+  expect(errors).toEqual([]);
+});
+
+test('the right-click list, the gallery and the drawing styles', async ({ page }) => {
+  const errors = await open(page);
+  await page.mouse.click(1300, 150, { button: 'right' });
+  await page.keyboard.type('gravity');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Gallery…' }).click();
+  await page.keyboard.press('Escape');
+  for (const kind of ['blueprint', 'paper', 'mountains', 'none']) {
+    await page.evaluate((k) => {
+      const el = document.getElementById('bg-kind') as HTMLSelectElement;
+      el.value = k;
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    }, kind);
+    await page.mouse.move(600, 400);
+    await page.waitForTimeout(150);
+  }
+  expect(errors).toEqual([]);
+});
+
+test('the inspector for each kind of part, while editing', async ({ page }) => {
+  const errors = await open(page);
+  const exampleIndex = (name: string) => presets.findIndex((p) => p.name === name);
+  const heading = page.locator('#inspector h4');
+  /** Click where a part is drawn and expect the inspector's heading to start with `want`. */
+  const inspect = async (where: (l: Lab) => [number, number], want: RegExp) => {
+    const at = await page.evaluate(`(${where.toString()})(window.linkageLab)`);
+    const [x, y] = await page.evaluate((w) => (window as unknown as { linkageLab: Lab }).linkageLab.toScreen(w as [number, number]), at);
+    await page.keyboard.press('Escape');
+    await page.mouse.click(x, y);
+    await expect(heading).toHaveText(want);
+  };
+  await openExample(page, exampleIndex('Gear train with crank weight'));
+  await inspect((l) => [l.design.points[0].x, l.design.points[0].y], /^Joint /);
+  await inspect((l) => {
+    const b = l.design.links[0];
+    const [p, q] = [b.a, b.b].map((id) => l.design.points.find((x) => x.id === id)!);
+    return [(p.x + q.x) / 2, (p.y + q.y) / 2];
+  }, /^Bar /);
+  await inspect((l) => {
+    const g = l.design.gears.find((x) => !x.propeller)!;
+    const c = l.design.points.find((x) => x.id === g.center)!;
+    return [c.x + 0.6 * g.radius, c.y];
+  }, /^Gear /);
+  await openExample(page, exampleIndex('Pendulum held by a spring'));
+  await inspect((l) => {
+    const sp = l.design.springs[0];
+    const [p, q] = [sp.a, sp.b].map((id) => l.design.points.find((x) => x.id === id)!);
+    return [p.x + 0.4 * (q.x - p.x), p.y + 0.4 * (q.y - p.y)];
+  }, /^Spring /);
+  expect(errors).toEqual([]);
+});
+
+test('the right-click list has every block\'s entries, and they work', async ({ page }) => {
+  const errors = await open(page);
+  const labels = page.locator('#palette .p-label, .p-list .p-label');
+  /** Open the list on empty space and search for `text`. */
+  const search = async (text: string) => {
+    await page.keyboard.press('Escape');
+    await page.mouse.click(1300, 150, { button: 'right' });
+    await page.keyboard.type(text);
+  };
+  for (const [text, want] of [
+    ['Background: Mountains', 'Background: Mountains'],
+    ['Integrator: Velocity', 'Integrator: Velocity Verlet'],
+    ['Bars break at', 'Bars break at bending moment'],
+    ['Save design', 'Save design…'],
+    ['Fit view', 'Fit view'],
+    ['Open the gallery', 'Open the gallery…'],
+    ['Four-bar linkage', 'Four-bar linkage'],
+  ] as const) {
+    await search(text);
+    await expect(labels.filter({ hasText: want }).first()).toBeVisible();
+  }
+  // choosing an entry does what it says
+  await search('Background: Mountains');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#bg-kind')).toHaveValue('mountains');
+  await search('Integrator: Velocity');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#integrator')).toHaveValue('verlet');
+  expect(errors).toEqual([]);
+});

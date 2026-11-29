@@ -1,14 +1,33 @@
 # Refactoring proposal: giving each part of the code one job
 
-*Proposal, 28 November 2026. Nothing here is built yet.*
+*Proposal, 28 November 2026; carried out the same day through phase 6. See [Status](#status) for what was done, what differs from the plan, and what is left.*
 
 How to reorganise the code so that each class or module has one clear responsibility, owns its own state, and is reached through a small interface. It covers `main.ts` first, then `render.ts`, `simulate.ts` and `derive.ts`. Each phase below can be shipped on its own, with the app behaving the same and the tests passing.
 
-Contents: [What is wrong today](#what-is-wrong-today) · [What to keep](#what-to-keep) · [Principles](#principles) · [Target design](#target-design) · [Phases](#phases) · [Risks](#risks) · [Decisions needed](#decisions-needed)
+Contents: [Status](#status) · [What is wrong today](#what-is-wrong-today) · [What to keep](#what-to-keep) · [Principles](#principles) · [Target design](#target-design) · [Phases](#phases) · [Risks](#risks) · [Decisions needed](#decisions-needed)
+
+## Status
+
+Carried out on 28 November 2026, phase by phase, with the unit tests and the smoke test passing after every step. [code-structure.md](code-structure.md) describes the result.
+
+| Phase | Done | Notes |
+|---|---|---|
+| 0. Safety net | yes | `e2e/smoke.spec.ts` (Playwright 1.61), `npm run test:e2e`. |
+| 1. Features out of `main.ts` | yes | `GraphPanel` and `Plotter`, `LeverDock`, `StatusBar`, `GalleryController`, `CommandPalette`, `ForceAnalysis`, `BeamAnalysis`. Breaking moved in phase 2, with the run. |
+| 2. Core state | yes | `DesignDocument`, `SimulationSession` (with breaking), `Deriver`, `History`, `Viewport`, `SelectionModel`, `JointTrail`, `FrameLoop`; events for the run and the record. |
+| 3. Tools | yes | `Tool`, `ToolController` with its ordered modes, a class per tool, `RunTool` for working the running mechanism; `PartLocator`, `PartEditor`, `Snapper`, `GroundEditor`. |
+| 4. Inspector and blocks | yes | Inspector sections for joints, bars, springs, gears, the ground and groups; side-panel blocks; `CommandRegistry`. The lever, PID and propeller inspectors are still methods of `Inspector`. |
+| 5. Rendering | mostly | `RenderContext` replaces `render.ts`'s module state; a renderer per kind of part in `render/parts/`. Every example draws identically, pixel for pixel, in all three styles. The part-kind registry was not built: shapes are shared with the hatching for propellers (where the bug was), and a registry over the existing per-kind hit tests and inspector sections would mostly add indirection. |
+| 6. Simulator | yes | Force elements in `mechanics/simulate/` (`GroundContact`, `SliderStops`, `MotorDrive`, `Controllers`, `Propellers`, `FrictionHeat`, `GrabSpring`) and `Stepper`. Checked bit for bit against the simulator before: every example, and every integrator on nine of them, gives exactly the same motion. The integrators stay together in `Stepper` (they share their stage buffers) rather than one strategy object each. |
+| 7. Derivation | no | `deriveSteps`' sections share about 100 local variables; they would first need to become shared state. Left for a decision. |
+
+**Folders:** the layout below, except that `ui/` remains for small widgets, the equations panel and the examples.
+
+**Dependencies:** each class names what it uses as an interface, `<Class>App`, which `main.ts` fills with getters; this keeps dependencies explicit but makes `main.ts` long (about 740 lines, most of it this wiring).
 
 ## What is wrong today
 
-Measured on the code as of commit `dd7068f`.
+Measured on the code as of commit `dd7068f`, before the refactoring.
 
 | Problem | Evidence | What it costs |
 |---|---|---|
@@ -238,8 +257,9 @@ After phase 3, `main.ts` is the composition root. Phases 4 to 7 can then be done
 - **Too much structure.** Not everything needs a class. Small stateless helpers stay functions, and a class needs a state to own or an interface to implement.
 - **A long period of half-done work.** Each phase is useful on its own, and `AppContext` lets moved and unmoved code live side by side, so the work can stop after any phase.
 
-## Decisions needed
+## Decisions taken
 
-1. **Folders:** move to the folder layout above as part of each phase (more renames, clearer result), or keep `ui/` and add only `app/`, `tools/` and `panels/`.
-2. **The smoke test:** add Playwright as a development dependency for phase 0. It's the main guard for the app-side phases.
-3. **Where to start:** phase 0 then phase 1 (`GraphPanel` first, as the largest and most self-contained), unless another part hurts more day to day.
+1. **Folders:** the layout above, keeping `ui/` for small widgets, the equations panel and the examples.
+2. **The smoke test:** Playwright, pinned to 1.61 (whose Chromium was already installed).
+3. **Where to start:** phase 0, then `GraphPanel`.
+4. **Phase 7** (the derivation's contributions) is left open.

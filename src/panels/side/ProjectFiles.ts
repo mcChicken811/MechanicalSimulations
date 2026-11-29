@@ -1,0 +1,232 @@
+/**
+ * The side panel's Save & load block: designs (the drawing) and projects (the drawing and every
+ * setting) saved to and read from files, opened in place of the drawing or imported into it.
+ *
+ * @module
+ */
+import type { BeamAnalysis, BeamColour } from '../../app/BeamAnalysis';
+import { errorText } from '../../app/Deriver';
+import { type DesignDocument, normaliseDesign } from '../../app/DesignDocument';
+import type { SelectionModel } from '../../app/SelectionModel';
+import type { SimulationSession } from '../../app/SimulationSession';
+import type { Viewport } from '../../app/Viewport';
+import type { Cue } from '../../audio/sound';
+import { NO_BACKGROUND } from '../../background/background';
+import { fragmentCentre } from '../../mechanics/fragment';
+import { cloneDesign, type Design } from '../../mechanics/model';
+import type { ConstrainTool } from '../../tools/ConstrainTool';
+import type { DuplicatePlacement } from '../../tools/DuplicatePlacement';
+import type { GroundEditor } from '../../tools/GroundEditor';
+import type { InitialStateTool } from '../../tools/InitialStateTool';
+import type { ToolController } from '../../tools/ToolController';
+import { $ } from '../../ui/dom';
+import { DESIGN_FORMAT, fileName, pickJson, PROJECT_FORMAT, type ProjectFile, readFile, saveJson } from '../../ui/files';
+import type { Messages } from '../../ui/messages';
+import type { Command } from '../../ui/palette';
+import { type BackgroundBlock, validBackground } from './BackgroundBlock';
+import type { SideBar } from './SideBar';
+
+// ---- Save & load: designs (the drawing) and projects (the drawing and every setting), see ui/files.ts ----
+/** Side-panel controls that are part of the design (the ground) or of the beam colouring (saved with it): not saved as settings. */
+export const NOT_SETTINGS = new Set(['ground', 'ground-e', 'ground-mu', 'beam-scale', 'bg-kind', 'bg-opacity', 'bg-animate', 'bg-time', 'bg-day', 'bg-birds', 'bg-weather', 'bg-sound', 'bg-style', 'bg-trigger-kind', 'bg-trigger-for']);
+
+/** What files need from the rest of the app. */
+export interface ProjectFilesApp {
+  readonly beamAnalysis: BeamAnalysis;
+  readonly bgBlock: BackgroundBlock;
+  readonly constrainTool: ConstrainTool;
+  readonly designChanged: (opts?: { keepInspector?: boolean; }) => void;
+  readonly doc: DesignDocument;
+  readonly duplicator: DuplicatePlacement;
+  readonly groundEd: GroundEditor;
+  readonly initialTool: InitialStateTool;
+  readonly messages: Messages;
+  readonly selModel: SelectionModel;
+  readonly session: SimulationSession;
+  readonly sfx: (c: Cue) => void;
+  readonly sideBar: SideBar;
+  readonly toolCtl: ToolController;
+  readonly viewport: Viewport;
+}
+
+/** Saving, loading and importing designs and projects. */
+export class ProjectFiles {
+  constructor(private readonly app: ProjectFilesApp) {
+    $<HTMLButtonElement>('#save-design').addEventListener('click', () => void this.saveDesign());
+    $<HTMLButtonElement>('#save-project').addEventListener('click', () => void this.saveProject());
+    $<HTMLButtonElement>('#load-design').addEventListener('click', () => void this.loadDesignFile());
+    $<HTMLButtonElement>('#load-project').addEventListener('click', () => void this.loadProjectFile());
+    $<HTMLButtonElement>('#import-design').addEventListener('click', () => void this.importDesignFile());
+  }
+
+  /** The side panel's settings, by control id: ticked or not, or the value. */
+  captureControls(): Record<string, boolean | string> {
+    const out: Record<string, boolean | string> = {};
+    document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('#toolbar input[id], #toolbar select[id]').forEach((el) => {
+      if (NOT_SETTINGS.has(el.id)) return;
+      out[el.id] = el instanceof HTMLInputElement && el.type === 'checkbox' ? el.checked : el.value;
+    });
+    return out;
+  }
+
+  /** Set the side panel's controls as if by hand (their own handlers apply them), from captureControls. */
+  applyControls(c: Record<string, boolean | string>) {
+    for (const [id, v] of Object.entries(c)) {
+      const el = document.getElementById(id);
+      if (el instanceof HTMLSelectElement && el.closest('#toolbar') && typeof v === 'string') {
+        if (![...el.options].some((o) => o.value === v)) el.append(new Option(v, v)); // a step not in the list
+        if (el.value !== v) {
+          el.value = v;
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        continue;
+      }
+      if (!(el instanceof HTMLInputElement) || NOT_SETTINGS.has(id) || !el.closest('#toolbar')) continue;
+      if (el.type === 'checkbox') {
+        if (typeof v !== 'boolean' || el.checked === v) continue;
+        el.checked = v;
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      } else {
+        if (typeof v !== 'string' || el.value === v) continue;
+        el.value = v;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    }
+  }
+
+  /** Save the drawing as a design file; whether it was (false: cancelled). */
+  async saveDesign(): Promise<boolean> {
+    const ok = await saveJson({ format: DESIGN_FORMAT, version: 1, design: this.app.doc.persistable() }, fileName(this.app.doc.title, 'design'), 'Linkage Lab design');
+    if (ok) {
+      this.app.doc.setUnsaved(false);
+      this.app.messages.notify('Design saved.');
+    }
+    return ok;
+  }
+
+  /** The project as it is now: the drawing, the side panel's settings, the beam colouring, the view. */
+  buildProject(): ProjectFile {
+    return { format: PROJECT_FORMAT, version: 1, savedAt: new Date().toISOString(), design: cloneDesign(this.app.doc.persistable()), controls: this.captureControls(), beamColour: { ...this.app.beamAnalysis.colour, fixed: { ...this.app.beamAnalysis.colour.fixed } }, view: { ...this.app.viewport.view }, background: this.app.bgBlock.backgroundNow() };
+  }
+
+  async saveProject(): Promise<boolean> {
+    const project = this.buildProject();
+    const ok = await saveJson(project, fileName(this.app.doc.title, 'project'), 'Linkage Lab project');
+    if (ok) {
+      this.app.doc.setUnsaved(false);
+      this.app.messages.notify('Project saved: the drawing, every setting and the view.');
+    }
+    return ok;
+  }
+
+  /** Ask for a file and read the design in it (a design, a project, or a bare design); null if cancelled or unreadable (said so). */
+  async openDesignFile(want: 'design' | 'project'): Promise<{ design: Design; project: ProjectFile | null; name: string } | null> {
+    let picked;
+    try {
+      picked = await pickJson();
+    } catch (e) {
+      this.app.messages.notify(errorText(e), 'error');
+      return null;
+    }
+    if (!picked) return null;
+    const read = readFile(picked.data);
+    const d = read && normaliseDesign(read.design);
+    if (!read || !d) {
+      this.app.messages.notify(`${picked.name} is not a Linkage Lab ${want}.`, 'error');
+      return null;
+    }
+    if (want === 'project' && !read.project) {
+      this.app.messages.notify(`${picked.name} is a design, not a project: use Load design to open it (it has no settings).`, 'warn');
+      return null;
+    }
+    return { design: d, project: read.project, name: picked.name.replace(/\.(design|project)?\.?json$/i, '') };
+  }
+
+  /** Put a design in place of the drawing (one undo step). */
+  replaceDesign(d: Design, title: string) {
+    this.app.session.stop();
+    if (this.app.initialTool.active || !this.app.initialTool.menu.hidden) this.app.initialTool.cancel();
+    this.app.duplicator.active = null;
+    this.app.doc.pushUndo();
+    this.app.doc.design = d;
+    this.app.doc.title = title;
+    this.app.selModel.current = null;
+    this.app.selModel.multi = null;
+    this.app.constrainTool.active = null;
+    this.app.groundEd.selected = null;
+    this.app.groundEd.syncUI();
+    this.app.designChanged();
+  }
+
+  async loadDesignFile() {
+    const f = await this.openDesignFile('design');
+    if (!f) return;
+    this.replaceDesign(f.design, f.name);
+    this.app.doc.setUnsaved(false); // as it is in the file
+    this.app.viewport.fit();
+    this.app.sfx('preset');
+    this.app.messages.notify(`Loaded ${f.name}${f.project ? ' (the drawing from that project; its settings are left as they are)' : ''}.`);
+  }
+
+  async loadProjectFile() {
+    const f = await this.openDesignFile('project');
+    if (!f || !f.project) return;
+    this.applyProject(f.project, f.design, f.name);
+    this.app.messages.notify(`Loaded project ${f.name}: its drawing, settings and view.`);
+  }
+
+  /** Put a project in place of everything: its drawing, its settings, its beam colouring and its view. */
+  applyProject(project: ProjectFile, d: Design, title: string) {
+    this.replaceDesign(d, title);
+    this.app.doc.setUnsaved(false);
+    this.applyControls(project.controls ?? {});
+    const bc = project.beamColour as Partial<BeamColour> | undefined;
+    if (bc && typeof bc === 'object') {
+      if (['off', 'N', 'V', 'M'].includes(bc.q as string)) this.app.beamAnalysis.colour.q = bc.q!;
+      if (['max', 'dist'].includes(bc.mode as string)) this.app.beamAnalysis.colour.mode = bc.mode!;
+      if (['now', 'run', 'set'].includes(bc.scale as string)) this.app.beamAnalysis.colour.scale = bc.scale!;
+      if (bc.fixed && typeof bc.fixed === 'object') this.app.beamAnalysis.colour.fixed = { ...bc.fixed };
+      this.app.beamAnalysis.saveColour();
+      this.app.beamAnalysis.showColour();
+    }
+    const v = project.view;
+    if (v && [v.ox, v.oy, v.scale].every(Number.isFinite) && v.scale > 0) Object.assign(this.app.viewport.view, { ox: v.ox, oy: v.oy, scale: v.scale });
+    else this.app.viewport.fit();
+    this.app.bgBlock.setBackground(validBackground(project.background) ?? { ...NO_BACKGROUND }); // a project without one has none
+    this.app.sfx('preset');
+  }
+
+  /** Add a design to the drawing: its outline follows the mouse until a click places it (as a duplicate does). */
+  async importDesignFile() {
+    const f = await this.openDesignFile('design');
+    if (!f) return;
+    this.startImport(f.design, f.name);
+  }
+
+  /** Add design d (named `label`) to the drawing: its outline follows the mouse until a click places it. */
+  startImport(d: Design, label: string) {
+    if (!d.points.length) {
+      this.app.messages.notify(`${label} is empty: nothing to import.`, 'warn');
+      return;
+    }
+    this.app.session.stop();
+    if (this.app.initialTool.active || !this.app.initialTool.menu.hidden) this.app.initialTool.cancel();
+    this.app.toolCtl.setTool('select');
+    this.app.selModel.current = null;
+    this.app.selModel.multi = null;
+    this.app.duplicator.active = { frag: d, centre: fragmentCentre(d), label };
+    this.app.sfx('copy');
+    this.app.sideBar.refreshControls();
+  }
+
+  /** The right-click list's entries for files: save, load and import. */
+  commands(): Command[] {
+    const out: Command[] = [];
+      for (const [id, label, hint] of [['#save-design', 'Save design…', ''], ['#load-design', 'Load design…', ''], ['#import-design', 'Import design…', ''], ['#save-project', 'Save project…', 'Ctrl S'], ['#load-project', 'Load project…', '']] as const) {
+        const b = $<HTMLButtonElement>(id);
+        out.push({ label, group: 'File', hint: hint || undefined, keywords: `${b.title} save load open import file`, run: () => b.click() });
+      }
+    return out;
+  }
+}

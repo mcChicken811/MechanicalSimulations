@@ -1,122 +1,127 @@
 # Code structure
 
-How the source in `src/` fits together: which modules exist, what each one is for, and how they depend on each other. It reflects the code as of 28 November 2026: 32 modules (about 21,000 lines) plus 12 test files (about 2,900 lines).
+How the source in `src/` fits together: which modules exist, what each one is for, and how they depend on each other. It reflects the code as of 28 November 2026, after the refactoring described in [refactoring-proposal.md](refactoring-proposal.md): 99 modules (about 23,800 lines) plus 12 unit-test files and the browser smoke test (about 3,100 lines).
 
 The diagrams are written in Mermaid, which GitHub renders. In VS Code they need a Mermaid preview extension.
 
-Contents: [The big picture](#the-big-picture) · [Layers](#layers) · [The physics pipeline](#the-physics-pipeline) · [One frame](#one-frame) · [The background](#the-background) · [Module reference](#module-reference) · [Inside main.ts](#inside-maints) · [API reference](#api-reference) · [Where it is tangled](#where-it-is-tangled)
+Contents: [The big picture](#the-big-picture) · [Layers](#layers) · [How the objects talk](#how-the-objects-talk) · [The physics pipeline](#the-physics-pipeline) · [One frame](#one-frame) · [Input](#input) · [The background](#the-background) · [Module reference](#module-reference) · [main.ts](#maints) · [Tests](#tests) · [API reference](#api-reference) · [Where it is still tangled](#where-it-is-still-tangled)
 
 ## The big picture
 
-`main.ts` is the hub: it owns the app's state and calls into everything else. Below it, the code falls into three layers: the user interface (`ui/`), the physics (`mechanics/`) and a small computer-algebra kernel (`cas/`). Arrows point from a module to what it imports; dashed arrows are imports of types only.
+`main.ts` is the composition root: it makes every object, hands each one what it needs, and starts the frame loop. Each object has one job and owns its own state. Arrows point from a folder to what it uses.
 
 ```mermaid
 flowchart TB
-  main["<b>main.ts</b><br/>app controller · 6,478 lines<br/>state, tools, input, inspector, side panel, graphs, frame loop"]
+  main["<b>main.ts</b><br/>composition root"]
 
-  subgraph CHROME["ui · page chrome"]
+  subgraph APP["app/ · state and lifecycle"]
     direction LR
-    palette["palette<br/>right-click search"]
-    messages["messages<br/>message bar"] --> autohide["autohide<br/>sliding panels"]
-    dialog["dialog"]
-    files["files<br/>save, open, pick"]
-    scrub["scrub<br/>drag number boxes"]
-    gallery["gallery"]
-    eomPanel["eomPanel<br/>equations panel"] --> eomLatex["eomLatex"]
+    doc["DesignDocument<br/>design, undo, saving"]
+    session["SimulationSession<br/>run, breaking"]
+    deriver["Deriver<br/>equations"]
+    history["History"]
+    view["Viewport"]
+    sel["SelectionModel"]
+    loop["FrameLoop"]
+    analysis["ForceAnalysis · BeamAnalysis"]
   end
 
-  subgraph DRAW["ui · drawing the machine"]
+  subgraph TOOLS["tools/ · input"]
     direction LR
-    render["render<br/>draws the scene"] --> inkstyle["inkstyle<br/>blueprint / pencil"]
-    measure["measure<br/>quantities to graph"]
+    tc["ToolController"]
+    tools["SelectTool · DrawTool · JoinTool · ConstrainTool ·<br/>DimensionTool · InitialStateTool · PartTools · RunTool ·<br/>DuplicatePlacement · PidControllers"]
+    helpers["PartLocator · PartEditor · Snapper · GroundEditor"]
   end
 
-  subgraph BG["ui · background"]
+  subgraph PANELS["panels/ · the page"]
     direction LR
-    bgeditor["bgeditor"] --> background["background<br/>Backdrop: scenes, sky, birds"]
-    background --> weather["weather"]
-    background --> painter["painter<br/>drawing interface, 2D"]
-    backdropgl["backdropgl<br/>WebGL painter"] --> painter
+    insp["inspector/ (a section per part)"]
+    graphs["graphs/ (GraphPanel, Plotter)"]
+    side["side/ (blocks, SideBar)"]
+    misc["LeverDock · StatusBar · GalleryController ·<br/>CommandPalette · CommandRegistry"]
   end
 
-  sound["ui/sound<br/>Web Audio"]
-  presets["ui/presets<br/>example mechanisms"]
-
-  subgraph MECH["mechanics · physics (no DOM)"]
+  subgraph DRAW["render/ · background/ · audio/"]
     direction LR
-    model["model<br/>Design: the drawing as data"]
-    derive["derive<br/>Lagrange's equations"]
-    simulate["simulate<br/>NumericSystem, Simulator"]
-    forces["forces<br/>joint forces"]
-    beam["beam<br/>N, V, M, deflection"]
-    fracture["fracture<br/>breaking bars"]
-    initial["initial<br/>pose editor"]
-    fragment["fragment<br/>copy and paste"]
-    linalg["linalg"]
+    render["render/ (scene, part renderers, ink styles)"]
+    bg["background/ (scenes, weather, WebGL)"]
+    audio["audio/sound"]
   end
 
-  subgraph CAS["cas · computer algebra"]
+  subgraph MECH["mechanics/ · physics, no DOM"]
     direction LR
-    poly["poly<br/>symbolic polynomials"]
-    codegen["codegen<br/>compile to JS"] --> poly
-    latex["latex<br/>typeset"] --> poly
+    model["model"]
+    derive["derive"]
+    sim["simulate + simulate/ (force elements, Stepper)"]
+    fb["forces · beam · fracture · initial · fragment"]
   end
 
-  main --> CHROME
+  CAS["cas/ · computer algebra"]
+
+  main --> APP
+  main --> TOOLS
+  main --> PANELS
   main --> DRAW
-  main --> BG
-  main --> sound
-  main --> presets
-  main --> MECH
-
-  derive --> poly
-  simulate --> codegen
-  eomLatex --> latex
-  render -.-> MECH
-  gallery --> render
-  background --> render
-  measure --> model
-  presets --> model
-  eomPanel --> model
-  sound -.-> simulate
-  bgeditor --> files
+  TOOLS --> APP
+  PANELS --> APP
+  APP --> MECH
+  APP --> DRAW
+  PANELS --> DRAW
+  MECH --> CAS
+  ui["ui/ · widgets and data: palette, dialog, messages, files, gallery, measure, presets, equations panel"]
+  PANELS --> ui
 ```
 
 ## Layers
 
 Imports flow one way, from the top of this list to the bottom:
 
-| Layer | Folder | Knows about | Never imports |
+| Layer | Folders | Knows about | Never imports |
 |---|---|---|---|
-| App controller | `main.ts` | everything | (nothing imports it) |
-| User interface | `ui/` | `mechanics/` (mostly types), `cas/` (typesetting only) | `main.ts` |
-| Physics | `mechanics/` | `cas/` | `ui/`, the DOM |
+| Composition root | `main.ts` | everything | (nothing imports it) |
+| Input and the page | `tools/`, `panels/` | `app/`, `render/`, `ui/`, `mechanics/` | `main.ts` |
+| State and lifecycle | `app/` | `mechanics/`, `render/` (types), `audio/` (types), `ui/` | `tools/`, `panels/` (except types of what it is given) |
+| Drawing and sound | `render/`, `background/`, `audio/` | `mechanics/` (mostly types) | `app/`, `tools/`, `panels/` |
+| Widgets and data | `ui/` | `mechanics/`, `cas/` (typesetting) | `app/`, `tools/`, `panels/` |
+| Physics | `mechanics/` | `cas/` | anything with a DOM |
 | Algebra | `cas/` | nothing | anything else |
 
 - **The physics has no DOM.** Everything in `mechanics/` runs in Node, which is why most of the tests live there.
-- **The UI reads the physics through types.** `render`, `sound` and `measure` import `simulate` and `model` mostly for their types; `main.ts` passes the data in.
-- **One type-only cycle:** `render` and `inkstyle` import each other. `inkstyle` uses `render`'s `Vec` type and `render` uses `inkstyle`'s functions, so it is harmless.
+- **No module-level state outside `main.ts`.** What used to be module variables are fields of the object that owns them. Two caches remain at module level, keyed by what they hold: the drawing styles' hatch patterns in `render/`.
+- **Type-only cycles are fine.** Some classes take each other's types in their interfaces (the session's and the document's, say). Runtime imports form no cycles that matter: the part renderers and `render/render` import each other, but only call each other while drawing.
+
+## How the objects talk
+
+- **Dependencies come in through the constructor.** Each class declares what it uses from the rest of the app as a small interface, `<Class>App` (for example `GraphPanelApp`, `SimulationSessionApp`). `main.ts` passes an object of getters for it, so each class names exactly what it depends on, and a test can pass a fake.
+- **Events for what happens to the run and the record.** `SimulationSession` announces `started`, `stopped` and `toggled`; `History` announces when it is cleared or trimmed. Whoever keeps state tied to them listens (the graph panel resets its series; `main.ts` ends what editing was under way when a run starts).
+- **Tools behind one interface.** Every tool has `press(w, sp)`; `ToolController` routes input to the tool in use, or to what is under way first (see [Input](#input)).
+- **The right-click list is gathered.** Each side-panel block adds its own entries to the `CommandRegistry`; `CommandPalette` adds the generic ones it finds in the side panel and those of the part under the mouse.
+- **Drawing takes a `RenderContext`.** `drawScene` builds it from the scene each frame (labels, drawing style, joined bodies' colours, bent bars) and passes it to the part renderers, instead of setting module variables they read.
 
 ## The physics pipeline
 
-How a drawing becomes motion, and how results feed back. Each box is a module; the labels on the arrows are the data that passes.
+How a drawing becomes motion, and how results feed back. Each box is a module or class; the labels on the arrows are what passes.
 
 ```mermaid
 flowchart LR
-  design["<b>Design</b><br/>mechanics/model<br/>points, bars, springs, gears,<br/>motors, joins, ground"]
-  derivation["<b>Derivation</b><br/>mechanics/derive<br/>coordinates, T and V,<br/>constraints, as cas/poly"]
-  system["<b>NumericSystem</b><br/>mechanics/simulate<br/>M(q), f(q,q̇), Φ, compiled<br/>to JS by cas/codegen"]
-  sim["<b>Simulator</b><br/>mechanics/simulate<br/>integrators, contact, friction,<br/>motors, PID, propellers"]
-  history["history<br/>main.ts<br/>q, q̇, q̈ and loads<br/>at every frame"]
-  forces["<b>jointForces</b><br/>mechanics/forces<br/>inverse dynamics"]
-  beam["<b>barDiagram</b>, deflection<br/>mechanics/beam"]
-  fracture["<b>breakBars</b><br/>mechanics/fracture"]
-  panel["equations panel<br/>ui/eomPanel, eomLatex,<br/>cas/latex, KaTeX"]
+  design["<b>Design</b><br/>mechanics/model<br/>held by app/DesignDocument"]
+  derivation["<b>Derivation</b><br/>mechanics/derive<br/>run by app/Deriver"]
+  system["<b>NumericSystem</b><br/>mechanics/simulate<br/>compiled by cas/codegen"]
+  sim["<b>Simulator</b><br/>mechanics/simulate<br/>owned by app/SimulationSession"]
+  elements["force elements<br/>mechanics/simulate/<br/>GroundContact · SliderStops · MotorDrive ·<br/>Controllers · Propellers · FrictionHeat · GrabSpring"]
+  stepper["Stepper<br/>the integrators"]
+  history["<b>History</b><br/>app/History"]
+  forces["<b>ForceAnalysis</b><br/>app/, mechanics/forces"]
+  beam["<b>BeamAnalysis</b><br/>app/, mechanics/beam"]
+  fracture["breaking<br/>app/SimulationSession,<br/>mechanics/fracture"]
+  panel["equations panel<br/>ui/eomPanel, eomLatex"]
 
-  design -- deriveEquations --> derivation
+  design -- deriveSteps --> derivation
   derivation -- new NumericSystem --> system
   system -- new Simulator --> sim
-  sim -- state each step --> history
+  sim --> elements
+  sim --> stepper
+  sim -- state each frame --> history
   history --> forces
   forces -- loads along a bar --> beam
   beam -- bending past the threshold --> fracture
@@ -124,43 +129,55 @@ flowchart LR
   derivation --> panel
 ```
 
-- **Deriving** (`derive.ts`) walks the Design, picks generalized coordinates (a spanning tree of the joints, with joined bodies sharing one set), and builds the kinetic and potential energy as symbolic polynomials (`cas/poly`). Loops, rails, gear meshes and pins on bars become constraints.
-- **Compiling** (`NumericSystem`) turns those symbols into plain JavaScript functions with `cas/codegen`, so a step costs no algebra.
-- **Simulating** (`Simulator`) solves M·q̈ = f + Q + Φ_qᵀλ each step with the chosen integrator. It adds the generalized forces: ground contact, friction and heating, motors and their housings, PID controllers, propeller thrust and drag, and the user's pull.
-- **Analysing** is done afterwards from the recorded history. `forces.ts` reconstructs every joint force by inverse dynamics, `beam.ts` turns a bar's loads into axial force, shear, bending moment and deflection, and `fracture.ts` cuts bars whose bending passes the threshold. A cut produces a new Design, which is derived again, with the motion carried across.
-- **Around the pipeline:** `initial.ts` (the Initial state tool) drives a NumericSystem with the mouse. `fragment.ts` extracts and pastes parts of a Design for copy, paste, duplicate and import.
+- **Deriving** (`mechanics/derive.ts`, run by `Deriver`) picks generalized coordinates, builds T and V as symbolic polynomials, and adds the constraints. `Deriver` runs it in slices behind the equations panel's progress fill, then typesets the result.
+- **Compiling** (`NumericSystem`) turns the symbols into plain JavaScript with `cas/codegen`, so a step costs no algebra.
+- **Simulating** (`Simulator`) solves M·q̈ = f + Q + Φ_qᵀλ. Each kind of generalized force is a class of its own in `mechanics/simulate/`, which the simulator calls in turn; `Stepper` holds the integrators (Runge–Kutta tableaux, symplectic Euler and Verlet, adaptive RK45). The simulator keeps the state, the KKT solve, the energy bookkeeping and its public API.
+- **Analysing** is done from the record. `ForceAnalysis` reconstructs every joint force by inverse dynamics at any recorded frame; `BeamAnalysis` turns a bar's loads into axial force, shear, bending moment and deflection; `SimulationSession` breaks bars past the threshold and carries the run on with the pieces.
 
 ## One frame
 
-`drawFrame` in `main.ts` runs once per animation frame, in this order:
+`FrameLoop.drawFrame` runs once per animation frame, in this order:
 
 ```mermaid
 flowchart TB
-  A["advance the simulation<br/>Simulator.step × n, paced by real time"] --> B["record the state<br/>history for graphs and forces"]
-  B --> C["check for breaking bars<br/>beam + fracture"]
-  C --> D["sound<br/>machine voices, then the background's soundscape"]
-  D --> E["measurements and the open graph<br/>measure, forces, beam"]
+  A["advance the run<br/>SimulationSession.advance, paced by real time"] --> B["record it<br/>History.record"]
+  B --> C["check for breaking bars<br/>SimulationSession.checkBreaks"]
+  C --> D["sound<br/>the machine, then the background's soundscape"]
+  D --> E["measurements and the graph<br/>Inspector.updateMeasures, GraphPanel.update"]
   E --> F["background<br/>Backdrop.drawGL on the WebGL canvas"]
-  F --> G["the machine<br/>render.drawScene on the 2D canvas,<br/>through inkstyle when a drawing style is on"]
-  G --> H["status bar and block summaries"]
+  F --> G["the machine<br/>render.drawScene on the 2D canvas"]
+  G --> H["StatusBar.render and the side bar's summaries"]
 ```
 
 Two canvases are stacked: `#bg-gl` (the background, WebGL) behind `#canvas` (the machine, 2D). Without WebGL the background is drawn on `#canvas` first, by the 2D painter.
 
+## Input
+
+`ToolController` owns the pointer and keys on the drawing:
+
+1. A right or middle press pans (a right click that does not move opens the right-click list); the wheel zooms.
+2. A left press goes to the first thing under way that takes it, in this order: editing the background, settling the initial state, closing its menu, placing a copy, choosing a PID controller's sensor.
+3. Otherwise, while a run exists, to `RunTool` (pull a part, measure it, select a lever or controller).
+4. Otherwise, to the tool in use, looked up by name: `SelectTool`, `DrawTool` (bar, rack, spring, gear, wheel, propeller), `JoinTool`, `ConstrainTool` (pin, slider), `DimensionTool`, `InitialStateTool`, or one of `PartTools` (delete, mass, motor, lever, PID, lock gear, free).
+
+Moves and releases go to the tools with something under way (a part being drawn, a drag, a selection box, a rail's direction, a dimension being dragged). The tools share `PartLocator` (where parts are, and which is under the mouse), `PartEditor` (edits to the design), `Snapper` (grid mode) and `GroundEditor`.
+
 ## The background
 
-`ui/background.ts` describes each frame once, and either painter draws it.
+`background/background.ts` describes each frame once, and either painter draws it.
 
 ```mermaid
 flowchart LR
   state["BackgroundState<br/>scene, custom images,<br/>animation, weather, style"]
-  backdrop["<b>Backdrop</b><br/>ui/background<br/>time of day, birds (boids),<br/>layers sorted by distance"]
-  weather["<b>Weather</b><br/>ui/weather<br/>spells, levels, lightning,<br/>rain, hail and snow"]
-  painter{{"Painter interface<br/>ui/painter<br/>fill, tile, screen, image,<br/>shapes, fall"}}
-  gl["<b>GLPainter</b><br/>ui/backdropgl<br/>textures, shaders,<br/>instanced drops"]
-  p2d["<b>Painter2D</b><br/>ui/painter<br/>canvas fallback"]
-  sound["SoundEngine.ambient<br/>ui/sound"]
+  block["panels/side/BackgroundBlock<br/>its controls"]
+  backdrop["<b>Backdrop</b><br/>background/background<br/>time of day, birds (boids),<br/>layers sorted by distance"]
+  weather["<b>Weather</b><br/>background/weather"]
+  painter{{"Painter interface<br/>background/painter"}}
+  gl["<b>GLPainter</b><br/>background/backdropgl"]
+  p2d["<b>Painter2D</b><br/>background/painter"]
+  sound["SoundEngine.ambient<br/>audio/sound"]
 
+  block --> state
   state --> backdrop
   weather --> backdrop
   backdrop --> painter
@@ -170,59 +187,139 @@ flowchart LR
   weather -- thunder --> sound
 ```
 
-`ui/bgeditor.ts` is the editor for custom backgrounds. It changes the BackgroundState and draws its handles over the scene.
+`background/bgeditor.ts` is the editor for custom backgrounds. It changes the BackgroundState and draws its handles over the scene.
 
 ## Module reference
 
-Sizes are lines of code. *Imports* lists project modules only; "(type)" marks imports of types alone.
+Sizes are lines of code.
 
-### `cas/`: computer algebra
+### `app/`: state and lifecycle
 
-| Module | Lines | Role | Imports | Imported by |
-|---|---:|---|---|---|
-| `poly.ts` | 391 | Symbolic polynomials in coordinates, rates and trig atoms; time derivatives; trig simplification | — | derive, codegen, latex, simulate (type), eomLatex (type) |
-| `codegen.ts` | 116 | Compiles polynomials to JavaScript functions, with shared subexpressions | poly | simulate |
-| `latex.ts` | 134 | Polynomials as LaTeX | poly | eomLatex |
+| Module | Lines | Role |
+|---|---:|---|
+| `DesignDocument.ts` | 137 | The design as a document: kept in the browser, brought up to date when read (`normaliseDesign`), its undo history, whether it is saved, its title |
+| `SimulationSession.ts` | 338 | A run: start, play and pause, step in real time, rebuild on a setting change, break bars and carry on, stop; its events |
+| `Deriver.ts` | 166 | The current derivation, worked out after each edit (or at once for Play), and typesetting it into the equations panel |
+| `History.ts` | 78 | The run's record, frame by frame, for graphs and the joint forces |
+| `ForceAnalysis.ts` | 227 | Joint forces and loads at any recorded frame, their names and measures, the free-body diagram's arrows |
+| `BeamAnalysis.ts` | 310 | Internal forces and deflection along a bar, bars drawn bent, the beam colouring and its controls |
+| `Viewport.ts` | 88 | The view's scale and origin, the window's size, fitting and following |
+| `SelectionModel.ts` | 34 | The selected part, the hover, the parts chosen together, the clipboard |
+| `JointTrail.ts` | 66 | The selected joint's path while it runs |
+| `FrameLoop.ts` | 217 | The frame loop and the scene it draws |
+
+### `tools/`: input
+
+| Module | Lines | Role |
+|---|---:|---|
+| `Tool.ts` | 13 | The interface every tool has: `press(w, sp)` |
+| `types.ts` | 16 | `ToolName`, `DrawingKind`, `MeshTarget` |
+| `ToolController.ts` | 290 | Routes pointer and key input (see [Input](#input)) |
+| `SelectTool.ts` | 169 | Picking (stepping through stacked parts), dragging joints, groups and waypoints, box selection |
+| `DrawTool.ts` | 238 | Drawing bars, racks, springs, gears, wheels and propellers, snapping into mesh |
+| `JoinTool.ts` | 62 | Joining two bodies into one, or separating them |
+| `ConstrainTool.ts` | 193 | The Pin and Slider tools in steps, and Free joint |
+| `DimensionTool.ts` | 151 | Showing and dragging dimensions, and their decimals |
+| `InitialStateTool.ts` | 321 | Setting the initial pose and rates through the equations of motion |
+| `PartTools.ts` | 138 | The one-click tools: delete, mass, motor, lever, PID, lock gear, free |
+| `RunTool.ts` | 112 | Pulling parts and choosing what to measure while it runs or is paused |
+| `DuplicatePlacement.ts` | 84 | A copy (duplicate or import) following the mouse until placed |
+| `PidControllers.ts` | 165 | Choosing a controller's sensor; the controller specs the simulator runs |
+| `PartLocator.ts` | 247 | Where parts are now, and hit testing |
+| `PartEditor.ts` | 252 | Edits the tools share: joints, removing parts, rack meshes, joins, copy, paste, delete, masses |
+| `Snapper.ts` | 60 | Grid mode (Alt / Option) and snapping |
+| `GroundEditor.ts` | 209 | The ground's waypoints and block, and the contact settings it gives the run |
+
+### `panels/`: the page
+
+| Module | Lines | Role |
+|---|---:|---|
+| `inspector/Inspector.ts` | 518 | Which section shows; a lever's, PID controller's and propeller's inspector; the measurements while it runs |
+| `inspector/JointSection.ts`, `BarSection.ts`, `SpringSection.ts`, `GearSection.ts`, `GroundSection.ts`, `GroupSection.ts` | 38–152 | A section of the inspector per kind of part |
+| `graphs/GraphPanel.ts` | 455 | The graph panel: its state, lazy loading, mouse and placement |
+| `graphs/Plotter.ts` | 576 | Drawing a time graph, a phase plot or a beam diagram on a canvas |
+| `side/SideBar.ts` | 247 | The top block, tool buttons, foldable blocks, the equations panel's fold, sliding panels, the message bar's instruction |
+| `side/SimulationBlock.ts` | 129 | Integrator, step, tolerance, drag, pull stiffness, speed, friction, gravity |
+| `side/BackgroundBlock.ts` | 280 | The background, its animation and weather, and the drawing style it gives |
+| `side/ViewBlock.ts`, `side/SoundBlock.ts` | 31, 44 | Labels and following; sound and volume |
+| `side/ProjectFiles.ts` | 232 | Saving, loading and importing designs and projects |
+| `LeverDock.ts` | 196 | The lever dock |
+| `StatusBar.ts` | 111 | The status bar |
+| `GalleryController.ts` | 211 | The user's saved projects and the examples, as the gallery shows them |
+| `CommandPalette.ts` | 318 | The right-click list's generic and per-part entries, and opening it |
+| `CommandRegistry.ts` | 25 | The sources of the right-click list's other entries |
+
+### `render/`: drawing the machine
+
+| Module | Lines | Role |
+|---|---:|---|
+| `render.ts` | 388 | The scene and its types, `RenderContext`, `drawScene` (the order of layers), joined bodies' colours and hatching |
+| `parts/bar.ts`, `rack.ts`, `spring.ts`, `gear.ts`, `propeller.ts`, `joint.ts`, `controls.ts` | 70–282 | A renderer per kind of part (gears with wheels, motors and housings; joints with rails, stops and the ground's pins; levers, PID controllers and sensors) |
+| `dimensions.ts` | 186 | Dimensions, and which one is under the mouse |
+| `overlays.ts` | 271 | The grid, scale bar, ground line, selection box, trail, copy being placed, force arrows, the pull |
+| `heat.ts` | 79 | Friction heat glowing |
+| `draw.ts` | 68 | Canvas primitives |
+| `inkstyle.ts` | 385 | Blueprint and pencil styles: a stand-in canvas that re-inks colours and redraws lines |
+
+### `background/` and `audio/`
+
+| Module | Lines | Role |
+|---|---:|---|
+| `background/background.ts` | 1,018 | `Backdrop`: scenes, sky, birds, layers by distance, soundscape |
+| `background/weather.ts` | 356 | `Weather`: spells, levels, lightning, falling drops |
+| `background/painter.ts` | 300 | The drawing interface for backgrounds, and its 2D implementation |
+| `background/backdropgl.ts` | 503 | `GLPainter`: the background in WebGL 2 |
+| `background/bgeditor.ts` | 268 | The custom background editor |
+| `audio/sound.ts` | 792 | `SoundEngine`: cues, machine voices, thunder, the soundscape |
 
 ### `mechanics/`: physics
 
-| Module | Lines | Role | Imports | Imported by |
-|---|---:|---|---|---|
-| `model.ts` | 593 | The Design: every part as plain data, with labels, defaults and helpers | — | main, derive, simulate, forces, fracture, fragment, render, presets, measure, eomPanel, gallery (type) |
-| `derive.ts` | 1,123 | Lagrange's equations: coordinates, energies, constraints, the Derivation | poly, model | main, simulate (type), eomPanel (type), eomLatex (type) |
-| `simulate.ts` | 1,946 | `NumericSystem` (compiled equations) and `Simulator` (integrators, contact, friction, motors, PID, propellers, energy bookkeeping) | codegen, poly (type), derive (type), model, linalg | main, forces (type), fracture (type), initial (type), measure (type), render (type), sound (type) |
-| `forces.ts` | 576 | Joint forces and all loads on a body, by inverse dynamics | linalg, model, simulate (type) | main, beam (type) |
-| `beam.ts` | 168 | Axial force, shear and bending moment along a bar; Euler–Bernoulli deflection | forces (type) | main, fracture (type) |
-| `fracture.ts` | 242 | Where bars break, cutting them, carrying the motion across | linalg, model, beam (type), simulate (type) | main |
-| `initial.ts` | 387 | `PoseEditor`: the Initial state tool's pull, integrated | linalg, simulate (type) | main |
-| `fragment.ts` | 148 | Parts of a Design: box selection, extract, paste | model | main, render (type) |
-| `linalg.ts` | 42 | Small dense linear algebra | — | simulate, forces, fracture, initial |
+| Module | Lines | Role |
+|---|---:|---|
+| `model.ts` | 597 | The Design: every part as plain data, with labels, defaults and helpers |
+| `derive.ts` | 1,125 | Lagrange's equations: coordinates, energies, constraints, the Derivation |
+| `simulate.ts` | 1,003 | `NumericSystem` (compiled equations) and `Simulator` (state, KKT solve, bookkeeping, public API) |
+| `simulate/GroundContact.ts` | 461 | Ground contact: joints, rims and bars on terrain peaks, friction, impacts |
+| `simulate/SliderStops.ts` | 105 | Slider end stops |
+| `simulate/MotorDrive.ts` | 60 | Motor torque along the speed–torque line, and its stiffness limit |
+| `simulate/Controllers.ts` | 116 | Running the PID controllers |
+| `simulate/Propellers.ts` | 72 | Propeller thrust, torque and rotor drag |
+| `simulate/FrictionHeat.ts` | 112 | Rayleigh friction and the heat it makes |
+| `simulate/GrabSpring.ts` | 58 | The user's pull |
+| `simulate/Stepper.ts` | 142 | The integrators |
+| `forces.ts` | 578 | Joint forces and all loads on a body, by inverse dynamics |
+| `beam.ts` | 176 | Axial force, shear and bending moment along a bar; Euler–Bernoulli deflection |
+| `fracture.ts` | 244 | Where bars break, cutting them, carrying the motion across |
+| `initial.ts` | 389 | `PoseEditor`: the Initial state tool's pull, integrated |
+| `fragment.ts` | 150 | Parts of a Design: box selection, extract, paste |
+| `linalg.ts` | 44 | Small dense linear algebra |
 
-### `ui/`: user interface
+### `ui/` and `cas/`
 
-| Module | Lines | Role | Imports | Imported by |
-|---|---:|---|---|---|
-| `render.ts` | 2,002 | Draws the machine, dimensions, forces, previews and selections on the 2D canvas | inkstyle, model, fragment (type), simulate (type) | main, background, gallery, bgeditor (type), inkstyle (type) |
-| `inkstyle.ts` | 383 | Blueprint and pencil styles: a stand-in canvas that re-inks colours and redraws lines | render (type) | main, render, background (type), gallery (type) |
-| `measure.ts` | 290 | What can be measured on a part, its value at any recorded frame, and values in engineering units at a fixed width | model, simulate (type) | main |
-| `eomPanel.ts` | 199 | The equations panel, typeset in slices behind a progress bar | model, derive (type), eomLatex | main |
-| `eomLatex.ts` | 147 | A Derivation as LaTeX | latex, poly (type), derive (type) | eomPanel |
-| `presets.ts` | 1,176 | The example mechanisms and their descriptions | model | main |
-| `gallery.ts` | 406 | The gallery: cards, previews, saved projects | render, model (type), inkstyle (type) | main |
-| `palette.ts` | 244 | The right-click search list | — | main |
-| `messages.ts` | 74 | The message bar: instructions and notices | autohide | main |
-| `autohide.ts` | 126 | Panels that slide away and come back | — | main, messages |
-| `dialog.ts` | 47 | Questions with buttons, and "don't show again" | — | main |
-| `files.ts` | 117 | File formats, saving, and the file picker | — | main, bgeditor |
-| `scrub.ts` | 142 | Number boxes changed by dragging | — | main |
-| `background.ts` | 1,016 | `Backdrop`: scenes, sky, birds, layers by distance, soundscape | render, weather, painter, backdropgl (type), sound (type), inkstyle (type) | main, bgeditor |
-| `bgeditor.ts` | 266 | The custom background editor | files, background, render (type) | main |
-| `weather.ts` | 355 | `Weather`: spells, levels, lightning, falling drops | painter (type) | main, background |
-| `painter.ts` | 298 | The drawing interface for backgrounds, and its 2D implementation | — | background, backdropgl, weather (type), main (type) |
-| `backdropgl.ts` | 501 | `GLPainter`: the background in WebGL 2 | painter | main, background (type) |
-| `sound.ts` | 790 | `SoundEngine`: cues, machine voices, thunder, the soundscape | simulate (type) | main, background (type) |
+| Module | Lines | Role |
+|---|---:|---|
+| `ui/presets.ts` | 1,181 | The example mechanisms and their descriptions |
+| `ui/measure.ts` | 290 | What can be measured on a part, and values in engineering units |
+| `ui/gallery.ts` | 408 | The gallery panel |
+| `ui/palette.ts` | 246 | The right-click search list |
+| `ui/eomPanel.ts`, `ui/eomLatex.ts` | 204, 151 | The equations panel, typeset in slices; a Derivation as LaTeX |
+| `ui/messages.ts`, `ui/autohide.ts`, `ui/dialog.ts`, `ui/files.ts`, `ui/scrub.ts`, `ui/dom.ts` | 11–144 | The message bar, sliding panels, dialogs, files, number boxes, DOM helpers |
+| `cas/poly.ts`, `cas/codegen.ts`, `cas/latex.ts` | 393, 121, 139 | Symbolic polynomials; compiling them to JavaScript; typesetting them |
 
-### Tests
+`npm run docs` lists every module with its members.
+
+## main.ts
+
+`main.ts` (738 lines) makes the objects in an order where each one's constructor only uses what exists already; everything else is reached through getters, when it is first used. Most of its length is these getters, one per dependency, which keep each class's dependencies explicit. Its own functions coordinate several objects at once:
+
+- `designChanged`: after any edit, the design is marked unsaved, the ground gives way under what moved, the design is kept, the equations are derived again and the inspector redrawn.
+- `undo`, `openPreset` (an example), `togglePlay` (ending what editing was under way first).
+- What editing does when a run starts and stops (`session.on('started' | 'stopped')`).
+- `window.linkageLab`, for the console and the smoke test.
+
+## Tests
+
+Unit tests (Vitest) sit beside the code. The browser smoke test, `e2e/smoke.spec.ts` (Playwright), opens every example and runs it, and works the inspector (every kind of part), graphs, phase plots, a beam diagram, drawing, undo, pulling, the right-click list (every block's entries), the gallery and the drawing styles on the built page. It reaches the app through `window.linkageLab`, set at the end of `main.ts`.
 
 | Test | Lines | Covers |
 |---|---:|---|
@@ -233,45 +330,25 @@ Sizes are lines of code. *Imports* lists project modules only; "(type)" marks im
 | `mechanics/fragment.test.ts` | 126 | Copy and paste |
 | `mechanics/integrators.test.ts` | 75 | Each integrator's order and energy behaviour |
 | `cas/poly.test.ts` | 57 | Symbolic algebra |
-| `ui/weather.test.ts` | 159 | Weather spells, triggers, snow |
-| `ui/inkstyle.test.ts` | 130 | Drawing styles and joined-body hover, propellers included |
+| `background/weather.test.ts` | 159 | Weather spells, triggers, snow |
+| `background/soundscape.test.ts` | 57 | Background sounds |
+| `render/inkstyle.test.ts` | 130 | Drawing styles and joined-body hover, propellers included |
 | `ui/measure.test.ts` | 53 | Engineering units: prefixes, rounding, fixed width |
-| `ui/soundscape.test.ts` | 57 | Background sounds |
 | `ui/eomLatex.test.ts` | 33 | Typesetting |
-
-## Inside main.ts
-
-`main.ts` has about 45 sections marked by `// ----` banners, 214 top-level functions and 228 top-level variables. Grouped by purpose:
-
-| Lines | Group | Sections |
-|---|---|---|
-| 1–275 | Setup | imports and DOM handles; state; persistence and undo; number boxes; sound wiring |
-| 275–572 | Physics lifecycle | derivation (when to re-derive), simulation (start, step, reset), the selected joint's trail |
-| 572–1894 | Editing | geometry helpers; grid mode; editing operations; joined bodies; ground; box selection, copy and paste; initial state; duplicating; pins and rails |
-| 1894–2376 | Input | pointer (one large handler for every tool), keyboard |
-| 2376–3199 | Side panel | save and load; background; integrator; right-click palette; toolbar; foldable blocks |
-| 3199–3648 | Gallery | the gallery's hooks: items, open, import, saved projects, unsaved-work warning |
-| 3648–4215 | Inspector | PID controllers and sensors; the inspector for each kind of part; the lever dock |
-| 4215–5133 | Measurement and analysis | measuring; joint forces over the history; internal forces; deflection; beam colouring; breaking bars |
-| 5133–6251 | Graphs | the graph panel: time graphs, beam diagrams, phase plots, their mouse handling |
-| 6251–6478 | Frame | status bar, view (pan and zoom), the frame loop |
+| `e2e/smoke.spec.ts` | 194 | The built page in Chromium (above) |
 
 ## API reference
 
 `npm run docs` generates an HTML reference of every module, class, function and type from the code's `/** … */` doc comments, with [TypeDoc](https://typedoc.org). It writes to `docs/api/` (not committed); open `docs/api/index.html`.
 
 - **Configuration:** `typedoc.json` at the root.
-- **Its own TypeScript:** TypeDoc needs TypeScript 6, while the app builds with TypeScript 7, so TypeDoc lives in its own small package, `tools/docs/`, which `npm run docs` installs on first use.
+- **Its own TypeScript:** TypeDoc needs TypeScript 6, while the app builds with TypeScript 7, so TypeDoc lives in its own small package, `tools/docs/`, which `npm run docs` installs on first use. TypeScript 6 is stricter about types inferred in a cycle, which is why the objects in `main.ts` have their types written out.
 - **Module descriptions:** a file's opening doc comment describes the module only if it ends with an `@module` tag. Every file has one; give new files one too, or the comment attaches to the first export instead.
 
-## Where it is tangled
+## Where it is still tangled
 
-What makes the code hard to follow today:
-
-- **`main.ts` holds a third of the code.** It holds the state and the wiring, and also whole features that have no module of their own: the history and joint-force cache, beam colouring and breaking, graphs and phase plots, the inspector, the PID and lever UI, and the gallery hooks.
-- **The state is module-level variables in `main.ts`** (228 of them): the design, the simulator, the selection, the current tool, the drag in progress, settings. Most functions read and write them directly, so they can't be tested or reused alone.
-- **One pointer handler serves every tool.** `pointer input` (lines 1894–2301) branches on the tool and on several in-progress operations (drawing, pinning, duplicating, the initial-state pull, dragging the ground).
-- **Two very large modules besides main.ts.** `render.ts` (2,002 lines) draws every kind of part; `simulate.ts` (1,946 lines) holds the integrators together with contact, motors, PID and propellers.
-- **`ui/` mixes kinds of code.** It holds DOM widgets (palette, dialog), canvas drawing (render), a physics-like model (weather), audio (sound) and data (presets).
-
-The layering itself is sound. `cas/` and `mechanics/` are independent of the page, and that is where most tests already are. Splitting `main.ts` by the groups above, each with its own slice of the state, would be the natural next step.
+- **`mechanics/derive.ts` is one generator of about 920 lines.** Its sections (coordinates, joined bodies, gears, racks, pins, stops, energies, springs, motors, constraints) share about 100 local variables. Splitting it into one contribution per component (phase 7 of the proposal) is not done: it needs those locals made into shared state first.
+- **`main.ts`'s getters are long.** Each class's dependencies are explicit, at the cost of about 600 lines of wiring. A class with many dependencies (`FrameLoop`, `CommandPalette`, `Inspector`) is a sign it still does several things.
+- **The inspector's lever, PID and propeller sections are still methods of `Inspector`**, not sections of their own like the others.
+- **Hit testing is not shared with drawing** except for propellers; each kind's hit test is in `PartLocator`, its shape in its renderer.
+- **`ui/presets.ts` and `background/background.ts` are large**, but each is one kind of thing (example data, scene drawing).

@@ -1,0 +1,137 @@
+/**
+ * The design being edited, as a document: kept in the browser (and brought up to date when read,
+ * as files are), its undo history, whether it has changes not saved to a file, and the title
+ * files are named by.
+ *
+ * @module
+ */
+import { anglesToJoins, cloneDesign, type DBodyRef, type Design, type DGear, type DGround, straightGround } from '../mechanics/model';
+import { presets } from '../ui/presets';
+import type { SimulationSession } from './SimulationSession';
+
+/** Whether the drawing has changes not saved to a file (kept across reloads): opening an example asks first. */
+export const UNSAVED_KEY = 'linkage-lab:unsaved';
+
+export const STORAGE_KEY = 'linkage-lab-design';
+
+/**
+ * A design read from storage or a file, made whole: what older versions saved is brought up to
+ * date, and references to parts that are not there are dropped. Null if it is not a design.
+ */
+export function normaliseDesign(raw: unknown): Design | null {
+  try {
+    const d = raw as Design;
+    if (!d || !Array.isArray(d.points) || !Array.isArray(d.links)) return null;
+    if (!Array.isArray(d.springs)) d.springs = []; // saved before springs existed
+    // Saved before gears existed, or with the earlier gear-pair format: drop those gears.
+    if (!Array.isArray(d.gears) || d.gears.some((g) => typeof (g as Partial<DGear>).center !== 'number')) d.gears = [];
+    if (!Array.isArray(d.meshes)) d.meshes = [];
+    d.meshes = d.meshes.filter((m) => d.gears.some((g) => g.id === m.a) && d.gears.some((g) => g.id === m.b));
+    // a ground saved as a straight line (height and slope) becomes waypoints across the machine
+    const old = d.ground as unknown as { y?: number; slope?: number; restitution: number; friction: number } | undefined;
+    if (old && !Array.isArray((old as unknown as DGround).points)) {
+      if (typeof old.y === 'number' && typeof old.slope === 'number') {
+        const xs = d.points.map((p) => p.x);
+        const [lo, hi] = xs.length ? [Math.min(...xs) - 2, Math.max(...xs) + 2] : [-2, 2];
+        d.ground = straightGround(old.y, old.slope, lo, hi, 9, old.restitution ?? 0.3, old.friction ?? 0.8);
+      } else delete d.ground;
+    }
+    if (d.ground && (d.ground.points.length < 2 || d.ground.points.some((p) => !Array.isArray(p) || p.length !== 2))) delete d.ground;
+    if (!Array.isArray(d.joins)) d.joins = []; // saved before joins existed
+    anglesToJoins(d); // the old Fix angle tool: its fixed angles become joins
+    d.joins = d.joins.filter((j) => bodyExists(d, j.a) && bodyExists(d, j.b));
+    for (const p of d.points) {
+      if (p.pin && !bodyExists(d, p.pin)) delete p.pin;
+      if (p.slide && (typeof p.slide.angle !== 'number' || (p.slide.on && !bodyExists(d, p.slide.on)))) delete p.slide;
+    }
+    if (!Array.isArray(d.rackMeshes)) d.rackMeshes = [];
+    d.rackMeshes = d.rackMeshes.filter((m) => d.gears.some((g) => g.id === m.gear) && d.links.some((l) => l.id === m.rack && l.rack));
+    return d;
+  } catch {
+    return null;
+  }
+}
+
+// ---- joined bodies ---------------------------------------------------------------
+export function bodyExists(d: Design, ref: DBodyRef): boolean {
+  if (ref.kind === 'motor') return d.gears.some((g) => g.id === ref.id && !!g.motor);
+  return ref.kind === 'gear' ? d.gears.some((g) => g.id === ref.id) : d.links.some((l) => l.id === ref.id);
+}
+
+/** What the document needs from the rest of the app: the run, whose broken bars are never saved. */
+export interface DesignDocumentApp {
+  readonly session: SimulationSession;
+}
+
+/** The design, its undo history and its saved state. */
+export class DesignDocument {
+  unsaved: boolean;
+  design: Design; // first visit: the Strandbeest leg
+  private readonly undoStack: Design[] = [];
+  /** While a number box is dragged: whether the drag has taken its one undo step yet (null: no drag). */
+  private scrubUndo: boolean | null = null;
+  /** A title for files: the example it came from, else "linkage". */
+  title: string = 'linkage';
+  private saveTimer: number = 0;
+
+  constructor(private readonly app: DesignDocumentApp) {
+    this.unsaved = localStorage.getItem(UNSAVED_KEY) === '1';
+    this.design = this.loadDesign() ?? presets[0].build();
+  }
+
+  setUnsaved(v: boolean) {
+    if (this.unsaved === v) return;
+    this.unsaved = v;
+    localStorage.setItem(UNSAVED_KEY, v ? '1' : '0');
+  }
+
+  /** The design kept in the browser, if any (see normaliseDesign). */
+  loadDesign(): Design | null {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      return raw ? normaliseDesign(JSON.parse(raw)) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  pushUndo() {
+    if (this.scrubUndo === true) return; // the rest of a drag on a number box: one undo step for it all
+    if (this.scrubUndo === false) this.scrubUndo = true;
+    this.undoStack.push(cloneDesign(this.persistable()));
+    if (this.undoStack.length > 200) this.undoStack.shift();
+  }
+
+  /**
+   * The design to save and to undo to: as drawn, never with broken bars. What can be edited while
+   * it runs (springs, gears and motors, the ground) is taken from the running copy.
+   */
+  persistable(): Design {
+    return this.app.session.unbroken ? { ...this.app.session.unbroken, springs: this.design.springs, gears: this.design.gears, ground: this.design.ground } : this.design;
+  }
+
+  /** Save the design shortly, once a stream of changes (a lever being dragged) pauses. */
+  saveSoon() {
+    clearTimeout(this.saveTimer);
+    this.saveTimer = window.setTimeout(() => this.save(), 250);
+  }
+
+  /** Keep the design in the browser now. */
+  save() {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(this.persistable()));
+  }
+
+  /** The design before the last edit, taken off the undo stack (null: nothing to undo). */
+  popUndo(): Design | null {
+    return this.undoStack.pop() ?? null;
+  }
+
+  /** A number box is being dragged: the drag takes one undo step, however many changes it makes. */
+  beginScrub() {
+    this.scrubUndo = false;
+  }
+
+  endScrub() {
+    this.scrubUndo = null;
+  }
+}

@@ -51,7 +51,8 @@ Open the address it prints (usually http://localhost:5173). The page reloads whe
 
 | Command | What it does |
 |---|---|
-| `npm test` | Runs the test suite (Vitest). |
+| `npm test` | Runs the unit tests (Vitest). |
+| `npm run test:e2e` | Builds, then runs the browser smoke test (Playwright). |
 | `npm run typecheck` | Type-checks the project without building. |
 | `npm run preview` | Serves the built `dist/` folder locally. |
 | `npm run docs` | Generates the API reference from the code's doc comments (TypeDoc) into `docs/api/`; open `docs/api/index.html`. |
@@ -64,17 +65,24 @@ Open the address it prints (usually http://localhost:5173). The page reloads whe
 - **[Code structure](docs/code-structure.md):** how the modules connect, with block diagrams.
 - **[Code style](docs/code-style.md):** the coding style rules.
 - **[Equation generation report](docs/eom-automation-report.md):** the method behind the automatic equations of motion.
-- **[Refactoring proposal](docs/refactoring-proposal.md):** a phased plan, not yet built, to give each part of the code one job.
+- **[Refactoring proposal](docs/refactoring-proposal.md):** the plan that gave each part of the code one job, and how far it has been carried out.
 
 ## Project layout
 
 ```
 src/
+  main.ts       the composition root: makes the objects, connects them, starts the frame loop
+  app/          the app's state and lifecycle: document and undo, the run, equations, view, selection, frame loop
+  tools/        input on the drawing: one class per tool, and what routes input to them
+  panels/       the page: inspector, graphs, side-panel blocks, lever dock, status bar, gallery, right-click list
+  render/       drawing the machine: the scene, a renderer per kind of part, blueprint and pencil styles
+  background/   scenes, weather and the WebGL painter
+  audio/        sound effects and the soundscape
+  ui/           small widgets, the equations panel and the example mechanisms
+  mechanics/    design model, equation derivation, simulator (force elements, integrators), beam analysis, tests
   cas/          small computer-algebra kernel: trig polynomials, LaTeX, code generation
-  mechanics/    design model, equation derivation, simulator and integrators, beam analysis, tests
-  ui/           canvas rendering, panels, backgrounds (WebGL), sound, example mechanisms
-  main.ts       app controller (tools, input, inspector)
-docs/           project description, project journal, equation generation report
+e2e/            the browser smoke test (Playwright)
+docs/           introduction, project description, code structure, journal, reports
 dist/           the built app: one self-contained index.html
 ```
 

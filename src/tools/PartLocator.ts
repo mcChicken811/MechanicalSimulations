@@ -1,0 +1,247 @@
+/**
+ * Where the parts are now (as drawn, as set with the Initial state tool, or as the simulation has
+ * them), and which part is at a point of the drawing: joints, bars and racks, springs, gears,
+ * wheels, propellers, motor housings, levers and PID controllers, top-most first.
+ *
+ * @module
+ */
+import type { DesignDocument } from '../app/DesignDocument';
+import type { SimulationSession } from '../app/SimulationSession';
+import type { Viewport } from '../app/Viewport';
+import { bodyName, type DGear, gearLabel, gearName, leverOf, motorHousingRadius, pointLabel, springLabel } from '../mechanics/model';
+import { leverGeometry, pidGeometry, segmentDistance, type Selection, toScreen, type Vec } from '../render/render';
+import type { InitialStateTool } from './InitialStateTool';
+
+/** What finding parts needs from the rest of the app. */
+export interface PartLocatorApp {
+  readonly doc: DesignDocument;
+  readonly groundDistance: (w: Vec) => number;
+  readonly initialTool: InitialStateTool;
+  readonly session: SimulationSession;
+  readonly viewport: Viewport;
+}
+
+/** Positions of the parts now, and hit testing. */
+export class PartLocator {
+  constructor(private readonly app: PartLocatorApp) {}
+
+  pos(id: number): Vec {
+    const s = this.app.session.positions.get(id);
+    if (this.app.session.sim && s) return s;
+    const c = this.app.initialTool.pose?.positions.get(id);
+    if (c) return c; // the pose being set with the Initial state tool
+    const p = this.app.doc.design.points.find((pt) => pt.id === id)!;
+    return [p.x, p.y];
+  }
+
+  joint(w: Vec, exclude: number | null = null, onlyActive = false): number | null {
+    let best: number | null = null;
+    let bestD = 11 / this.app.viewport.view.scale;
+    for (const p of this.app.doc.design.points) {
+      if (p.id === exclude) continue;
+      if (onlyActive && !this.app.session.sim?.sys.pointIndex.has(p.id)) continue;
+      const [x, y] = this.pos(p.id);
+      const d = Math.hypot(x - w[0], y - w[1]);
+      if (d < bestD) {
+        bestD = d;
+        best = p.id;
+      }
+    }
+    return best;
+  }
+
+  segmentAt(w: Vec, segments: readonly { id: number; a: number; b: number }[]): { id: number; s: number } | null {
+    let best: { id: number; s: number } | null = null;
+    let bestD = 9 / this.app.viewport.view.scale;
+    for (const l of segments) {
+      const { d, s } = segmentDistance(w, this.pos(l.a), this.pos(l.b));
+      if (d < bestD) {
+        bestD = d;
+        best = { id: l.id, s };
+      }
+    }
+    return best;
+  }
+
+  link(w: Vec) {
+    return this.segmentAt(w, this.app.doc.design.links);
+  }
+
+  spring(w: Vec) {
+    return this.segmentAt(w, this.app.doc.design.springs);
+  }
+
+  /** The motors whose lever (its knob or stick, drawn on the housing) is under w. */
+  leversAt(w: Vec): DGear[] {
+    const sp = toScreen(this.app.viewport.view, w);
+    return this.app.doc.design.gears.filter((g) => {
+      if (!leverOf(g.motor) || !this.app.doc.design.points.some((p) => p.id === g.center)) return false;
+      const { base, knob, radius } = leverGeometry(this.app.viewport.view, this.pos(g.center), this.motorTurnNow(g), g);
+      return Math.hypot(sp[0] - knob[0], sp[1] - knob[1]) < radius + 4 || segmentDistance(sp, base, knob).d < 5;
+    });
+  }
+
+  lever(w: Vec): DGear | null {
+    return this.leversAt(w)[0] ?? null;
+  }
+
+  /** The turn of what a motor's lever and PID box ride on: its housing, or a propeller's hub. */
+  motorTurnNow(g: DGear) {
+    return (g.propeller ? this.gearAngle(g.id) : this.motorAngle(g.id));
+  }
+
+  /** The motors whose PID controller box is under w. */
+  pidsAt(w: Vec): DGear[] {
+    const sp = toScreen(this.app.viewport.view, w);
+    return this.app.doc.design.gears.filter((g) => {
+      if (!g.motor?.pid || !this.app.doc.design.points.some((p) => p.id === g.center)) return false;
+      const P = pidGeometry(this.app.viewport.view, this.pos(g.center), this.motorTurnNow(g), g);
+      const [dx, dy] = [sp[0] - P.c[0], sp[1] - P.c[1]];
+      const [u, v] = [dx * Math.cos(P.rot) + dy * Math.sin(P.rot), -dx * Math.sin(P.rot) + dy * Math.cos(P.rot)];
+      return Math.abs(u) <= P.w / 2 + 3 && Math.abs(v) <= P.h / 2 + 3;
+    });
+  }
+
+  pid(w: Vec): DGear | null {
+    return this.pidsAt(w)[0] ?? null;
+  }
+
+  /** Every part within `tol` pixels of w along a list of segments, nearest first. */
+  segmentsAt(w: Vec, segments: readonly { id: number; a: number; b: number }[], tol = 9): number[] {
+    return segments
+      .map((l) => ({ id: l.id, d: segmentDistance(w, this.pos(l.a), this.pos(l.b)).d }))
+      .filter((x) => x.d < tol / this.app.viewport.view.scale)
+      .sort((a, b) => a.d - b.d)
+      .map((x) => x.id);
+  }
+
+  /**
+   * Everything selectable under w, from the top layer down (the order hitTest picks in): levers,
+   * PID boxes, joints, bars and racks, springs, then propellers, gears and motor housings (which
+   * select their gear), each kind nearest or smallest first; the ground last, as 'ground'.
+   */
+  allAt(w: Vec): (Selection | 'ground')[] {
+    const out: (Selection | 'ground')[] = [];
+    const add = (s: Selection) => {
+      if (!out.some((x) => x !== 'ground' && x.kind === s.kind && x.id === s.id)) out.push(s);
+    };
+    this.leversAt(w).forEach((g) => add({ kind: 'lever', id: g.id }));
+    this.pidsAt(w).forEach((g) => add({ kind: 'pid', id: g.id }));
+    this.app.doc.design.points
+      .map((p) => ({ id: p.id, d: Math.hypot(this.pos(p.id)[0] - w[0], this.pos(p.id)[1] - w[1]) }))
+      .filter((x) => x.d < 11 / this.app.viewport.view.scale)
+      .sort((a, b) => a.d - b.d)
+      .forEach((x) => add({ kind: 'point', id: x.id }));
+    this.segmentsAt(w, this.app.doc.design.links).forEach((id) => add({ kind: 'link', id }));
+    this.segmentsAt(w, this.app.doc.design.springs).forEach((id) => add({ kind: 'spring', id }));
+    [...this.propellersAt(w), ...this.gearsAt(w), ...this.housingsAt(w)].forEach((g) => add({ kind: 'gear', id: g.id }));
+    if (this.app.doc.design.ground && this.app.groundDistance(w) < 8) out.push('ground');
+    return out;
+  }
+
+  /** A selectable's name, for the hint while cycling. */
+  pickName(x: Selection | 'ground'): string {
+    if (x === 'ground') return 'the ground';
+    switch (x.kind) {
+      case 'point':
+        return `joint ${pointLabel(x.id)}`;
+      case 'link':
+        return bodyName(this.app.doc.design, { kind: 'link', id: x.id });
+      case 'spring':
+        return `spring ${springLabel(x.id)}`;
+      case 'gear':
+        return gearName(this.app.doc.design, x.id);
+      case 'lever':
+        return `lever L${gearLabel(x.id)}`;
+      case 'pid':
+        return `the PID controller on motor M${gearLabel(x.id)}`;
+    }
+  }
+
+  at(w: Vec): Selection | null {
+    const lv = this.lever(w); // small, and drawn on top
+    if (lv) return { kind: 'lever', id: lv.id };
+    const pc = this.pid(w);
+    if (pc) return { kind: 'pid', id: pc.id };
+    const p = this.joint(w);
+    if (p !== null) return { kind: 'point', id: p };
+    const l = this.link(w);
+    if (l) return { kind: 'link', id: l.id };
+    const sp = this.spring(w);
+    if (sp) return { kind: 'spring', id: sp.id };
+    const g = this.propeller(w) ?? this.gear(w) ?? this.housing(w); // a motor's housing selects its gear (with the motor's settings)
+    return g ? { kind: 'gear', id: g.id } : null;
+  }
+
+  /** The gear whose pitch disk contains w (the smallest one when several do). */
+  /** The gears whose pitch disk contains w, smallest first. */
+  gearsAt(w: Vec): DGear[] {
+    return this.app.doc.design.gears
+      .filter((g) => {
+        if (g.propeller || !this.app.doc.design.points.some((p) => p.id === g.center)) return false; // a propeller is picked by its blades (propellerAt)
+        const c = this.pos(g.center);
+        return Math.hypot(w[0] - c[0], w[1] - c[1]) < g.radius;
+      })
+      .sort((a, b) => a.radius - b.radius);
+  }
+
+  gear(w: Vec): DGear | null {
+    return this.gearsAt(w)[0] ?? null;
+  }
+
+  gearAngle(id: number) {
+    return (this.app.session.sim ? (this.app.session.gearAngles.get(id) ?? 0) : (this.app.initialTool.pose?.gearAngles.get(id) ?? 0));
+  }
+
+  motorAngle(id: number) {
+    return (this.app.session.sim ? (this.app.session.motorAngles.get(id) ?? 0) : (this.app.initialTool.pose?.motorAngles.get(id) ?? 0));
+  }
+
+  /** The gear whose motor housing (a box from the axle out to one side) contains w. */
+  /**
+   * The propeller under w: near its blade line (the rotor disk, edge-on), its hub, or its motor
+   * below the hub.
+   */
+  propellersAt(w: Vec): DGear[] {
+    const out: DGear[] = [];
+    for (const g of this.app.doc.design.gears) {
+      if (!g.propeller || !this.app.doc.design.points.some((p) => p.id === g.center)) continue;
+      const c = this.pos(g.center);
+      const th = g.propeller.angle + this.gearAngle(g.id);
+      const [e, n]: [Vec, Vec] = [[Math.cos(th), Math.sin(th)], [-Math.sin(th), Math.cos(th)]];
+      const [dx, dy] = [w[0] - c[0], w[1] - c[1]];
+      const [u, v] = [dx * e[0] + dy * e[1], dx * n[0] + dy * n[1]];
+      const tol = 8 / this.app.viewport.view.scale;
+      const R = g.radius;
+      if ((Math.abs(u) <= R + tol && Math.abs(v) <= Math.max(0.12 * R, tol)) || (g.motor && Math.abs(u) <= 0.13 * R + tol && v <= 0 && v >= -0.5 * R - tol)) out.push(g);
+    }
+    return out;
+  }
+
+  propeller(w: Vec): DGear | null {
+    return this.propellersAt(w)[0] ?? null;
+  }
+
+  housingsAt(w: Vec): DGear[] {
+    return this.app.doc.design.gears.filter((g) => {
+      if (!g.motor || g.propeller || !this.app.doc.design.points.some((p) => p.id === g.center)) return false;
+      const c = this.pos(g.center);
+      const r = motorHousingRadius(g);
+      const t = -this.motorAngle(g.id);
+      const [dx, dy] = [w[0] - c[0], w[1] - c[1]];
+      const [u, v] = [dx * Math.cos(t) - dy * Math.sin(t), dx * Math.sin(t) + dy * Math.cos(t)];
+      return u >= -0.9 * r && u <= 2.6 * r && Math.abs(v) <= 0.9 * r;
+    });
+  }
+
+  housing(w: Vec): DGear | null {
+    return this.housingsAt(w)[0] ?? null;
+  }
+
+  /** World position of the point at offset (u, v) in a gear's frame. */
+  gearPoint(g: DGear, u: number, v: number): Vec {
+    const c = this.pos(g.center);
+    const a = this.gearAngle(g.id);
+    return [c[0] + u * Math.cos(a) - v * Math.sin(a), c[1] + u * Math.sin(a) + v * Math.cos(a)];
+  }
+}

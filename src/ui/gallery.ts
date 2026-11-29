@@ -12,9 +12,9 @@
  *
  * @module
  */
-import type { InkStyle } from './inkstyle';
+import type { InkStyle } from '../render/inkstyle';
 import type { Design } from '../mechanics/model';
-import { drawScene, toWorld, type Scene, type Vec, type View } from './render';
+import { drawScene, toWorld, type Scene, type Vec, type View } from '../render/render';
 
 /** Something in the gallery: an example, or a project of the user's (`editable`). */
 export interface GalleryItem {

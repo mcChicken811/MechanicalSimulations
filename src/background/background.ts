@@ -21,12 +21,12 @@
  *
  * @module
  */
-import { toWorld, type View } from './render';
+import { toWorld, type View } from '../render/render';
 import { Weather, type WeatherMode } from './weather';
 import { Painter2D, type Light, type Painter, type RGBA, type ShapeBatch } from './painter';
 import type { GLPainter } from './backdropgl';
-import type { Soundscape } from './sound';
-import type { InkStyle, InkStyleName } from './inkstyle';
+import type { Soundscape } from '../audio/sound';
+import type { InkStyle, InkStyleName } from '../render/inkstyle';
 
 /** An image layer of a custom background. */
 export interface ImageLayer {

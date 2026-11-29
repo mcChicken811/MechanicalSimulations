@@ -48,6 +48,12 @@ export interface BeamDiagram {
   closure: [number, number, number];
 }
 
+/** The internal forces, and the deflection w (mm) they bend a bar by. */
+export type BeamQ = 'N' | 'V' | 'M' | 'w';
+
+/** A bar's diagram with its deflection (mm, EI w″ = M, zero at its joints). */
+export type BeamView = BeamDiagram & { w: number[] };
+
 export interface BeamSettings {
   gravity: number;
   /** Air drag c (1/s). */

@@ -11,9 +11,9 @@
  *
  * @module
  */
-import { pickFile } from './files';
+import { pickFile } from '../ui/files';
 import { imageFileToDataUrl, layerRect, placeLayer, SCENES, type BackgroundState, type ImageLayer } from './background';
-import type { Vec, View } from './render';
+import type { Vec, View } from '../render/render';
 
 export interface EditorHooks {
   view: () => View;
