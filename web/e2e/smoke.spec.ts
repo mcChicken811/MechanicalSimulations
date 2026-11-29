@@ -740,6 +740,71 @@ test('the right-click list, the gallery and the drawing styles', async ({ page }
   expect(errors).toEqual([]);
 });
 
+test('each tool has its own cursor, and its name shows beside the cursor for 3 s when chosen', async ({ page }) => {
+  const errors = await open(page);
+  const cursor = () => page.locator('#canvas').evaluate((c) => (c as HTMLCanvasElement).style.cursor);
+  const tag = page.locator('#tool-tag');
+  await page.mouse.move(900, 300);
+  const select = await cursor();
+  expect(select).toMatch(/^url\("data:image\/svg\+xml,.*\) 2 2, default$/);
+  await expect(tag).not.toHaveClass(/out/); // (none at the start)
+  await page.keyboard.press('b');
+  expect(await cursor()).toMatch(/\) 10 10, crosshair$/); // (a drawing tool: a crosshair, at once, without moving)
+  await expect(tag).toHaveClass(/out/);
+  await expect(tag.locator('.tt-name')).toHaveText('Draw bar');
+  await expect(tag.locator('kbd')).toHaveText('B');
+  const box = (await tag.boundingBox())!;
+  expect(box.x).toBeGreaterThan(900); // right of the cursor
+  await page.mouse.move(700, 400); // it follows the pointer
+  await expect.poll(async () => (await tag.boundingBox())!.x).toBeLessThan(800);
+  const pins = new Set<string>();
+  for (const k of ['f', 'x', 'd']) {
+    await page.keyboard.press(k);
+    pins.add(await cursor());
+  }
+  expect(pins.size).toBe(3);
+  await expect(tag.locator('.tt-name')).toHaveText('Delete');
+  await page.waitForTimeout(3300);
+  await expect(tag).not.toHaveClass(/out/); // back into the cursor after 3 s
+  // the drawing style: the blueprint's cursors and tag
+  const plainDelete = await cursor();
+  const plainBg = await tag.locator('.tt-pill').evaluate((e) => getComputedStyle(e).backgroundColor);
+  await page.evaluate(() => {
+    const el = document.getElementById('bg-kind') as HTMLSelectElement;
+    el.value = 'blueprint';
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await page.mouse.move(705, 405);
+  expect(await cursor()).not.toBe(plainDelete);
+  expect(await tag.locator('.tt-pill').evaluate((e) => getComputedStyle(e).backgroundColor)).not.toBe(plainBg);
+  // Esc goes back to Select, and says so; the right-click list's use of a tool for one click shows nothing
+  await page.keyboard.press('Escape');
+  await expect(tag.locator('.tt-name')).toHaveText('Select');
+  expect(await cursor()).not.toBe(select); // (the blueprint's arrow)
+  await page.waitForTimeout(3300);
+  await openExample(page, presets.findIndex((p) => p.name === 'Gear train with crank weight'));
+  const joint = await lab(page, (l) => l.design.points.find((p) => !(p as unknown as { mass: number }).mass)!.id);
+  const [jx, jy] = await page.evaluate((id) => {
+    const l = (window as unknown as { linkageLab: Lab }).linkageLab;
+    const p = l.design.points.find((q) => q.id === id)!;
+    return l.toScreen([p.x, p.y]);
+  }, joint);
+  await page.mouse.click(jx, jy, { button: 'right' });
+  await page.keyboard.type('hang a mass');
+  await page.keyboard.press('Enter');
+  expect(await page.evaluate((id) => (window as unknown as { linkageLab: Lab }).linkageLab.design.points.find((p) => p.id === id) as unknown as { mass: number }, joint).then((p) => p.mass)).toBeGreaterThan(0);
+  await page.waitForTimeout(100);
+  await expect(tag).not.toHaveClass(/out/); // (Mass, then Select again: no change to tell)
+  // an entry that leaves its tool chosen for the next click does show it
+  const [bx, by] = await barMid(page, await lab(page, (l) => l.design.links[0].id));
+  await page.mouse.click(bx, by, { button: 'right' });
+  await page.keyboard.type('join it');
+  await page.keyboard.press('Enter');
+  await expect(tag).toHaveClass(/out/);
+  await expect(tag.locator('.tt-name')).toHaveText('Join bodies');
+  expect(errors).toEqual([]);
+});
+
 test('the inspector for each kind of part, while editing', async ({ page }) => {
   const errors = await open(page);
   const exampleIndex = (name: string) => presets.findIndex((p) => p.name === name);

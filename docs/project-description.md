@@ -56,6 +56,11 @@ The first time you open the app, it shows one leg of Theo Jansen's Strandbeest. 
 
 Pick a tool in the left toolbar (or press its key) and click or drag on the canvas.
 
+**Which tool is in use** shows where you look:
+- **The cursor:** on the drawing, each tool has its own cursor: an arrow with the tool's toolbar icon on a small plate beside it, or a crosshair with it for the tools that draw a part (bar, rack, spring, gear, wheel, propeller), whose first click places a point exactly. Select is the arrow alone. Placing a copy, dragging a dimension and a run keep their own cursors (copy, move, grab).
+- **Its name:** choosing a tool, by its button, its key, the right-click list or Esc back to Select, shows its name and key beside the cursor. It slides out to the right, follows the mouse for 3 seconds, then slides back left into the cursor. The right-click list's actions that use a tool for one click and go back (hanging a mass, adding a motor) show nothing.
+- **Drawing styles:** both take the blueprint and pencil styles: white on blueprint blue, graphite on paper (the cursor's lines gone over twice, its plate and the name's box with uneven corners, the name in handwriting).
+
 **Moving and the grid.** Dragging a selected joint, a group of selected parts or a ground waypoint moves it continuously, following the cursor's travel. A press only becomes a move once the cursor has gone 0.3 cm from where it was pressed, so a click never nudges anything.
 - **Grid mode:** hold **Alt** (**Option** on a Mac) to move on the grid instead. A joint lands on a grid point, a group moves by whole grid steps, and a waypoint's height lands on a grid line.
 - **Showing the grid:** the grid shows only while Alt / Option is held during something that snaps: a drag, drawing a part, placing a duplicate or a rail's ends. Its spacing follows the zoom, from 1 m down to 1 mm, and snapping uses the spacing you see.

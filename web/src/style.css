@@ -279,6 +279,64 @@ kbd {
   padding: 0 4px;
 }
 
+/* the tool's name beside the cursor when the tool changes (panels/ToolTag.ts): it slides out of the
+   cursor to the right and back into it, clipped at the box's left edge */
+#tool-tag {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 60;
+  pointer-events: none;
+  overflow: hidden;
+  padding: 2px 6px 6px 0; /* room for the shadow (none at the left: the edge it hides behind) */
+}
+#tool-tag .tt-pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  padding: 2px 8px;
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  box-shadow: var(--shadow);
+  font: 600 12px var(--ui-font);
+  transform: translateX(calc(-100% - 8px));
+  transition: transform 0.4s ease-in;
+}
+#tool-tag.out .tt-pill {
+  transform: none;
+  transition: transform 0.22s ease-out;
+}
+#tool-tag kbd {
+  margin-left: 0;
+  font-weight: 400;
+}
+#tool-tag kbd[hidden] {
+  display: none;
+}
+html.theme-sketch #tool-tag .tt-pill {
+  border: 1.3px solid var(--line);
+  border-radius: 255px 12px 225px 12px / 12px 225px 12px 255px;
+  font-weight: 400;
+}
+html.theme-blueprint #tool-tag .tt-pill {
+  border-color: var(--line-strong);
+  border-radius: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  #tool-tag .tt-pill,
+  #tool-tag.out .tt-pill {
+    transform: none;
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+  #tool-tag.out .tt-pill {
+    opacity: 1;
+  }
+}
+
 .settings label {
   display: flex;
   align-items: center;

@@ -1,6 +1,6 @@
 # Code structure
 
-How the web app's source in `web/src/` fits together: which modules exist, what each one is for, and how they depend on each other. It reflects the code as of 29 November 2026, after the refactoring described in [refactoring-proposal.md](refactoring-proposal.md): 159 modules (about 32,200 lines) plus 26 unit-test files and the browser smoke test; the Python package in `python/`; and the C++ engine in `cpp/`.
+How the web app's source in `web/src/` fits together: which modules exist, what each one is for, and how they depend on each other. It reflects the code as of 29 November 2026, after the refactoring described in [refactoring-proposal.md](refactoring-proposal.md): 161 modules (about 32,400 lines) plus 27 unit-test files and the browser smoke test; the Python package in `python/`; and the C++ engine in `cpp/`.
 
 The diagrams are written in Mermaid, which GitHub renders. In VS Code they need a Mermaid preview extension.
 
@@ -166,6 +166,8 @@ Two canvases are stacked: `#bg-gl` (the background, WebGL) behind `#canvas` (the
 3. Otherwise, while a run exists, to `RunTool` (pull a part, measure it, select a lever or controller).
 4. Otherwise, to the tool in use, looked up by name: `SelectTool`, `DrawTool` (bar, rack, spring, gear, wheel, propeller), `JoinTool`, `ConstrainTool` (pin, slider), `DimensionTool`, `InitialStateTool`, or one of `PartTools` (delete, mass, motor, lever, PID, lock gear, free).
 
+Each move also sets the drawing's cursor (`updateCursor`, and on a tool change): while editing, the tool's own from `ToolCursor`, unless a copy is being placed or a dimension can be dragged; while running, the run's (grab, grabbing). A change of tool that lasts past the task that made it (not the right-click list's one-click use of a tool) shows its name beside the cursor (`ToolTag`).
+
 Moves and releases go to the tools with something under way (a part being drawn, a drag, a selection box, a rail's direction, a dimension being dragged).
 
 Keys go first to `app/ChipKeyboard` (listening on the window in the capture phase, ahead of the shortcuts): while a run goes and a chip's program listens to `/keyboard`, it gives each key's press and release to the chips and stops it there, so the shortcuts then take Option (Alt), which `ToolController` reads by the physical key (`shortcutKey`). Keys in fields and editors, and with Ctrl/⌘, are never taken.
@@ -227,7 +229,8 @@ Sizes are lines of code.
 |---|---:|---|
 | `Tool.ts` | 13 | The interface every tool has: `press(w, sp)` |
 | `types.ts` | 16 | `ToolName`, `DrawingKind`, `MeshTarget` |
-| `ToolController.ts` | 302 | Routes pointer and key input (see [Input](#input)) |
+| `ToolController.ts` | 340 | Routes pointer and key input (see [Input](#input)); the drawing's cursor for what a press would do, and the tool's name beside it when the tool changes for good |
+| `ToolCursor.ts` | 108 | Each tool's cursor: an arrow, or a crosshair for the drawing tools, with the tool's toolbar icon on a plate, as an SVG image in the page's drawing style (plain, blueprint, pencil); the toolbar's icons, names and keys |
 | `SelectTool.ts` | 169 | Picking (stepping through stacked parts), dragging joints, groups and waypoints, box selection |
 | `DrawTool.ts` | 238 | Drawing bars, racks, springs, gears, wheels and propellers, snapping into mesh |
 | `JoinTool.ts` | 62 | Joining two bodies into one, or separating them |
@@ -264,6 +267,7 @@ Sizes are lines of code.
 | `side/ViewBlock.ts`, `side/SoundBlock.ts` | 31, 44 | Labels and following; sound and volume |
 | `side/ProjectFiles.ts` | 261 | Saving, loading and importing designs and projects; exporting a mechanism package for training |
 | `LeverDock.ts` | 196 | The lever dock |
+| `ToolTag.ts` | 68 | The tool's name and key beside the cursor when the tool changes: out to the right for 3 s, then back left into the cursor, following the pointer; styled by the page's drawing style |
 | `StatusBar.ts` | 128 | The status bar (a replay: which episode, how far through; the chips' real-time factor when their programs hold the run back) |
 | `GalleryController.ts` | 211 | The user's saved projects and the examples, as the gallery shows them |
 | `CommandPalette.ts` | 318 | The right-click list's generic and per-part entries, and opening it |
@@ -423,7 +427,7 @@ Its tests (`python/tests/`, pytest) cover the package header, specs and rewards,
 
 ## main.ts
 
-`main.ts` (950 lines) makes the objects in an order where each one's constructor only uses what exists already; everything else is reached through getters, when it is first used. Most of its length is these getters, one per dependency, which keep each class's dependencies explicit. Its own functions coordinate several objects at once:
+`main.ts` (971 lines) makes the objects in an order where each one's constructor only uses what exists already; everything else is reached through getters, when it is first used. Most of its length is these getters, one per dependency, which keep each class's dependencies explicit. Its own functions coordinate several objects at once:
 
 - `designChanged`: after any edit, the design is marked unsaved, the ground gives way under what moved, the design is kept, the equations are derived again and the inspector redrawn.
 - `undo`, `openPreset` (an example), `togglePlay` (ending what editing was under way first).
@@ -432,7 +436,7 @@ Its tests (`python/tests/`, pytest) cover the package header, specs and rewards,
 
 ## Tests
 
-Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.spec.ts` (Playwright), opens every example and runs it, and works the inspector (every kind of part), the side bar learning when to hide, graphs, phase plots, a beam diagram, drawing, undo, pulling, the right-click list (every block's entries), the gallery, the drawing styles, a chip wired to a joint whose wire snaps, the code editor (Tab, suggestions, errors) and its Python help (signatures while typing a call, hover, suggestions' docs), a chip driven by the keyboard (and Option for the shortcuts meanwhile), a running chip's ROS graph (and its wire snapping; a chip clicked while it runs), exporting a mechanism package, opening a training run, replaying its episode and loading its checkpoint onto the chip, describing a training run in the spec editor and saving its spec, and (with the Python environment) training on the local server through the editor, followed live, on the built page. It reaches the app through `window.linkageLab`, set at the end of `main.ts`.
+Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.spec.ts` (Playwright), opens every example and runs it, and works the inspector (every kind of part), the side bar learning when to hide, graphs, phase plots, a beam diagram, drawing, undo, pulling, the right-click list (every block's entries), the gallery, the drawing styles, each tool's cursor and its name beside the cursor (in the blueprint style too, and not for the right-click list's one-click use of a tool), a chip wired to a joint whose wire snaps, the code editor (Tab, suggestions, errors) and its Python help (signatures while typing a call, hover, suggestions' docs), a chip driven by the keyboard (and Option for the shortcuts meanwhile), a running chip's ROS graph (and its wire snapping; a chip clicked while it runs), exporting a mechanism package, opening a training run, replaying its episode and loading its checkpoint onto the chip, describing a training run in the spec editor and saving its spec, and (with the Python environment) training on the local server through the editor, followed live, on the built page. It reaches the app through `window.linkageLab`, set at the end of `main.ts`.
 
 | Test | Lines | Covers |
 |---|---:|---|
@@ -457,10 +461,11 @@ Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.
 | `background/weather.test.ts` | 159 | Weather spells, triggers, snow |
 | `background/soundscape.test.ts` | 57 | Background sounds |
 | `render/inkstyle.test.ts` | 130 | Drawing styles and joined-body hover, propellers included |
+| `tools/ToolCursor.test.ts` | 43 | A cursor per tool in each drawing style, its hotspot and fallback, the icon on its plate |
 | `ui/measure.test.ts` | 53 | Engineering units: prefixes, rounding, fixed width |
 | `ui/hideTiming.test.ts` | 88 | The best delay for given away times; learning, bounds, memory, the cap |
 | `ui/eomLatex.test.ts` | 33 | Typesetting |
-| `e2e/smoke.spec.ts` | 854 | The built page in Chromium (above), with Pyodide served from `node_modules` in place of the CDN |
+| `e2e/smoke.spec.ts` | 930 | The built page in Chromium (above), with Pyodide served from `node_modules` in place of the CDN |
 
 ## API reference
 

@@ -6,7 +6,7 @@ A record of how Linkage Lab was built, from the first research question to the c
 
 - **Times** are local time (UTC−5), as in the git log. Change-log entries give the time of the request.
 - **Commits** are listed where a commit matches the work. Everything built on the morning of 24 Nov is in the first commit (15:07), so those entries have no separate hash.
-- **Tests** gives the size of the automated test suite after a change, where it was reported. It grew from 28 to 295.
+- **Tests** gives the size of the automated test suite after a change, where it was reported. It grew from 28 to 298.
 - The [project description](project-description.md) describes how each feature works today. This journal records when and why it arrived.
 
 Contents: [At a glance](#at-a-glance) · [Key findings](#key-findings) · [Bugs resolved](#bugs-resolved) · [Change log](#change-log) · [Decisions that recur](#decisions-that-recur)
@@ -346,6 +346,11 @@ Each bug with its symptom, its cause and the fix.
 ## Change log
 
 ### Saturday 29 November: chips and training
+
+**12:30 · Each tool has its own cursor, and its name shows beside the cursor when chosen** → [docs/project-description.md](project-description.md#building-a-mechanism), [docs/code-structure.md](code-structure.md#input)
+- Asked for: users often did not notice which tool was chosen and did something they did not expect. Each tool now has its own cursor on the drawing (an arrow, or a crosshair for the drawing tools, with the tool's toolbar icon on a plate), and choosing a tool shows its name and key to the right of the cursor for 3 s before it slides back left into it. Both take the blueprint and pencil styles.
+- The cursors are SVG images made from the toolbar's own icons, so a tool's cursor and its button always match; made once per tool and style. The name shows only when a change lasts past the task that made it: the right-click list uses a tool for one click and goes back, which would otherwise flash two names. Esc and Reset back to Select show "Select". The cursor changes as soon as the tool does, not at the next mouse move.
+- Tests: 298 unit (each tool's cursor in each style), 66 in the browser (cursors per tool, the name out and back after 3 s and following the mouse, the blueprint style, Esc, the right-click list's one-click use of a tool against one that keeps its tool).
 
 **12:05 · Right-clicking the drawing no longer selects the page in Safari**
 - Reported: with the Python editor open, a right-click on empty space sometimes selected the whole page, first seen in Safari. A selection left in the code editor was the cause (see Bugs resolved).

@@ -78,6 +78,8 @@ import { PidControllers } from './tools/PidControllers';
 import { Inspector } from './panels/inspector/Inspector';
 import { CommandRegistry } from './panels/CommandRegistry';
 import { JointTrail, TRAIL_SECONDS } from './app/JointTrail';
+import { iconsFromToolbar, ToolCursor } from './tools/ToolCursor';
+import { ToolTag } from './panels/ToolTag';
 import { FrameLoop } from './app/FrameLoop';
 
 
@@ -205,6 +207,7 @@ session.on('started', () => {
   groundEd.selected = null;
   inspectorView.render();
   sideBar.refreshControls();
+  toolCtl.updateCursor(); // (the run's own cursors)
 });
 session.on('stopped', () => {
   graphs.close();
@@ -259,7 +262,13 @@ const wireTool: WireTool = new WireTool({
   get selModel() { return selModel; },
   get sfx() { return sfx; },
 });
+const toolIcon = iconsFromToolbar(document);
+const toolCursor = new ToolCursor(toolIcon, () => bgBlock.uiInk ?? 'plain');
+const toolTag = new ToolTag();
 const toolCtl: ToolController = new ToolController({
+  get cursors() { return toolCursor; },
+  get toolIcon() { return toolIcon; },
+  get toolTag() { return toolTag; },
   get chipTool() { return chipTool; },
   get wireTool() { return wireTool; },
   get runTool() { return runTool; },
