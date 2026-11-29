@@ -372,6 +372,11 @@ Each bug with its symptom, its cause and the fix.
 
 ### Saturday 29 November: chips and training
 
+**18:10 · CRAP under 10 in the graph panel; its mouse driven in the browser**
+- `GraphPanel`: the canvas's handlers (the wheel, 14; the press, the move, 11; the double click, 10) are methods (zooming the values or the time, turning a 3D phase plot, back to now), the cursor's form a function; `energySeries` (12) a table of the history's energy records with the budget's symbol apart; `zone` (12) from two tests, across and down; `update` (18) into filling a phase plot's path or a graph's window, and the readout.
+- `e2e/graphs.spec.ts`: the wheel both ways, a drag and a double click on each axis and the plot, enlarged, running and paused; phase plots in 2D and 3D built, turned and taken apart; a bar's diagram; every energy figure on the status bar graphed, added with shift and closed. Its clicks on the inspector are dispatched: the inspector slides away when the mouse leaves it, and a real click then missed.
+- Tests: 450 unit, 89 in the browser.
+
 **17:50 · CRAP under 10 in the inspector; every control of it worked in the browser** → [docs/code-structure.md](code-structure.md#panels-the-page)
 - `Inspector.renderPanel` (28): a lever's or PID controller's panel, the ground's or a group's while editing, then a table of each kind of part's section; `render` (12) into coming out for a new part and choosing what to measure; `renderMeasure` (16) with the bar's and the forces' notes apart; the propeller's motor HTML apart. `GearSection.render` (21) into its motor, its meshes and their bindings, the motor's torque line shared with the propeller's; `JointSection` (how a joint is held, its rail's stops: `setStop`, `setStops`, tested), `BarSection` (stiffness, rack), `ChipSection` (its program's sections, a wire's row, the bindings) likewise.
 - Checked against the page before: the inspector's HTML for every part of every example, editing and while running (measurements and settings, chips, wires, levers and controllers), 1,518 states recorded in the browser from a build of the code before and after, identical (measured values blanked).
