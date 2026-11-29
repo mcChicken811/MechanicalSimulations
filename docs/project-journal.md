@@ -6,7 +6,7 @@ A record of how Linkage Lab was built, from the first research question to the c
 
 - **Times** are local time (UTC−5), as in the git log. Change-log entries give the time of the request.
 - **Commits** are listed where a commit matches the work. Everything built on the morning of 24 Nov is in the first commit (15:07), so those entries have no separate hash.
-- **Tests** gives the size of the automated test suite after a change, where it was reported. It grew from 28 to 216.
+- **Tests** gives the size of the automated test suite after a change, where it was reported. It grew from 28 to 222.
 - The [project description](project-description.md) describes how each feature works today. This journal records when and why it arrived.
 
 Contents: [At a glance](#at-a-glance) · [Key findings](#key-findings) · [Bugs resolved](#bugs-resolved) · [Change log](#change-log) · [Decisions that recur](#decisions-that-recur)
@@ -26,6 +26,10 @@ Contents: [At a glance](#at-a-glance) · [Key findings](#key-findings) · [Bugs 
 ## Key findings
 
 Research conclusions, measurements, and things learned about the physics or the platform that shaped the design.
+
+**28 Nov · A frame's timestamp is not when it is shown**
+- Chrome stamps an animation frame with its vsync, so the gaps between stamps are the display's period. WebKit (Safari) stamps it with when its callback ran, rounded to 1 ms: at 60 Hz the gaps were 15–18 ms, and now and then 4 or 27 ms, while the frames still appeared every 16.7 ms (the stamps stayed within ±1.5 ms of a 60 Hz grid). Measured in Playwright's WebKit, headed, on the M2.
+- Stepping by those gaps puts the error in position, so it grows with speed: a part turning 54° a frame lands up to 10° off.
 
 **28 Nov · When to hide a panel is a rent-or-buy decision**
 - Keeping a panel out costs a little all the time; hiding it costs once if the user comes back. With no knowledge, waiting the one-off cost's worth (3 s) is never worse than twice the best (Karlin et al., 1994); knowing the distribution of away times, the threshold with the least expected cost is best (Krishnan, Long and Vitter, 1995), and weighting recent times follows changing habits (Douglis et al., 1995; Helmbold et al. learn over fixed timeouts as experts instead).
@@ -109,6 +113,12 @@ Research conclusions, measurements, and things learned about the physics or the 
 ## Bugs resolved
 
 Each bug with its symptom, its cause and the fix.
+
+**28 Nov · The machine still teleported in Safari, more the faster it went**
+- *Cause:* each frame advanced the run by the gap between the browser's frame timestamps, and WebKit's wander by milliseconds while the frames appear evenly (see *Key findings*). A frame then moved the machine 10 % too far and the next 10 % too short, now and then 60 % too far; at speed that is a visible jump.
+- *Fix:* a frame clock (`app/FrameClock.ts`) learns the refresh period and gives each frame a whole number of periods (two after a skipped frame), closing 5 % of any gap to real time per frame so it never drifts; after a stall it jumps to real time, at most 50 ms a frame as before.
+- *Measured,* the crank of the motor-driven Strandbeest leg in headed WebKit, frame-to-frame change in its turn per frame: at 120 rpm median 6.8 → 3.7 %, worst 27 → 16 % (what remains is the crank's real speed change through the leg's cycle); at 600 rpm the worst frame went from 219 % to 56 %.
+- *Left:* at 600 rpm the crank turns 54° a frame, so it cannot look continuous at 60 Hz whatever the timing.
 
 **28 Nov · The machine jumped now and then while running, more since the WebGL background**
 - *Symptom:* every so often the drawing froze for a few frames, then the machine leapt ahead; and its motion had a fine stutter.
@@ -242,6 +252,9 @@ Each bug with its symptom, its cause and the fix.
 ## Change log
 
 ### Friday 28 November: interface, files, backgrounds and rendering
+
+**20:40 · Even frames in Safari** (`app/FrameClock.ts`) — see *Bugs resolved*.
+- The frame loop takes each frame's time from a frame clock locked to the display's refresh period instead of the timestamp's gap. Tests: 222 (the clock under jittery, rounded stamps, a skipped frame, 120 Hz, a stall, a minute without drift).
 
 **20:30 · The lever dock slides away too**
 - Down off the bottom edge, with a learned delay like the side bar's. `autoHide` now leaves alone a panel its owner hides (the dock with no levers): no tab meanwhile, and out again when it reappears. A smoke test covers it.

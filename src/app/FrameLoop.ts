@@ -2,7 +2,8 @@
  * The frame loop: once per animation frame, in this order, the simulation is advanced in real
  * time and recorded, bars are checked for breaking, the machine and the background are heard,
  * the measurements and graph are brought up to date, the background is drawn (WebGL), then the
- * machine, then the status bar. Whatever goes wrong in a frame, the next one still comes.
+ * machine, then the status bar. Whatever goes wrong in a frame, the next one still comes. The time
+ * a frame stands for is the frame clock's (on the display's grid), not the callback's stamp.
  *
  * @module
  */
@@ -28,6 +29,7 @@ import type { ToolController } from '../tools/ToolController';
 import type { GLPainter } from '../background/backdropgl';
 import { inkFor } from '../background/background';
 import { drawScene, PAGE_COLOR, type Vec } from '../render/render';
+import { FrameClock } from './FrameClock';
 import type { MachineState, SoundEngine } from '../audio/sound';
 import type { BeamAnalysis } from './BeamAnalysis';
 import { errorText } from './Deriver';
@@ -79,12 +81,11 @@ export interface FrameLoopApp {
 
 /** The animation frame loop, and the scene it draws each frame. */
 export class FrameLoop {
-  last: number;
+  readonly clock: FrameClock = new FrameClock();
   /** The grab spring's pull on the grabbed point this frame (N), shown by the arrow and status bar. */
   grabPull: Vec;
 
   constructor(private readonly app: FrameLoopApp) {
-    this.last = performance.now();
     this.grabPull = [0, 0];
   }
 
@@ -129,8 +130,7 @@ export class FrameLoop {
   }
 
   drawFrame(now: number) {
-    const dt = Math.min((now - this.last) / 1000, 1 / 20);
-    this.last = now;
+    const dt = this.clock.tick(now);
     const target = this.app.jointTrail.target();
     if (target !== this.app.jointTrail.path.id) this.app.jointTrail.reset(target);
     if (this.app.session.sim && this.app.session.running) {

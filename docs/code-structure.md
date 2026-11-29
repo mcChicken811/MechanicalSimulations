@@ -132,7 +132,7 @@ flowchart LR
 - **Deriving** (`mechanics/derive.ts`, run by `Deriver`) picks generalized coordinates, builds T and V as symbolic polynomials, and adds the constraints. `Deriver` runs it in slices behind the equations panel's progress fill, then typesets the result.
 - **Compiling** (`NumericSystem`) turns the symbols into plain JavaScript with `cas/codegen`, so a step costs no algebra.
 - **Simulating** (`Simulator`) solves M·q̈ = f + Q + Φ_qᵀλ. Each kind of generalized force is a class of its own in `mechanics/simulate/`, which the simulator calls in turn; `Stepper` holds the integrators (Runge–Kutta tableaux, symplectic Euler and Verlet, adaptive RK45). The simulator keeps the state, the KKT solve, the energy bookkeeping and its public API. Stepping makes no garbage (its buffers are reused): it runs a thousand times a second.
-- **Pacing** (`SimulationSession.advance`): each frame runs the whole steps of real time since the last (at most 0.1 s of them) and keeps the remainder; the parts are drawn at the frame's own time, the state carried on by q̇ over that remainder (`Simulator.drawnState`). Starting a run reuses the background derivation when it is of the design as it is (`Deriver.now`).
+- **Pacing** (`SimulationSession.advance`): each frame runs the whole steps of real time since the last (at most 0.1 s of them) and keeps the remainder; the parts are drawn at the frame's own time, the state carried on by q̇ over that remainder (`Simulator.drawnState`). The real time a frame stands for comes from `FrameClock`: the display's refresh period, learned, in whole periods locked to the clock, not the frame callback's stamp (which wanders by milliseconds in Safari). Starting a run reuses the background derivation when it is of the design as it is (`Deriver.now`).
 - **Analysing** is done from the record. `ForceAnalysis` reconstructs every joint force by inverse dynamics at any recorded frame; `BeamAnalysis` turns a bar's loads into axial force, shear, bending moment and deflection; `SimulationSession` breaks bars past the threshold and carries the run on with the pieces.
 
 ## One frame
@@ -208,6 +208,7 @@ Sizes are lines of code.
 | `SelectionModel.ts` | 34 | The selected part, the hover, the parts chosen together, the clipboard |
 | `JointTrail.ts` | 66 | The selected joint's path while it runs |
 | `FrameLoop.ts` | 217 | The frame loop and the scene it draws |
+| `FrameClock.ts` | 95 | The time each frame stands for: whole refresh periods, locked to the clock |
 
 ### `tools/`: input
 
