@@ -27,6 +27,10 @@ Contents: [At a glance](#at-a-glance) · [Key findings](#key-findings) · [Bugs 
 
 Research conclusions, measurements, and things learned about the physics or the platform that shaped the design.
 
+**28 Nov · Where a GPU pays off here, and where it does not**
+- *The mechanism simulator:* even a 40-link chain is only about 15,000 terms per evaluation, its 4 stages × 1,000 steps a second depend on each other, a step takes 5–50 µs against about 4 µs of GPU overhead per dispatch, and WGSL has no 64-bit floats. 75 % of its time is evaluating the equations (a quarter of it sines and cosines recomputed by each function), and big mechanisms run at half speed for their first seconds while V8 optimises the generated code.
+- *Large elastic structures:* a truss stepped explicitly, each node summing its bars, ran at 1.3 × 10⁸ bar-steps a second on one CPU thread and 3 × 10⁹ on the M2's GPU (WebGPU, Chromium, headed; headless falls back to a software adapter). The GPU wins from about 2,000 bars. In 32-bit, absolute positions lost 5 cm over a 31 km truss: store displacements instead.
+
 **28 Nov · A frame's timestamp is not when it is shown**
 - Chrome stamps an animation frame with its vsync, so the gaps between stamps are the display's period. WebKit (Safari) stamps it with when its callback ran, rounded to 1 ms: at 60 Hz the gaps were 15–18 ms, and now and then 4 or 27 ms, while the frames still appeared every 16.7 ms (the stamps stayed within ±1.5 ms of a 60 Hz grid). Measured in Playwright's WebKit, headed, on the M2.
 - Stepping by those gaps puts the error in position, so it grows with speed: a part turning 54° a frame lands up to 10° off.
@@ -252,6 +256,17 @@ Each bug with its symptom, its cause and the fix.
 ## Change log
 
 ### Friday 28 November: interface, files, backgrounds and rendering
+
+**21:30 · GPU acceleration design: decisions taken** → [docs/gpu-acceleration-design.md](gpu-acceleration-design.md#decisions-taken)
+- The model is chosen per design, with Auto as the default: Mechanism for anything with gears, racks, motors, propellers, wheels, slider rails or the ground; Structure when the bars leave nothing free to move (Maxwell's count) or there are more than 60; Mechanism otherwise. Decided at Play from counts alone, with its reason shown; every example stays a mechanism.
+- Also decided: trusses before beam-columns; a fixed 2,000-element GPU threshold, measured again after phase 2; statics and modes in scope; mass scaling off by default.
+
+**21:20 · GPU acceleration design revised after a survey of industry practice** → [docs/gpu-acceleration-design.md](gpu-acceleration-design.md#industry-practice)
+- Five changes: co-rotational beam-columns instead of springs (trusses as their special case); mass scaling as a setting that reports what it adds; "Check on CPU" with GPU results marked interactive; modal analysis beside statics; a real-time target of 10⁴–10⁵ elements, since subdividing members shrinks the explicit step in proportion. One more decision: mass scaling's default.
+- Sources: [CSiBridge](https://www.csiamerica.com/products/csibridge); [GPU in structural analysis, a review](https://par.nsf.gov/servlets/purl/10450339); [OpenSees cuDSS solver](https://openseesmatlab.readthedocs.io/en/latest/getting_started/extensions/cudss_solver/); [Caltrans bridge modelling](https://dot.ca.gov/-/media/dot-media/programs/research-innovation-system-information/documents/f0016529-ca15-2582-finalreport.pdf); [SkyCiv](https://skyciv.com/structural-software/fea-software/); [Ansys GPU requirements](https://ansyshelp.ansys.com/public/views/secured/corp/v252/en/installation/win_gpureqt.html); [LS-DYNA precision builds](https://wiki.anl.gov/tracc/LS-DYNA); [LS-DYNA explicit and GPU](https://innovationspace.ansys.com/forum/forums/topic/gpu-acceleration-5/); [Abaqus 2026 FD01 explicit on GPU](https://www.linkedin.com/posts/ross-mclendon-29780b1_a-historic-day-for-abaqus-today-with-activity-7420581994268524544-thfY); [Radioss and GPU](https://community.altair.com/discussion/14845/running-radioss-with-gpu); [GPU explicit for RC buildings](https://academic.oup.com/jcde/article/13/1/141/8340365); [Ansys explicit time step](https://ansyshelp.ansys.com/public/Views/Secured/corp/v242/en/exd_ag/exp_dyn_theory_time_int.html); [mass scaling analysis](https://arxiv.org/html/2410.23816v2); [beam critical steps](https://link.springer.com/article/10.1007/s00466-025-02611-7); [GPU PBD by graph colouring](https://arxiv.org/html/2511.23131v1); [Ansys Discovery](https://www.ansys.com/products/3d-design/ansys-discovery/capabilities).
+
+**21:05 · GPU acceleration design** → [docs/gpu-acceleration-design.md](gpu-acceleration-design.md)
+- After measuring both cases: GPU acceleration is not worth it for the mechanism simulator (small, sequential, needs 64-bit), but is for large elastic structures (12× one CPU thread at 9,000 bars, 25× at 3.6 million, on the M2 in Chromium). The design adds a structure engine with interchangeable CPU and GPU backends, WebGPU code only in `src/gpu/`, and a GPU acceleration setting (Auto, On, Off) in the Simulation block. Decisions are listed at its end.
 
 **20:40 · Even frames in Safari** (`app/FrameClock.ts`) — see *Bugs resolved*.
 - The frame loop takes each frame's time from a frame clock locked to the display's refresh period instead of the timestamp's gap. Tests: 222 (the clock under jittery, rounded stamps, a skipped frame, 120 Hz, a stall, a minute without drift).
