@@ -542,7 +542,7 @@ A **chip** is a small board fixed on a body, or on the ground, that runs a progr
 
 ### Training controllers
 
-A chip's controller can be learned instead of written: a neural network trained, outside the app, to drive what the chip is wired to from what it senses. The training runs the app's own physics, so the network meets the mechanism exactly as the app simulates it. The plan, and what is still to come (watching training in the app, replaying episodes, putting a trained network on a chip), is in [training-plan.md](training-plan.md).
+A chip's controller can be learned instead of written: a neural network trained, outside the app, to drive what the chip is wired to from what it senses. The training runs the app's own physics, so the network meets the mechanism exactly as the app simulates it. How to train one, step by step, is in the [training guide](training-guide.md); how it is built, in [training-plan.md](training-plan.md).
 
 - **The example:** *Pendulum to swing up, with a chip for training* (Basics) hangs a pendulum from a motor too weak to lift it straight up: 1 N·m against the 2.6 N·m that holding it out sideways takes. A chip on the ground drives the motor and senses the bar, 50 times a second.
 - **Exporting:** **Export package** (Save & load) writes the design as a mechanism package (`.llpkg`).

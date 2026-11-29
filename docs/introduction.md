@@ -30,6 +30,7 @@
 | [introduction.md](introduction.md) | This page: what the project is, where everything is, the commands, and the rule for keeping the documentation current. |
 | [project-description.md](project-description.md) | The user guide: every feature, tool and setting, and how each one works. |
 | [chip-programs-guide.md](chip-programs-guide.md) | How to write a chip's program, a ROS 2 node in Python: the chip's topics and messages with their units, when the code runs, the `rclpy` supported, the keyboard, parameters and files, errors, the code editor's help, and what changes on a real ROS 2 system (with the `linkage_msgs` message definitions). |
+| [training-guide.md](training-guide.md) | How to train a controller and put it on a chip: setting up, preparing the mechanism, training from the app (`linkage-lab serve`) or the command line, describing the training (observations, actions, reward, episodes, the algorithm), following and replaying a run, putting the policy on the chip and checking it, what to try when it does not learn, and the spec, reward expressions and run folder for reference. |
 | [code-structure.md](code-structure.md) | How the code is organised: block diagrams of the modules and how they connect, the physics pipeline, the frame loop, and a reference of every module. |
 | [code-style.md](code-style.md) | The coding style rules to follow in new and changed code. |
 | [project-journal.md](project-journal.md) | The project's history, newest first: key findings, bugs resolved with their causes, and every change by date. |

@@ -246,4 +246,4 @@ string[] pressed # the keys held after this event
 | Parameters | Set in the chip's inspector | Set by launch files or `ros2 param set` |
 | QoS | Accepted; every message arrives | Matters: best-effort messages can be dropped |
 
-Trained policies (from Linkage Lab's training) can also run on a chip; see the [training plan](training-plan.md). How the chips are built is in the [programmable chips plan](programmable-chips-plan.md).
+Trained policies (from Linkage Lab's training) can also run on a chip; see the [training guide](training-guide.md). How the chips are built is in the [programmable chips plan](programmable-chips-plan.md).

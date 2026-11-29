@@ -317,6 +317,11 @@ Each bug with its symptom, its cause and the fix.
 
 ### Saturday 29 November: chips and training
 
+**10:00 · A guide to training a controller and putting it on a chip** → [docs/training-guide.md](training-guide.md)
+- Asked for a guide to training a model in Linkage Lab, and deploying it to the app. It goes from a wired chip to a trained policy driving it, on the swing-up example. It covers how training works, setting up (Python, Node, the C++ engine), preparing the mechanism, training from the app (`linkage-lab serve`) or the command line, each section of the spec editor with advice, following and replaying a run, putting a policy on its chip (from the Training panel or **Load policy files…**, the chip having to fit, the rate) and **Check in browser**, a table of what to try when it does not learn, and the spec, reward expressions and run folder for reference.
+- Checked against the code on the way: the example senses the bar halfway along, not at its tip; `mp1` is the mass on the pendulum's end; a part's angle counts whole turns (so x and y make better observations). The guide's reward and ending expressions were compiled against the example's package.
+- No code changed. Tests: 291 unit, 63 in the browser.
+
 **09:40 · A guide to writing chip programs** → [docs/chip-programs-guide.md](chip-programs-guide.md)
 - Asked for documentation on using Linkage Lab's ROS setup. A new guide for people writing chip programs: a quick start, the chip's topics and messages with their units, how a program runs (loading and `spin`, ticks and their order, simulated time, limits, packages), the `rclpy` supported and refused, the keyboard, parameters and attached files, errors and the console, the code editor's help, and what changes on a real ROS 2 system (the namespace, the `linkage_msgs` `.msg` definitions, who publishes the readings, the behaviour that differs). Linked from the introduction, the README and the project description.
 - Its two example programs (a PD controller holding an arm; driving the car from the keyboard) are run by a unit test as the guide prints them.
