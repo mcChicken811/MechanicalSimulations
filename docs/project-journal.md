@@ -27,6 +27,10 @@ Contents: [At a glance](#at-a-glance) · [Key findings](#key-findings) · [Bugs 
 
 Research conclusions, measurements, and things learned about the physics or the platform that shaped the design.
 
+**29 Nov · The C++ engine: 1.8× V8 per thread, and identical training**
+- Ported from the TypeScript in its order of operations and compiled without fused multiply-add, the engine agrees with the app within 10⁻¹² for 0.1 s and 10⁻⁹ over 2 s on every example it runs. The only differences are the C library's sine and cosine rounding a few inputs differently from V8's in the last bit, which chaotic mechanisms amplify exponentially: the hand's differences grow from 10⁻¹⁵ to 3 × 10⁻¹⁰ in 0.6 s and 0.7 rad in 2 s, the ring chain's to 3 × 10⁻⁸ in 2 s. Training does not notice: PPO on the swing-up from the same seed reached the same best evaluation return on both engines (−55.58 after 100,000 steps).
+- Speed (M2, swing-up, 20 steps of 1 ms per tick): Node 33,000 environment steps a second in one process, 70,000 in four; C++ 58,000–60,000 in one thread, 140,000 in four, 181,000 in eight. For the whole run less: 100,000 steps of PPO took 12.2 s on Node and 10.1 s on C++, as the network's updates take most of it. Evaluating the tables, not the solve, is most of a step, which is what compiled equations (T8) would speed up.
+
 **29 Nov · Training on the app's own physics is fast enough for small mechanisms**
 - The Node engine (the TypeScript simulator, headless) runs about 17,000 environment steps a second in one process with 8 environments of the swing-up pendulum (each step a 20 ms chip tick, 20 RK4 steps of 1 ms). PPO with 8 environments on 2 processes trains 300,000 steps in under a minute; the evaluation return went from −300 (hanging) to +74 (6 s episodes, reward the bar centre's height in units of its highest).
 - Exporting ONNX with PyTorch's new exporter costs seconds a checkpoint, more than the training between checkpoints for a small network; its weights must be kept inside the file (`external_data=False`), or copying a checkpoint leaves them behind.
@@ -130,6 +134,11 @@ Research conclusions, measurements, and things learned about the physics or the 
 ## Bugs resolved
 
 Each bug with its symptom, its cause and the fix.
+
+**29 Nov · A chip's angle readings carried over from the last episode**
+- *Symptom:* found porting the chips to C++: after a reset, a bar's angle as a chip read it could start a whole turn (2π) away from where it was.
+- *Cause:* chips read angles unwrapped (counting whole turns), each relative to the last reading; `ChipBank.restart` rebound the chips but kept the last readings, so the first reading of an episode was unwrapped against the previous episode's last.
+- *Fix:* `ChipIO.forgetAngles`, called on restart, so each episode's first reading is taken as it is.
 
 **29 Nov · A policy's weights read as garbage in Node**
 - *Symptom:* the headless app's `policy` command gave NaN for a policy the browser evaluated correctly.
@@ -274,6 +283,12 @@ Each bug with its symptom, its cause and the fix.
 ## Change log
 
 ### Saturday 29 November: chips and training
+
+**02:01 · The C++ engine (training plan, phase T7)** → [docs/training-plan.md](training-plan.md#as-built-so-far), [docs/code-structure.md](code-structure.md#cpp-the-c-training-engine), [docs/introduction.md](introduction.md#commands)
+- `cpp/`: `linkage_engine`, the app's numeric half in C++ (tables, mass and force, KKT solve, projection, the fixed-step integrators, motors, PID controllers, springs, sensors, wires, chip ticks, probes), environments stepped in threads with Python's lock released; built into `python/.venv` with nanobind and scikit-build-core. `CppEngine` (`python/linkage_lab/engines/cpp.py`) implements the same `Engine` as the Node engine; it refuses packages with ground contact, slider stops, propellers, friction or RK45, which it does not run yet.
+- The spec's `engine` chooses (`"node"` or `"cpp"`): the editor's **Engine**, `linkage-lab train --engine`; the server lists `cpp` among its engines when it is built, and a spec for it on a package it cannot run is refused before the run starts. The headless app has a `design` command (an example's design as JSON), for the conformance tests to add a chip to each example.
+- Found on the way: a chip's angle readings carried over from the last episode (see Bugs resolved). Measured: see Key findings.
+- Tests: 251 unit, 54 in the browser, 54 Python (35 new: the C++ engine against the Node engine on the 33 examples it runs, from the same state with the same commands, every tick; a package it cannot run refused, alone and in a spec; a short PPO run on it), with 10 skipped (examples it does not run yet).
 
 **01:48 · The spec editor (training plan, phase T6)** → [docs/project-description.md](project-description.md#training-controllers)
 - **New training…** (and, on the server, **Start training…**) opens the spec editor for the drawing's chip: what the policy observes and commands, reward terms and endings from templates or expressions, episodes, variation, algorithm and network. It starts the run on the server, or saves the spec for `linkage-lab train`; the last spec is kept in the browser.

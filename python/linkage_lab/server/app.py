@@ -28,6 +28,16 @@ from .runs import RunManager
 SERVER_FORMATS = {"package": 1, "spec": 1, "run": 1, "policy": 1}
 
 
+def engines() -> list[str]:
+    """What can simulate: the Node engine, and the C++ engine if it is built."""
+    try:
+        import linkage_engine  # noqa: F401
+
+        return ["node", "cpp"]
+    except ImportError:
+        return ["node"]
+
+
 def devices() -> list[str]:
     """Where networks can train: the CPU, and CUDA or Apple's GPU if PyTorch has them."""
     out = ["cpu"]
@@ -78,7 +88,7 @@ def create_app(runs: RunManager, token: str, hosts: set[str], page: Path | None)
 
     @app.get("/api/info")
     async def info() -> dict[str, Any]:
-        return {"server": "linkage-lab", "version": __version__, "versions": versions(), "formats": SERVER_FORMATS, "algorithms": ["ppo", "sac"], "engines": ["node"], "devices": devices(), "runs": str(runs.root)}
+        return {"server": "linkage-lab", "version": __version__, "versions": versions(), "formats": SERVER_FORMATS, "algorithms": ["ppo", "sac"], "engines": engines(), "devices": devices(), "runs": str(runs.root)}
 
     @app.get("/api/runs")
     async def list_runs() -> list[dict[str, Any]]:

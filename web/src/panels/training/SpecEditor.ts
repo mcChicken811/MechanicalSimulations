@@ -263,6 +263,7 @@ export class SpecEditor {
       ${s.algorithm.name === 'ppo' ? `${setting('n_steps', 'Steps per update (each environment)', 512, '1')}${setting('batch_size', 'Batch', 256, '1')}` : `${setting('learning_starts', 'Steps before learning', 1000, '1')}${setting('batch_size', 'Batch', 256, '1')}`}
       <label class="field">Network layers<input type="text" data-k="layers" value="${s.network.layers.join(', ')}" title="Units in each hidden layer, separated by commas"></label>
       <label class="field">Activation<select data-k="activation">${opt('tanh', 'tanh', s.network.activation === 'tanh')}${opt('relu', 'ReLU', s.network.activation === 'relu')}</select></label>
+      <label class="field">Engine<select data-k="engine" title="What simulates: the app's own physics in Node, or the C++ engine (faster; not yet with ground contact, slider stops, propellers, friction or RK45)">${opt('node', 'Node (the app’s own)', (s.engine ?? 'node') === 'node')}${opt('cpp', 'C++', s.engine === 'cpp')}</select></label>
       <label class="field">Environments${num('envs', s.envs, 'min="1" step="1"')}</label>
       <label class="field">Seed${num('seed', s.seed, 'step="1"')}</label>
       <label class="field">Evaluate every (steps)${num('evalEvery', s.evaluation?.every ?? 20000, 'min="1" step="1000"')}</label>
@@ -392,6 +393,9 @@ export class SpecEditor {
         return;
       case 'envs':
         s.envs = Math.max(1, Math.round(n));
+        return;
+      case 'engine':
+        s.engine = v as 'node' | 'cpp';
         return;
       case 'seed':
         s.seed = Math.round(n);

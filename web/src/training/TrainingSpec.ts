@@ -26,6 +26,8 @@ export interface TrainingSpecJson {
   network: { layers: number[]; activation: 'tanh' | 'relu' };
   envs: number;
   seed: number;
+  /** What simulates: the app's own TypeScript in Node (the default), or the C++ engine. */
+  engine?: 'node' | 'cpp';
   record?: { episodes?: { every: number }; frameStride?: number; precision?: 'float32' | 'float64' };
   evaluation?: { every: number; episodes: number };
 }

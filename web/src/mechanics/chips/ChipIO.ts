@@ -81,6 +81,11 @@ export class ChipIO {
     );
   }
 
+  /** Unwrap angles afresh (a new episode: no turns carried over from the last). */
+  forgetAngles() {
+    for (const p of this.ports.values()) for (const r of p.reads) if (r.kind === 'body') for (const u of r.unwraps) u.lastAngle = null;
+  }
+
   /** A chip's manifest. */
   manifest(chip: number): ChipManifest | undefined {
     return this.ports.get(chip)?.manifest;

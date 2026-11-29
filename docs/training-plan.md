@@ -8,12 +8,12 @@ Contents: [What the user gets](#what-the-user-gets) · [Scope](#scope) · [Princ
 
 ## Where the work stands
 
-The branch `training` has the chips plan's C1–C2 and the training plan's T1–T6 done, each with its tests and docs. Next:
+The branch `training` has the chips plan's C1–C2 and the training plan's T1–T7 done, each with its tests and docs. Next:
 
-1. **T7, the C++ engine** (`cpp/`, not started): port the numeric half (table evaluation per `web/src/mechanics/run/tables.ts`, whose order of evaluation matches the compiled functions bit for bit; the simulator; the force elements; the integrators; sensors, wires and chip I/O; `BatchEnv` with threads), nanobind bindings, a `CppEngine` behind `python/linkage_lab/engines/base.py`'s `Engine`, and the conformance suite against the TypeScript engine.
+1. **The rest of the C++ engine:** ground contact, slider end stops, propellers, friction and RK45 (packages using them are refused, saying so, and train on the Node engine).
 2. **T8** (compiled equations, if needed), then the chips plan's **C3–C5** (Python programs on chips in Pyodide, the code editor, the block editor).
 
-How to run everything: `cd web && npm run build && npx vitest run && npx playwright test`; `cd python && .venv/bin/python -m pytest -m "not slow"` (`-m slow` trains the swing-up for real, under a minute). The Python environment is `python/.venv` (git-ignored); recreate it with `python3 -m venv python/.venv && python/.venv/bin/pip install -e "python[server,onnx,test]"`.
+How to run everything: `cd web && npm run build && npx vitest run && npx playwright test`; `cd python && .venv/bin/python -m pytest -m "not slow"` (`-m slow` trains the swing-up for real, under a minute). The Python environment is `python/.venv` (git-ignored); recreate it with `python3 -m venv python/.venv && python/.venv/bin/pip install -e "python[server,onnx,test]"`, and build the C++ engine into it with `python/.venv/bin/pip install nanobind scikit-build-core && python/.venv/bin/pip install --no-build-isolation -e cpp` (CMake and a C++20 compiler; its tests are skipped without it).
 
 ## As built so far
 
@@ -32,6 +32,9 @@ What phases T1 and T2 built differently from the text below, and why:
 - **The server's API, as built:** runs are started with JSON (the spec, and the package in base64: no form uploads, so no extra dependency); a run's files are served as they are (`GET /api/runs/{id}/files/…`), so the app's `ServerRun` is a `FileBackedRun` that fetches them, and everything built for folders works on the server unchanged. Events come over the WebSocket (metrics, episodes, checkpoints, status); environment 0's state at frame rate is not streamed yet (replays of recorded episodes show the motion instead). The server prints its address, and opens the browser, only once it is listening.
 - **The spec editor** builds reward terms and endings from templates (a reading or any part's quantity, shaped; the effort; an energy; an event) or takes an expression as JSON; reward blocks (with the chips plan's C5) are not built. The spec is kept in the browser and in files, not in the project file (a design's copy and undo keep only its own parts). A spec loaded from a file has what it leaves out filled as for a new one.
 - **The example** is in the app's gallery: *Pendulum to swing up, with a chip for training* (Basics); its spec is `python/examples/swing_up.json`.
+- **The C++ engine (T7)** is one module, not the files listed under Modules: `cpp/include/linkage/engine.hpp` and `cpp/src/engine.cpp` (tables, simulator, motors, PID, springs, the fixed-step integrators, sensors, wires, chip I/O, environments, the thread pool), and `cpp/src/bindings.cpp`. `python/linkage_lab/engines/cpp.py` works out the chips' bindings, sensors and wires from the package as the app's TypeScript does, and hands the engine plain arrays. It does not run ground contact, slider end stops, propellers, friction or RK45 yet; a spec for the C++ engine on a package that uses them is refused before the run starts, saying which. The spec's `engine` (`"node"` or `"cpp"`; the editor's **Engine**; `linkage-lab train --engine`) chooses; `--workers` is then the number of threads.
+- **Agreement, as measured:** the C++ engine uses the C library's sine and cosine, not fdlibm: they round a few inputs differently from V8's in the last bit. Every example the engine runs agrees with the Node engine within 10⁻¹² for its first 0.1 s and within 10⁻⁹ over 2 s, except two chaotic ones, where that last bit grows exponentially (the hand's differences from 10⁻¹⁵ to 3 × 10⁻¹⁰ in 0.6 s and 0.7 rad in 2 s, the ring chain's to 3 × 10⁻⁸ in 2 s): they are compared over 0.5 s. A PPO run of the swing-up from the same seed reached the same best evaluation return (−55.58 after 100,000 steps) on both engines. The conformance suite is pytest (`python/tests/test_cpp_engine.py`), against the headless app, not CTest against stored trajectories.
+- **Speed, as measured** (Apple M2, 8 cores, the swing-up: 20 steps of 1 ms per chip tick): the Node engine 33,000 environment steps a second in one process, 70,000 in four; the C++ engine 58,000–60,000 in one thread (1.8× Node), 140,000 in four, 181,000 in eight. Training gains less, as PPO's updates take most of the time: 100,000 steps took 12.2 s on Node (2 processes) and 10.1 s on C++ (2 threads). The engine pays off for bigger mechanisms and for many environments.
 
 ## What the user gets
 
@@ -203,7 +206,7 @@ The Python side talks to an `Engine`; two implement it.
 
 - **Agreeing with TypeScript.** The engine computes sin, cos and the other functions with the same fdlibm-derived code V8 uses, and is compiled without fast-math or fused multiply-add, evaluating terms in the same order. The aim is the same results bit for bit; the requirement is agreement within 10⁻⁹ over 2 s on every example (chaotic mechanisms may drift apart later, which training tolerates and replays avoid by playing recorded states).
 - **The cost that stays:** every change to the simulator's numeric code is made twice. The conformance suite (below) runs on every change and catches what is missed.
-- **Speed:** to be measured. Expect perhaps 2–4× per step over V8, plus no warm-up (V8 takes seconds to optimise big generated code), threads with shared memory, and no messaging. Compiling a design's equations to C++ (phase T8) is a later option for big mechanisms.
+- **Speed:** measured at 1.8× V8 per thread for the swing-up, with threads on top (see [As built so far](#as-built-so-far)). Compiling a design's equations to C++ (phase T8) is a later option for big mechanisms.
 - **Bindings and packaging:** nanobind, built with scikit-build-core into wheels for macOS, Linux and Windows.
 
 ## The Python package

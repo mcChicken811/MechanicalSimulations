@@ -39,6 +39,15 @@ class Episode:
     _acc: float = 0.0  # reward since the last frame
 
 
+def make_engine(kind: str, workers: int) -> Engine:
+    """The spec's engine: the Node engine over `workers` processes, or the C++ engine in `workers` threads (0: all the CPUs)."""
+    if kind == "cpp":
+        from .engines.cpp import CppEngine
+
+        return CppEngine(threads=workers or None)
+    return NodeEngine(workers=max(1, workers))
+
+
 class LinkageVecEnv(VecEnv):
     """`envs` environments of a package's chip, described by a spec, on an engine."""
 
@@ -47,7 +56,7 @@ class LinkageVecEnv(VecEnv):
         self.spec, self.pkg = spec, pkg
         n = envs if envs is not None else spec.envs
         self.rewards = RewardModel(spec, pkg)
-        self.engine: Engine = engine if engine is not None else NodeEngine(workers=workers)
+        self.engine: Engine = engine if engine is not None else make_engine(spec.engine, workers)
         seed = spec.seed if seed is None else seed
         self.info = self.engine.open(str(pkg.path), spec.chip, n, seed, probes=self.rewards.probes, params=list(spec.randomise), rates=list(spec.start_rates))
         self.obs_index = np.array([self.info.reads.index((o.topic, f)) for o in spec.observations for f in o.fields], dtype=np.int64)

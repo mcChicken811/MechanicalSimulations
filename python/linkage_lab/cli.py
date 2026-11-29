@@ -67,7 +67,8 @@ def main(argv: list[str] | None = None) -> int:
     t.add_argument("--out", help="the run folder (default runs/<package>-<time>)")
     t.add_argument("--steps", type=int, help="training steps (default: the spec's)")
     t.add_argument("--envs", type=int, help="environments (default: the spec's)")
-    t.add_argument("--workers", type=int, default=1, help="Node processes to spread the environments over")
+    t.add_argument("--workers", type=int, default=1, help="Node processes to spread the environments over (the C++ engine: threads)")
+    t.add_argument("--engine", choices=["node", "cpp"], help="what simulates (default: the spec's, else node)")
     e = sub.add_parser("export", help="package a design for training (as the app's Export package)")
     e.add_argument("rest", nargs=argparse.REMAINDER)
     sub.add_parser("examples", help="the app's examples, by name")
@@ -91,6 +92,9 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         spec = TrainingSpec.load(a.spec)
+        if a.engine:
+            spec.engine = a.engine
+            spec.raw["engine"] = a.engine
         pkg = read_package(a.package)
         spec.check(pkg)
     except (SpecError, ValueError, OSError) as err:

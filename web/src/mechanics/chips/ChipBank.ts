@@ -93,6 +93,7 @@ export class ChipBank implements StepGate {
     this.wires.snapped.clear();
     this.snappedSince.clear();
     this.rebind(design, sim);
+    this.io.forgetAngles(); // a bar's angle starts within a turn, not where the last episode left it
     for (const [id, s] of this.statusOf) if (s === 'crashed') this.setStatus(id, 'running');
     for (const id of this.next.keys()) this.next.set(id, sim.t);
     return this.runtime?.reset();

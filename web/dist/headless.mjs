@@ -7543,6 +7543,10 @@ var ChipIO = class {
 			}];
 		}));
 	}
+	/** Unwrap angles afresh (a new episode: no turns carried over from the last). */
+	forgetAngles() {
+		for (const p of this.ports.values()) for (const r of p.reads) if (r.kind === "body") for (const u of r.unwraps) u.lastAngle = null;
+	}
 	/** A chip's manifest. */
 	manifest(chip) {
 		return this.ports.get(chip)?.manifest;
@@ -7783,6 +7787,7 @@ var ChipBank = class {
 		this.wires.snapped.clear();
 		this.snappedSince.clear();
 		this.rebind(design, sim);
+		this.io.forgetAngles();
 		for (const [id, s] of this.statusOf) if (s === "crashed") this.setStatus(id, "running");
 		for (const id of this.next.keys()) this.next.set(id, sim.t);
 		return this.runtime?.reset();
@@ -8428,6 +8433,7 @@ var PolicyNetwork = class PolicyNetwork {
 * Linkage Lab without the page, in Node: built into `dist/headless.mjs` (`npm run build`).
 *
 * - `node dist/headless.mjs examples`: the examples' names.
+* - `node dist/headless.mjs design NAME`: an example's design, as JSON (to build packages from in tests).
 * - `node dist/headless.mjs export <design or project .json | --example NAME> <out.llpkg> [--gravity m/s²] [--damping 1/s] [--step s] [--integrator NAME]`:
 *   package a design for training, as the app's Export package does.
 * - `node dist/headless.mjs serve`: the training engine, over standard input and output (EngineServer.ts).
@@ -8477,7 +8483,11 @@ async function exportPackage(args) {
 async function main() {
 	const [cmd, ...args] = process.argv.slice(2);
 	if (cmd === "examples") for (const p of presets) process.stdout.write(`${p.name}\n`);
-	else if (cmd === "export") await exportPackage(args);
+	else if (cmd === "design") {
+		const p = presets.find((x) => x.name === args[0]);
+		if (!p) throw new Error(`no example named ${args[0]} (see: examples)`);
+		process.stdout.write(`${JSON.stringify(p.build())}\n`);
+	} else if (cmd === "export") await exportPackage(args);
 	else if (cmd === "policy") {
 		const [json, npz, obs] = args;
 		const net = await PolicyNetwork.read(await readFile(json), await readFile(npz));

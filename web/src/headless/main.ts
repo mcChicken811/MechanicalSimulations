@@ -2,6 +2,7 @@
  * Linkage Lab without the page, in Node: built into `dist/headless.mjs` (`npm run build`).
  *
  * - `node dist/headless.mjs examples`: the examples' names.
+ * - `node dist/headless.mjs design NAME`: an example's design, as JSON (to build packages from in tests).
  * - `node dist/headless.mjs export <design or project .json | --example NAME> <out.llpkg> [--gravity m/s²] [--damping 1/s] [--step s] [--integrator NAME]`:
  *   package a design for training, as the app's Export package does.
  * - `node dist/headless.mjs serve`: the training engine, over standard input and output (EngineServer.ts).
@@ -64,6 +65,10 @@ async function main() {
   const [cmd, ...args] = process.argv.slice(2);
   if (cmd === 'examples') {
     for (const p of presets) process.stdout.write(`${p.name}\n`);
+  } else if (cmd === 'design') {
+    const p = presets.find((x) => x.name === args[0]);
+    if (!p) throw new Error(`no example named ${args[0]} (see: examples)`);
+    process.stdout.write(`${JSON.stringify(p.build())}\n`);
   } else if (cmd === 'export') {
     await exportPackage(args);
   } else if (cmd === 'policy') {

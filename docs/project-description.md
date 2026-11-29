@@ -548,6 +548,7 @@ A chip's controller can be learned instead of written: a neural network trained,
   - **Reward, each step:** add terms, each a weight times: a value (a field the chip reads, or any quantity of any part: as it is, squared, its distance from a target, squared or not, or the cosine of its difference from a target, for an angle), the effort (a command squared), an energy, an event once when it happens (a wire snapping, the solver failing), or an expression of your own (see `python/linkage_lab/reward.py`).
   - **An episode ends when:** its time is up, the solver fails, or a value (or its size) goes above or below a limit, an event happens, or an expression of your own holds.
   - **Episodes:** their length; coordinates to start moving at a rate drawn from a range.
+  - **Engine:** what simulates during training: **Node** (the app's own physics, headless) or **C++** (the same physics ported, 1.8× as fast per thread and run in threads; it does not run ground contact, slider stops, propellers, friction or RK45 yet, and a run asking for it on such a design is refused, saying why). The two agree within 10⁻⁹ over 2 s except on chaotic mechanisms.
   - **Vary the mechanism, each episode:** parameters (masses, lengths, gravity, …), each drawn from a range (±20 % to start).
   - **How it learns:** PPO or SAC, steps, learning rate, discount, its batch settings, the network's layers and activation, environments, seed, evaluations, recording.
 

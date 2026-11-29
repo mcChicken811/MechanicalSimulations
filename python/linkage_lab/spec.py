@@ -13,6 +13,7 @@ from .package import MechanismPackage
 
 SPEC_VERSION = 1
 ALGORITHMS = ("ppo", "sac")
+ENGINES = ("node", "cpp")
 ACTIVATIONS = ("tanh", "relu")
 EVENTS = ("wire-snapped", "failed")
 
@@ -74,6 +75,7 @@ class TrainingSpec:
     frame_stride: int = 1  # record every Nth tick
     precision: str = "float32"
     package: str | None = None  # the fingerprint it was written for, if given
+    engine: str = "node"  # what simulates: "node" (the app's own TypeScript) or "cpp" (the C++ engine)
     raw: dict[str, Any] = field(default_factory=dict)
 
     @staticmethod
@@ -118,12 +120,15 @@ class TrainingSpec:
             frame_stride=max(1, int(record.get("frameStride", 1))),
             precision=str(record.get("precision", "float32")),
             package=d.get("package"),
+            engine=str(d.get("engine", "node")).lower(),
             raw=d,
         )
         spec._check_alone()
         return spec
 
     def _check_alone(self) -> None:
+        if self.engine not in ENGINES:
+            raise SpecError(f"engine {self.engine}: choose one of {', '.join(ENGINES)}")
         if self.algorithm not in ALGORITHMS:
             raise SpecError(f"algorithm {self.algorithm}: choose one of {', '.join(ALGORITHMS)}")
         if self.activation not in ACTIVATIONS:
@@ -175,3 +180,18 @@ class TrainingSpec:
         for sym in self.start_rates:
             if sym not in pkg.coords:
                 raise SpecError(f"the mechanism has no coordinate {sym} (it has: {', '.join(pkg.coords)})")
+        if self.engine == "cpp":
+            self._check_cpp(pkg)
+
+    def _check_cpp(self, pkg: MechanismPackage) -> None:
+        """That the C++ engine is built and runs this package."""
+        try:
+            import linkage_engine  # noqa: F401
+        except ImportError as e:
+            raise SpecError("the C++ engine is not built (python/.venv/bin/pip install --no-build-isolation -e cpp): train on the Node engine") from e
+        from .engines.cpp import UnsupportedPackage, build_config
+
+        try:
+            build_config(pkg.path, self.chip, [], list(self.randomise), list(self.start_rates))
+        except UnsupportedPackage as e:
+            raise SpecError(str(e)) from e

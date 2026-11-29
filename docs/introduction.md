@@ -73,6 +73,8 @@ python3 -m venv python/.venv
 python/.venv/bin/pip install -e python
 ```
 
+The C++ engine (optional: faster, for mechanisms without ground contact, slider stops, propellers or friction) needs CMake and a C++20 compiler: `python/.venv/bin/pip install nanobind scikit-build-core && python/.venv/bin/pip install --no-build-isolation -e cpp`. A spec then chooses it with `"engine": "cpp"` (the spec editor's **Engine**), or `linkage-lab train --engine cpp`.
+
 | Command (from `python/`) | What it does |
 |---|---|
 | `.venv/bin/linkage-lab examples` | The app's examples, by name. |
