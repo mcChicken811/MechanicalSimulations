@@ -163,6 +163,11 @@ Research conclusions, measurements, and things learned about the physics or the 
 
 Each bug with its symptom, its cause and the fix.
 
+**29 Nov · A chip could not be opened while running**
+- *Symptom:* the ROS graph never showed unless the chip was selected before Play: clicking the chip during the run left the inspector at "Select a joint, bar, …".
+- *Cause:* while a run goes, a click on the drawing goes to the run tool, which pulls parts and picks levers, PID controllers, springs and gears, but had no case for chips; the browser test selected the chip through the test hook, so it never clicked one.
+- *Fix:* the run tool selects a chip first (it is drawn over everything); the run's hint says so; a browser test clicks the chip while it runs, clear of the side panel (a first try clicked the panel sliding over it).
+
 **29 Nov · `linkage-lab export --example` refused**
 - *Symptom:* `linkage-lab export --example "Pendulum to swing up" swing.llpkg`, as the README and the training guide give it, stopped with "unrecognized arguments: --example".
 - *Cause:* the command passed its arguments on with argparse's REMAINDER, which cannot start with an option.
@@ -336,6 +341,10 @@ Each bug with its symptom, its cause and the fix.
 ## Change log
 
 ### Saturday 29 November: chips and training
+
+**11:55 · Clicking a chip while it runs opens its inspector**
+- Reported: the ROS graph did not show when the page was opened from `index.html`. Not the page from disk (the graph showed in Chromium and WebKit, Python from the CDN) but the way there: with Play pressed first, clicking the chip selected nothing (see Bugs resolved).
+- Tests: 295 unit, 65 in the browser (a chip clicked while the arm runs: its inspector and graph).
 
 **10:55 · The chip's inspector shows its ROS graph while it runs** → [docs/project-description.md](project-description.md#chips-and-wires), [docs/chip-programs-guide.md](chip-programs-guide.md#the-graph-errors-and-the-console)
 - Asked for the ROS network as a diagram in the chip's inspector during a run. Drawn as `rqt_graph` does: nodes as ovals (their timers under the name), topics as boxes, arrows publisher → topic → subscriber, in layers from what comes into the chip to the commands to its wires; each wire's topic says what it comes from or goes to on the machine, a snapped wire's is drawn broken, an unused one faint.

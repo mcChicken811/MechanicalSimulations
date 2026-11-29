@@ -356,6 +356,24 @@ test('a running chip’s inspector shows its ROS graph: nodes, topics, what they
   expect(errors).toEqual([]);
 });
 
+test('clicking a chip while it runs opens its inspector, with its ROS graph', async ({ page }) => {
+  test.setTimeout(120_000);
+  await servePyodide(page);
+  const errors = await open(page);
+  await openExample(page, presets.findIndex((p) => p.name.startsWith('Robot-arm joint swept by a chip’s Python')));
+  await page.mouse.click(900, 650); // (nothing selected)
+  await page.keyboard.press('Space');
+  await page.waitForFunction(() => ((window as unknown as { linkageLab: { sim: { t: number } | null } }).linkageLab.sim?.t ?? 0) > 0.2, null, { timeout: 60_000 });
+  await page.mouse.move(900, 300); // (the side panel slides away)
+  await page.waitForTimeout(1500);
+  const at = await lab(page, (l) => l.toScreen((l.design.chips![0] as unknown as { at: [number, number] }).at));
+  await page.mouse.click(at[0], at[1]);
+  await expect(page.locator('#inspector h4')).toContainText('Chip C1');
+  await expect(page.locator('#i-rosgraph svg .rg-node')).toHaveCount(1);
+  await expect(page.locator('#i-rosgraph svg .rg-topic', { hasText: 'pid_g1/target' })).toContainText('to PID on M1');
+  expect(errors).toEqual([]);
+});
+
 /** The middle of the first `word` in the code editor (px), to hover over it. */
 const wordAt = (page: Page, word: string) =>
   page.evaluate((w) => {

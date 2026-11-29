@@ -7,9 +7,9 @@ import { PartLocator } from './PartLocator';
 
 /**
  * Working the mechanism while it runs or is paused. Pressing a part grabs it (a spring and damper
- * towards the cursor pull it) and measures it; a lever or PID controller is selected to be worked
- * or tuned; a spring is selected to change its stiffness. Paused, a click on the part already
- * measured lets it go.
+ * towards the cursor pull it) and measures it; a chip is selected (its inspector: console, ROS
+ * graph); a lever or PID controller is selected to be worked or tuned; a spring is selected to
+ * change its stiffness. Paused, a click on the part already measured lets it go.
  *
  * @module
  */
@@ -34,8 +34,8 @@ export class RunTool {
   constructor(private readonly app: RunToolApp) {}
 
   /**
-   * A press while it runs or is paused: a lever or PID controller is selected (worked from the dock
-   * or tuned), a joint, bar, gear or propeller is grabbed and measured (its pull a spring to the
+   * A press while it runs or is paused: a chip is selected (it is drawn over everything), a lever or
+   * PID controller is selected (worked from the dock or tuned), a joint, bar, gear or propeller is grabbed and measured (its pull a spring to the
    * cursor), a spring is selected. Paused, a press on the part already measured lets it go (see
    * release).
    */
@@ -49,10 +49,14 @@ export class RunTool {
       this.pausePress = { at: sp, wasSelected: !!hit && hit.kind === this.app.selModel.current?.kind && hit.id === this.app.selModel.current?.id };
       if (hit && !this.pausePress.wasSelected) this.app.sfx('select');
     }
-    const lv = this.app.locate.lever(w);
-    const pc = lv ? null : this.app.locate.pid(w);
-    const pid = lv || pc ? null : this.app.locate.joint(w, null, true);
-    if (lv) {
+    const chip = this.app.locate.chip(w);
+    const lv = chip ? null : this.app.locate.lever(w);
+    const pc = chip || lv ? null : this.app.locate.pid(w);
+    const pid = chip || lv || pc ? null : this.app.locate.joint(w, null, true);
+    if (chip) {
+      this.app.selModel.current = { kind: 'chip', id: chip.id }; // its console and ROS graph, while it runs
+      this.app.renderInspector();
+    } else if (lv) {
       this.app.selModel.current = { kind: 'lever', id: lv.id }; // worked from its control in the dock
       this.app.renderInspector();
     } else if (pc) {

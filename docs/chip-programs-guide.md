@@ -167,7 +167,7 @@ rclpy.spin(Teleop())
 
 ## The graph, errors and the console
 
-- **The ROS graph:** while the run goes, the chip's inspector draws its nodes (ovals, with their timers) and topics (boxes), with arrows from each publisher to its topic and from each topic to its subscribers, as `rqt_graph` does. Each wire's topic says what it comes from or goes to on the machine; a snapped wire's is drawn broken. It changes as the program makes or ends nodes, publishers, subscriptions and timers.
+- **The ROS graph:** while the run goes, the chip's inspector (click the chip) draws its nodes (ovals, with their timers) and topics (boxes), with arrows from each publisher to its topic and from each topic to its subscribers, as `rqt_graph` does. Each wire's topic says what it comes from or goes to on the machine; a snapped wire's is drawn broken. It changes as the program makes or ends nodes, publishers, subscriptions and timers.
 - `print()` and the node's logger write to the chip's console, shown in its inspector and in its program window. Lines from `stderr` show as warnings.
 - An uncaught exception stops the chip's program; the rest of the run goes on. The chip's light turns red, its wires go dead as if snapped, the console shows the traceback, and the program window marks the line. A crash while loading is reported at the chip's first tick.
 - `rclpy.spin` called inside a callback, or a message of the wrong type for a wire (`Float64` on `bar_1/state`), is reported the same way, with what to do instead.

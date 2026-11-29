@@ -223,7 +223,7 @@ export class SideBar {
       ? 'Editing the background: drag an image to move it, its corner to resize it; set how far away each is in the panel (farther moves slower as the view pans). Right-drag to pan, Esc or Done when finished.'
       : this.app.session.sim
       ? this.app.session.running
-        ? 'Drag a bar, joint or gear to pull it (red arrow = force); it is measured in the inspector. Pause to pick parts to measure.'
+        ? 'Drag a bar, joint or gear to pull it (red arrow = force); it is measured in the inspector. Click a chip to see its console and ROS graph. Pause to pick parts to measure.'
         : 'Paused: click a part to measure it (again, or on empty space, to let it go), or drag it to set up a pull: keep holding and press Space to let it act. Click a quantity to graph it over time.'
       : this.app.initialTool.active
           ? this.app.initialTool.active.rate
