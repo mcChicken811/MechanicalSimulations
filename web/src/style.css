@@ -1993,3 +1993,56 @@ html[class*='theme-'] input[type='range'] {
   padding: 3px 6px;
   border-bottom: 1px solid var(--line);
 }
+
+#training-panel h5 {
+  margin: 12px 0 4px;
+  font-size: 12px;
+}
+
+#training-panel .se-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 3px 0;
+}
+
+#training-panel .se-row input[type='number'] {
+  width: 70px;
+}
+
+#training-panel .se-weight {
+  width: 56px;
+}
+
+#training-panel .se-json {
+  flex: 1;
+  min-width: 220px;
+  font-family: ui-monospace, monospace;
+}
+
+#training-panel .se-tick {
+  white-space: nowrap;
+}
+
+#training-panel .field input[type='number'] {
+  width: 80px;
+}
+
+#training-panel .se-actions {
+  margin-top: 10px;
+  gap: 6px;
+}
+
+#training-panel .field {
+  display: grid;
+  grid-template-columns: 210px 1fr;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0;
+}
+
+#training-panel input,
+#training-panel select {
+  font: inherit;
+}

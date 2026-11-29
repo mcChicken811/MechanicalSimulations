@@ -9,7 +9,10 @@
  */
 import type { Cue } from '../../audio/sound';
 import { $, esc } from '../../ui/dom';
-import { pickFile, pickFolder } from '../../ui/files';
+import { pickFile, pickFolder, saveJson } from '../../ui/files';
+import type { Design } from '../../mechanics/model';
+import type { Derivation } from '../../mechanics/derive';
+import { SpecEditor } from './SpecEditor';
 import type { Messages } from '../../ui/messages';
 import { FolderRun, ZipRun } from '../../training/FileSource';
 import { type LiveEvent, ServerConnection, ServerRun } from '../../training/ServerSource';
@@ -31,6 +34,8 @@ export interface TrainingPanelApp {
   readonly replayEpisode: (source: RunSource, run: RunRecord, entry: EpisodeEntry) => Promise<void>;
   /** The drawing as a mechanism package (with the Simulation block's settings), and a name for it. */
   readonly packageDesign: () => { bytes: Uint8Array; name: string };
+  readonly design: () => Design;
+  readonly derivation: () => Derivation | null;
 }
 
 /** The Training panel. */
@@ -55,10 +60,11 @@ export class TrainingPanel {
     $<HTMLButtonElement>('#open-run-folder').addEventListener('click', () => void this.openFolder());
     $<HTMLButtonElement>('#open-run-zip').addEventListener('click', () => void this.openZip());
     $<HTMLButtonElement>('#show-run').addEventListener('click', () => (this.el.hidden = false));
+    $<HTMLButtonElement>('#new-training').addEventListener('click', () => this.newTraining());
     if (this.server) {
       $<HTMLElement>('#server-row').hidden = false;
       $<HTMLButtonElement>('#server-runs').addEventListener('click', () => void this.showRuns());
-      $<HTMLButtonElement>('#server-start').addEventListener('click', () => void this.startFromFile());
+      $<HTMLButtonElement>('#server-start').addEventListener('click', () => this.newTraining());
       this.server
         .info()
         .then((i) => ($<HTMLElement>('#server-status').textContent = `Server ${i.version} (${i.devices.join(', ')})`))
@@ -86,15 +92,25 @@ export class TrainingPanel {
     }
   }
 
-  /** Start a run on the server: the drawing, packaged, and a spec chosen from a file. */
-  async startFromFile() {
-    const f = await pickFile('.json,application/json');
-    if (!f) return;
-    try {
-      await this.start(JSON.parse(await f.text()) as unknown, f.name.replace(/\.json$/i, ''));
-    } catch (e) {
-      this.app.messages.notify(`Training could not start: ${e instanceof Error ? e.message : String(e)}`);
-    }
+  /** The spec editor: describe a run for the drawing's chip; start it on the server, or save it. */
+  newTraining() {
+    this.follow(null);
+    const editor = new SpecEditor(this.el, {
+      design: this.app.design,
+      derivation: this.app.derivation,
+      canStart: !!this.server,
+      start: (spec) => this.start(spec),
+      save: async (spec) => {
+        if (await saveJson(spec, `${this.app.packageDesign().name}-training.json`, 'Linkage Lab training spec')) this.app.messages.notify('Saved the training spec: train with linkage-lab train SPEC.json PACKAGE.llpkg (Export package writes the package).');
+      },
+      load: async () => {
+        const f = await pickFile('.json,application/json');
+        return f ? (JSON.parse(await f.text()) as unknown) : null;
+      },
+      close: () => this.close(),
+    });
+    editor.open();
+    this.el.hidden = false;
   }
 
   /** Start a run of a spec on the drawing; then follow it. Throws with what is wrong. */

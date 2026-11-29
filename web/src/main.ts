@@ -607,6 +607,8 @@ const trainingPanel: TrainingPanel = new TrainingPanel({
   get replayEpisode() { return replayEpisode; },
   get loadPolicy() { return loadPolicy; },
   get packageDesign() { return () => ({ bytes: projectFiles.packageBytes(), name: doc.title }); },
+  get design() { return () => doc.design; },
+  get derivation() { return () => deriver.derivation; },
 });
 document.body.append(trainingPanel.el);
 const galleryCtl: GalleryController = new GalleryController({

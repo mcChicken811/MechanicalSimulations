@@ -275,6 +275,9 @@ Each bug with its symptom, its cause and the fix.
 
 ### Saturday 29 November: chips and training
 
+**01:30 · Handover: the spec editor (T6) in progress** → [docs/training-plan.md](training-plan.md#where-the-work-stands-handover-29-november-0130)
+- Work stopped here (usage limits). The spec editor (`panels/training/SpecEditor.ts`, `training/TrainingSpec.ts`) is in, behind **New training…** and the server's **Start training…**; it builds, but two browser tests fail, not yet diagnosed (the editor's own, and the server test now that it starts runs through the editor). Committed as work in progress; the training plan's handover section lists what comes next (finish T6, then T7, the C++ engine).
+
 **01:20 · The local training server (training plan, phase T5)** → [docs/project-description.md](project-description.md#training-controllers), [docs/training-plan.md](training-plan.md#as-built-so-far)
 - `linkage-lab serve`: a FastAPI server on `127.0.0.1` that serves the app's own page and an API. Every request carries the token from the address it prints; `Host` and `Origin` must name the server itself (no DNS rebinding); a run's files never leave its folder. `RunManager` trains each run in a process of its own (spawned), one at a time, others queued, with stop and pause as flags the run checks between steps, and passes its events (metrics, episodes, checkpoints, status) to the live WebSocket.
 - In the app (opened from the server): the Training block's **Runs** and **Start training…** (a spec file, the drawing packaged), the panel following a run live (the curve growing, episodes and checkpoints appearing), **Pause**, **Resume** and **Stop**. `ServerRun` reads a run's files over HTTP as `FolderRun` reads them from disk, through the same `FileBackedRun`.

@@ -259,8 +259,10 @@ test('training on the local server, followed live, and its policy on the chip', 
     await openExample(page, presets.findIndex((p) => p.name.startsWith('Pendulum to swing up')));
     await page.locator('[data-block="training"] .block-head').click();
     await expect(page.locator('#server-status')).toContainText('Server');
-    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('#server-start').click()]);
+    await page.locator('#server-start').click(); // the spec editor
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('#se-load').click()]);
     await chooser.setFiles(specPath);
+    await page.locator('#se-start').click();
     await expect(page.locator('#training-panel')).toContainText('Training run spec-', { timeout: 15_000 });
     await expect(page.locator('#training-panel h4')).toContainText('(finished)', { timeout: 120_000 }); // followed live to its end
     await expect(page.locator('[data-policy="best"]')).toBeVisible();
@@ -273,6 +275,40 @@ test('training on the local server, followed live, and its policy on the chip', 
   } finally {
     server.kill();
   }
+});
+
+test('describing a training run in the spec editor, and saving its spec', async ({ page }) => {
+  const errors = await open(page);
+  await openExample(page, presets.findIndex((p) => p.name.startsWith('Pendulum to swing up')));
+  await page.locator('[data-block="training"] .block-head').click();
+  await page.locator('#new-training').click();
+  await expect(page.locator('#training-panel')).toContainText('New training run');
+  await page.locator('[data-obs="motor_g1/state|effort"]').uncheck();
+  // a term: 2 × cos(angle of bar 1 − π/2), from the templates
+  await page.locator('#se-add-term').click();
+  const row = page.locator('.se-row').nth(1);
+  await row.locator('[data-k="t.1.source"]').selectOption('part');
+  await row.locator('[data-k="t.1.ref.part"]').selectOption('bar 1');
+  await row.locator('[data-k="t.1.ref.quantity"]').selectOption('angle');
+  await row.locator('[data-k="t.1.shape"]').selectOption('cos');
+  await row.locator('[data-k="t.1.target"]').fill('1.5708');
+  await row.locator('[data-k="t.1.target"]').dispatchEvent('change');
+  await row.locator('[data-k="t.1.weight"]').fill('2');
+  await row.locator('[data-k="t.1.weight"]').dispatchEvent('change');
+  // an ending: when the bar turns faster than 25 rad/s
+  await page.locator('#se-add-end').click();
+  await page.locator('[data-k="e.0.ref.reading"]').selectOption('bar_1/state|omega');
+  await page.locator('[data-k="e.0.value"]').fill('25');
+  await page.locator('[data-k="e.0.value"]').dispatchEvent('change');
+  await page.evaluate(() => delete (window as unknown as { showSaveFilePicker?: unknown }).showSaveFilePicker);
+  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#se-save').click()]);
+  const chunks: Uint8Array[] = await (await download.createReadStream()).toArray();
+  const spec = JSON.parse(new TextDecoder().decode(new Uint8Array(chunks.flatMap((c) => [...c]))));
+  expect(spec.observations[0]).toEqual({ topic: 'motor_g1/state', fields: ['position', 'velocity'] });
+  expect(spec.actions).toEqual([{ topic: 'motor_g1/command', low: -1, high: 1 }]);
+  expect(spec.reward[1]).toEqual({ weight: 2, expr: ['cos', ['sub', ['q', 'bar 1', 'angle'], 1.5708]] });
+  expect(spec.termination).toEqual([{ when: ['gt', ['abs', ['obs', 'bar_1/state', 'omega']], 25] }]);
+  expect(errors).toEqual([]);
 });
 
 test('the right-click list, the gallery and the drawing styles', async ({ page }) => {

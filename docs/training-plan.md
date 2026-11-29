@@ -6,6 +6,20 @@ How to train neural networks to control a mechanism, and run the trained network
 
 Contents: [What the user gets](#what-the-user-gets) · [Scope](#scope) · [Principles](#principles) · [Overview](#overview) · [The mechanism package](#the-mechanism-package) · [The training spec](#the-training-spec) · [Run folders](#run-folders) · [The engines](#the-engines) · [The Python package](#the-python-package) · [The local server](#the-local-server) · [In the browser](#in-the-browser) · [Policy programs on the chip](#policy-programs-on-the-chip) · [Modules](#modules) · [Interfaces](#interfaces) · [Testing](#testing) · [Phases](#phases) · [Risks](#risks) · [Decisions needed](#decisions-needed)
 
+## Where the work stands (handover, 29 November, 01:30)
+
+The branch `training` has the chips plan's C1–C2 and the training plan's T1–T5 done, each committed with its tests and docs. Where the next session picks up:
+
+1. **T6, the spec editor: written, not finished.** `web/src/panels/training/SpecEditor.ts` and `web/src/training/TrainingSpec.ts` describe a run in forms (observations, commands, reward terms and endings from templates or expressions, episodes, variation, algorithm and network). The Training block's **New training…** opens it, and on the server **Start training…** does. It builds, and a screenshot shows it working. **Two browser tests fail and have not been looked at yet:**
+   - "describing a training run in the spec editor, and saving its spec": new;
+   - "training on the local server, followed live, …": it now starts its run through the editor (Load spec, then Start training), and passed before that change.
+
+   Start there: `cd web && npx playwright test -g "spec editor|local server"`. Then journal T6, update code-structure.md and project-description.md, and commit.
+2. **T7, the C++ engine** (`cpp/`, not started): port the numeric half (table evaluation per `web/src/mechanics/run/tables.ts`, whose order of evaluation matches the compiled functions bit for bit; the simulator; the force elements; the integrators; sensors, wires and chip I/O; `BatchEnv` with threads), nanobind bindings, a `CppEngine` behind `python/linkage_lab/engines/base.py`'s `Engine`, and the conformance suite against the TypeScript engine.
+3. **T8** (compiled equations, if needed), then the chips plan's **C3–C5** (Python programs on chips in Pyodide, the code editor, the block editor).
+
+How to run everything: `cd web && npm run build && npx vitest run && npx playwright test`; `cd python && .venv/bin/python -m pytest -m "not slow"` (`-m slow` trains the swing-up for real, under a minute). The Python environment is `python/.venv` (git-ignored); recreate it with `python3 -m venv python/.venv && python/.venv/bin/pip install -e "python[server,onnx,test]"`.
+
 ## As built so far
 
 What phases T1 and T2 built differently from the text below, and why:
