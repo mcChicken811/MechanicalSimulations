@@ -17,6 +17,41 @@ import { FrictionHeat } from './simulate/FrictionHeat';
 import { GrabSpring } from './simulate/GrabSpring';
 import { Stepper } from './simulate/Stepper';
 
+/**
+ * The equations a simulation evaluates, each set a list of polynomials in the coordinates, their
+ * rates and the parameters: M's upper triangle (row by row), f, Φ, Φ_q (row by row), γ, the
+ * active joints' positions (x, y each) and their Jacobians (∂x/∂q then ∂y/∂q per joint), T and V,
+ * per spring [D, ½∂D/∂q…], the gears' turns, per mesh ∂v_pitch/∂q̇, per slider stop [s, ∂s/∂q…],
+ * and the housings' turns. NumericSystem compiles exactly these, and a mechanism package exports
+ * exactly these, so the two never differ.
+ */
+export function equationSets(d: Derivation): Record<'mass' | 'force' | 'phi' | 'phiQ' | 'gamma' | 'pos' | 'jac' | 'energy' | 'springs' | 'gearAngles' | 'meshGrads' | 'stops' | 'motorAngles', Poly[]> {
+  const coords = d.coords.map((c) => c.sym);
+  const pos: Poly[] = [];
+  const jac: Poly[] = [];
+  for (const id of d.activePoints) {
+    const [x, y] = d.positions.get(id)!;
+    pos.push(x, y);
+    for (const c of coords) jac.push(x.diff(c));
+    for (const c of coords) jac.push(y.diff(c));
+  }
+  return {
+    mass: d.M.flatMap((row, i) => row.slice(i)),
+    force: d.f,
+    phi: d.constraints.map((c) => c.phi),
+    phiQ: d.phiQ.flat(),
+    gamma: d.gamma,
+    pos,
+    jac,
+    energy: [d.T, d.V],
+    springs: d.springs.flatMap((sp) => [sp.D, ...sp.grad]),
+    gearAngles: d.gearAngles.map((ga) => ga.angle),
+    meshGrads: d.meshes.flatMap((m) => m.pitchGrad),
+    stops: d.sliderStops.flatMap((st) => [st.s, ...st.grad]),
+    motorAngles: d.motorAngles.map((m) => m.angle),
+  };
+}
+
 /** The symbolic derivation compiled to fast numeric functions. */
 export class NumericSystem {
   readonly n: number;
@@ -56,35 +91,28 @@ export class NumericSystem {
     this.pointIndex = new Map(d.activePoints.map((id, i) => [id, i]));
     this.totalMass = d.params.filter((p) => p.unit === 'kg').reduce((s, p) => s + p.value, 0);
 
-    const pos: Poly[] = [];
-    const jac: Poly[] = [];
-    for (const id of d.activePoints) {
-      const [x, y] = d.positions.get(id)!;
-      pos.push(x, y);
-      for (const c of inputs.coords) jac.push(x.diff(c));
-      for (const c of inputs.coords) jac.push(y.diff(c));
-    }
+    const eq = equationSets(d);
     // M is symmetric: compile the upper triangle only, mass() mirrors it
-    this.massFn = compile(d.M.flatMap((row, i) => row.slice(i)), inputs);
+    this.massFn = compile(eq.mass, inputs);
     this.massBuf = new Float64Array((this.n * (this.n + 1)) / 2);
-    this.forceFn = compile(d.f, inputs);
-    this.phiFn = compile(d.constraints.map((c) => c.phi), inputs);
-    this.phiQFn = compile(d.phiQ.flat(), inputs);
-    this.gammaFn = compile(d.gamma, inputs);
-    this.posFn = compile(pos, inputs);
-    this.jacFn = compile(jac, inputs);
-    this.energyFn = compile([d.T, d.V], inputs);
+    this.forceFn = compile(eq.force, inputs);
+    this.phiFn = compile(eq.phi, inputs);
+    this.phiQFn = compile(eq.phiQ, inputs);
+    this.gammaFn = compile(eq.gamma, inputs);
+    this.posFn = compile(eq.pos, inputs);
+    this.jacFn = compile(eq.jac, inputs);
+    this.energyFn = compile(eq.energy, inputs);
     const paramIndex = new Map(d.params.map((p, i) => [p.sym, i]));
     this.springParams = d.springs.map((sp) => ({ k: paramIndex.get(sp.k)!, rest: paramIndex.get(sp.rest)!, tensionOnly: sp.tensionOnly }));
-    this.springFn = compile(d.springs.flatMap((sp) => [sp.D, ...sp.grad]), inputs);
+    this.springFn = compile(eq.springs, inputs);
     this.springBuf = new Float64Array(d.springs.length * (this.n + 1));
     this.gearIds = d.gearAngles.map((ga) => ga.id);
-    this.gearAngleFn = compile(d.gearAngles.map((ga) => ga.angle), inputs);
+    this.gearAngleFn = compile(eq.gearAngles, inputs);
     // the coordinate each gear turns with (its own φ, or the angle of the group it is joined into)
     this.gearCoord = new Map(this.gearIds.map((id) => [id, d.gearCoords.find((g) => g.id === id)?.coord ?? -1]));
-    this.meshGradFn = compile(d.meshes.flatMap((m) => m.pitchGrad), inputs);
-    this.stopFn = compile(d.sliderStops.flatMap((st) => [st.s, ...st.grad]), inputs);
-    this.motorAngleFn = compile(d.motorAngles.map((m) => m.angle), inputs);
+    this.meshGradFn = compile(eq.meshGrads, inputs);
+    this.stopFn = compile(eq.stops, inputs);
+    this.motorAngleFn = compile(eq.motorAngles, inputs);
   }
   /** Turn ψ of every motor housing, in derivation.motorAngles order. */
   motorAngles(q: ArrayLike<number>, out: Float64Array) {

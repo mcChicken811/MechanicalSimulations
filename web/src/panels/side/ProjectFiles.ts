@@ -20,7 +20,9 @@ import type { GroundEditor } from '../../tools/GroundEditor';
 import type { InitialStateTool } from '../../tools/InitialStateTool';
 import type { ToolController } from '../../tools/ToolController';
 import { $ } from '../../ui/dom';
-import { DESIGN_FORMAT, fileName, pickJson, PROJECT_FORMAT, type ProjectFile, readFile, saveJson } from '../../ui/files';
+import { DESIGN_FORMAT, fileName, pickJson, PROJECT_FORMAT, type ProjectFile, readFile, saveBytes, saveJson } from '../../ui/files';
+import { buildPackage, packPackage } from '../../mechanics/run/package';
+import type { FrictionSettings } from '../../mechanics/simulate';
 import type { Messages } from '../../ui/messages';
 import type { Command } from '../../ui/palette';
 import { type BackgroundBlock, validBackground } from './BackgroundBlock';
@@ -38,6 +40,9 @@ export interface ProjectFilesApp {
   readonly designChanged: (opts?: { keepInspector?: boolean; }) => void;
   readonly doc: DesignDocument;
   readonly duplicator: DuplicatePlacement;
+  readonly friction: FrictionSettings;
+  readonly gravity: number;
+  readonly settings: { damping: number };
   readonly groundEd: GroundEditor;
   readonly initialTool: InitialStateTool;
   readonly messages: Messages;
@@ -57,6 +62,26 @@ export class ProjectFiles {
     $<HTMLButtonElement>('#load-design').addEventListener('click', () => void this.loadDesignFile());
     $<HTMLButtonElement>('#load-project').addEventListener('click', () => void this.loadProjectFile());
     $<HTMLButtonElement>('#import-design').addEventListener('click', () => void this.importDesignFile());
+    $<HTMLButtonElement>('#export-package').addEventListener('click', () => void this.exportPackage());
+  }
+
+  /**
+   * Save the design as a mechanism package for training outside the app: derived and started as a
+   * run here would be, with the Simulation block's settings (integrator, step, gravity, drag, friction).
+   */
+  async exportPackage(): Promise<boolean> {
+    const st = this.app.session.stepping;
+    let bytes: Uint8Array;
+    try {
+      const pkg = buildPackage(this.app.session.unbroken ?? this.app.doc.design, { gravity: this.app.gravity, damping: this.app.settings.damping, friction: { ...this.app.friction }, integrator: st.integrator, step: st.h, tolerance: st.tolerance });
+      bytes = packPackage(pkg);
+    } catch (e) {
+      this.app.messages.notify(`This design could not be packaged: ${errorText(e)}`);
+      return false;
+    }
+    const ok = await saveBytes(bytes, `${this.app.doc.title}.llpkg`, 'Linkage Lab mechanism package', '.llpkg');
+    if (ok) this.app.messages.notify(`Exported the mechanism package (${(bytes.length / 1024).toFixed(0)} KB). Train with: linkage-lab train spec.json ${this.app.doc.title}.llpkg`);
+    return ok;
   }
 
   /** The side panel's settings, by control id: ticked or not, or the value. */

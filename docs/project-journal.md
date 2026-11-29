@@ -266,6 +266,11 @@ Each bug with its symptom, its cause and the fix.
 
 ### Saturday 29 November: chips and training
 
+**00:39 · Mechanism packages (training plan, phase T1)** → [docs/training-plan.md](training-plan.md#the-mechanism-package)
+- **Export package** in Save & load writes a `.llpkg`: the design, the Simulation block's settings, the derived equations as tables, what the force elements and PID controllers need, the initial state (through `RunCore`, so it starts where the app does) and each chip's manifest and wiring, with a 64-bit FNV-1a fingerprint over all of it. The container is an uncompressed zip of a JSON header and `.npy` arrays (`mechanics/io/npz.ts`, which also reads what `np.savez` writes, compressed or not).
+- The tables (`mechanics/run/tables.ts`): one atom table shared by every set, terms per output, and the order of evaluation that matches codegen's (outputs summed in groups of 100 terms). Their reference evaluation gives the compiled functions' results bit for bit on every example; the C++ engine will follow it. `equationSets` now gives `NumericSystem` and the package the same sets from one place.
+- Tests: 242 unit (4 new: tables against compiled functions for every example, packages read back exactly with a stable fingerprint, the initial state and chips, a changed file refused), 50 in the browser (exporting a package).
+
 **00:31 · The run without the page (chips plan, phase C2)** → [docs/code-structure.md](code-structure.md), [docs/programmable-chips-plan.md](programmable-chips-plan.md)
 - `mechanics/run/RunCore.ts` sets up a run from a design and plain settings (simulator, air drag, friction, ground, initial rates, PID controllers), resets it (putting back parameters that commands changed, optionally varying them), and carries the state into a rebuilt or broken mechanism. The session's start, rebuild and break, which each repeated that setup, now go through it; so will the training engines.
 - `mechanics/simulate/Sensors.ts`: reading quantities on parts moved out of the PID controllers, evaluated once per state and allocation-free, shared with the chips. The three PID examples give the same motion bit for bit before and after (2 s each). The first recorded frame of a run now includes the controllers' torques; before, they were set just after it.

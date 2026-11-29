@@ -1,6 +1,6 @@
 # Training controllers: plan
 
-*Plan, 28 November 2026. Not started. It builds on the [programmable chips plan](programmable-chips-plan.md); the two share one [roadmap](programmable-chips-plan.md#roadmap-chips-then-training), and this plan's phases (T1–T8) come after the chips' (C0–C5).*
+*Plan, 28 November 2026. **Phase T1 (the package) done 29 November**, with the chips plan's C1 and C2 before it; the rest not started. It builds on the [programmable chips plan](programmable-chips-plan.md); the two share one [roadmap](programmable-chips-plan.md#roadmap-chips-then-training), and this plan's phases (T1–T8) come after the chips' (C0–C5).*
 
 How to train neural networks to control a mechanism, and run the trained network on a chip. The **browser** defines the training (what the controller sees and drives, the reward, the network, the algorithm) and shows it as it runs. A **Python program** on the same computer trains, serving the browser through a local server. A **C++ engine** runs the simulation, from equations the browser derived, so it moves the mechanism exactly as the browser does. The trained network then runs on a chip in the browser, as a program of its own kind.
 

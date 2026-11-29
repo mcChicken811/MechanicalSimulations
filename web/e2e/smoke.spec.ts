@@ -146,6 +146,20 @@ test('a chip on a bar, wired to a joint, and its wire snapping when stretched', 
   expect(errors).toEqual([]);
 });
 
+test('exporting a mechanism package for training', async ({ page }) => {
+  const errors = await open(page);
+  await openExample(page, 0);
+  await page.evaluate(() => delete (window as unknown as { showSaveFilePicker?: unknown }).showSaveFilePicker); // as a download
+  await page.locator('[data-block="file"] .block-head').click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#export-package').click()]);
+  expect(download.suggestedFilename()).toMatch(/\.llpkg$/);
+  const chunks: Uint8Array[] = await (await download.createReadStream()).toArray();
+  expect(chunks.reduce((a: number, b: Uint8Array) => a + b.length, 0)).toBeGreaterThan(10_000);
+  expect(String.fromCharCode(chunks[0][0], chunks[0][1])).toBe('PK'); // a zip archive
+  await expect(page.locator('#hint')).toContainText('Exported the mechanism package');
+  expect(errors).toEqual([]);
+});
+
 test('the right-click list, the gallery and the drawing styles', async ({ page }) => {
   const errors = await open(page);
   await page.mouse.click(1300, 150, { button: 'right' });

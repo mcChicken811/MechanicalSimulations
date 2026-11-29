@@ -250,7 +250,7 @@ Sizes are lines of code.
 | `side/SimulationBlock.ts` | 129 | Integrator, step, tolerance, drag, pull stiffness, speed, friction, gravity |
 | `side/BackgroundBlock.ts` | 280 | The background, its animation and weather, and the drawing style it gives |
 | `side/ViewBlock.ts`, `side/SoundBlock.ts` | 31, 44 | Labels and following; sound and volume |
-| `side/ProjectFiles.ts` | 232 | Saving, loading and importing designs and projects |
+| `side/ProjectFiles.ts` | 257 | Saving, loading and importing designs and projects; exporting a mechanism package for training |
 | `LeverDock.ts` | 196 | The lever dock |
 | `StatusBar.ts` | 111 | The status bar |
 | `GalleryController.ts` | 211 | The user's saved projects and the examples, as the gallery shows them |
@@ -286,7 +286,7 @@ Sizes are lines of code.
 |---|---:|---|
 | `model.ts` | 698 | The Design: every part as plain data (chips and wires too), with labels, defaults and helpers |
 | `derive.ts` | 1,125 | Lagrange's equations: coordinates, energies, constraints, the Derivation |
-| `simulate.ts` | 1,003 | `NumericSystem` (compiled equations) and `Simulator` (state, KKT solve, bookkeeping, public API) |
+| `simulate.ts` | 1,048 | `equationSets` (the equations a run evaluates, shared with mechanism packages), `NumericSystem` (compiled equations) and `Simulator` (state, KKT solve, bookkeeping, public API) |
 | `simulate/GroundContact.ts` | 461 | Ground contact: joints, rims and bars on terrain peaks, friction, impacts |
 | `simulate/SliderStops.ts` | 105 | Slider end stops |
 | `simulate/MotorDrive.ts` | 60 | Motor torque along the speed–torque line, and its stiffness limit |
@@ -311,6 +311,9 @@ Sizes are lines of code.
 | `chips/ChipBank.ts` | 225 | The chips of a run without the page: the `StepGate` (wires every step, each chip's ticks, waiting on a runtime that answers by promise), statuses, events |
 | `run/RunCore.ts` | 153 | A run's setup without the page: the simulator with its settings, initial rates and controllers; reset (parameters varied); carrying the state into a rebuilt or broken mechanism |
 | `run/controllerSpecs.ts` | 31 | The PID controllers' specs, and a part's sensor spec, from a design |
+| `run/tables.ts` | 146 | The equations as tables (shared atoms, terms per output) and their reference evaluation, bit for bit the compiled functions' |
+| `run/package.ts` | 156 | Mechanism packages (`.llpkg`): the design, settings, tables, initial state and chips, packed with a fingerprint |
+| `io/npz.ts` | 229 | NumPy's `.npy` and `.npz` formats (zip archives), and the FNV-1a fingerprint hash |
 
 ### `programs/`: running chips' programs
 
@@ -345,7 +348,7 @@ Sizes are lines of code.
 
 ## Tests
 
-Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.spec.ts` (Playwright), opens every example and runs it, and works the inspector (every kind of part), the side bar learning when to hide, graphs, phase plots, a beam diagram, drawing, undo, pulling, the right-click list (every block's entries), the gallery, the drawing styles, and a chip wired to a joint whose wire snaps, on the built page. It reaches the app through `window.linkageLab`, set at the end of `main.ts`.
+Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.spec.ts` (Playwright), opens every example and runs it, and works the inspector (every kind of part), the side bar learning when to hide, graphs, phase plots, a beam diagram, drawing, undo, pulling, the right-click list (every block's entries), the gallery, the drawing styles, a chip wired to a joint whose wire snaps, and exporting a mechanism package, on the built page. It reaches the app through `window.linkageLab`, set at the end of `main.ts`.
 
 | Test | Lines | Covers |
 |---|---:|---|
@@ -356,6 +359,7 @@ Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.
 | `mechanics/fragment.test.ts` | 126 | Copy and paste |
 | `mechanics/chips/chips.test.ts` | 138 | Anchors, wires snapping, names, pruning, normalising, copying and breaking with chips |
 | `mechanics/chips/bank.test.ts` | 172 | The manifest; ticks at the chip's rate with commands held and clamped; readings against the simulator; the same run twice and with a runtime answering by promise; snapping and crashes cutting a motor off; rebuilds and restarts; RunCore's reset and varied parameters |
+| `mechanics/run/package.test.ts` | 79 | Tables against the compiled functions, bit for bit, for every example; packages read back exactly; starting where the app starts; a changed file refused |
 | `mechanics/integrators.test.ts` | 75 | Each integrator's order and energy behaviour |
 | `cas/poly.test.ts` | 57 | Symbolic algebra |
 | `background/weather.test.ts` | 159 | Weather spells, triggers, snow |

@@ -42,11 +42,19 @@ type SavePicker = (opts: { suggestedName: string; types: { description: string; 
  * (choose the folder and name), else as a download. Whether it was saved (false: cancelled).
  */
 export async function saveJson(obj: unknown, name: string, description: string): Promise<boolean> {
-  const blob = new Blob([JSON.stringify(obj, null, 1)], { type: 'application/json' });
+  return saveBlob(new Blob([JSON.stringify(obj, null, 1)], { type: 'application/json' }), name, description, '.json');
+}
+
+/** Save bytes as a file named like `name` (extension `ext`), as saveJson does. */
+export async function saveBytes(bytes: Uint8Array, name: string, description: string, ext: string): Promise<boolean> {
+  return saveBlob(new Blob([bytes as BlobPart], { type: 'application/octet-stream' }), name, description, ext);
+}
+
+async function saveBlob(blob: Blob, name: string, description: string, ext: string): Promise<boolean> {
   const picker = (window as unknown as { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
   if (picker) {
     try {
-      const handle = await picker({ suggestedName: name, types: [{ description, accept: { 'application/json': ['.json'] } }] });
+      const handle = await picker({ suggestedName: name, types: [{ description, accept: { [blob.type]: [ext] } }] });
       const w = await handle.createWritable();
       await w.write(blob);
       await w.close();

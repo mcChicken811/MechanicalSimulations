@@ -187,6 +187,7 @@ Pick a tool in the left toolbar (or press its key) and click or drag on the canv
   - **Save** writes a project file (Ctrl/⌘+S).
   - **Load** opens one, restoring the drawing, gravity, drag, pull stiffness, speed, labels, dimensions, follow, sound, friction, beam colouring, deflection with its E and I, breaking, and the pan and zoom.
 - **Opening a project as a design:** Load and Import design also open project files, taking just their drawing.
+- **Training:** **Export package** saves the design as a mechanism package (`.llpkg`) for training controllers outside the app (see [training-plan.md](training-plan.md)): its equations as derived here, the Simulation block's settings (integrator, step, gravity, air drag, friction), the state a run starts in, and each chip's topics and wiring. It is an uncompressed zip of a JSON header and NumPy arrays, with a fingerprint that tells if anything in it changed.
 - **Formats:** files are JSON tagged `linkage-lab-design` or `linkage-lab-project`. Opening one runs the same checks as the design kept in the browser, so files from older versions open too. The file name defaults to the example the drawing came from.
 
 **Select is the default tool.** The app starts with it, and Reset, loading an example and Clear all go back to it. Esc cancels whatever is under way, such as a bar being drawn, a join or pin half done, a duplicate being placed or a box selection; pressed again with nothing under way, it switches back to Select.
