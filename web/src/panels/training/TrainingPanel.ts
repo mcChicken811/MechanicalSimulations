@@ -150,9 +150,9 @@ export class TrainingPanel {
       });
     } else if (e.kind === 'status' && typeof e.data.status === 'string' && e.data.status !== this.run.status) {
       this.run.status = e.data.status;
-      void this.reload(); // the end of a run brings its last checkpoint and evaluation
+      this.reloadLive(); // the end of a run brings its last checkpoint and evaluation
     } else if (e.kind === 'episode' || e.kind === 'checkpoint') {
-      void this.reload();
+      this.reloadLive();
     } else if (e.kind === 'error') {
       this.app.messages.notify(`The training run stopped with an error: ${String(e.data.message)}`);
     }
@@ -180,6 +180,11 @@ export class TrainingPanel {
     } catch (e) {
       this.app.messages.notify(`That is not a training run that can be opened: ${e instanceof Error ? e.message : String(e)}`);
     }
+  }
+
+  /** Read a run still training again; a read that fails (a file being written, the server busy) is tried again at its next event. */
+  private reloadLive() {
+    this.reload().catch(() => {});
   }
 
   /** Read the run again (a run still training has more since). */

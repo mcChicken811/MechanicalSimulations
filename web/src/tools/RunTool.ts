@@ -1,7 +1,9 @@
 import { DesignDocument } from '../app/DesignDocument';
 import { SelectionModel } from '../app/SelectionModel';
 import { SimulationSession } from '../app/SimulationSession';
-import type { Vec } from '../render/render';
+import type { Selection, Vec } from '../render/render';
+import type { DGear } from '../mechanics/model';
+import type { Simulator } from '../mechanics/simulate';
 import type { Cue } from '../audio/sound';
 import { PartLocator } from './PartLocator';
 
@@ -25,6 +27,12 @@ export interface RunToolApp {
 }
 
 /** Working the mechanism while it runs or is paused: pulling parts, and choosing what to measure. */
+/** What a press takes hold of while running: the selection, and the pull (if it pulls). */
+type RunTarget = { sel: Selection | null; grab?: RunTool['grab']; cue?: Cue };
+
+/** The target f makes of what a lookup found; null if it found nothing. */
+const mapNull = <T>(x: T | null | undefined, f: (x: T) => RunTarget | null): RunTarget | null => (x === null || x === undefined ? null : f(x));
+
 export class RunTool {
   /** A press on the drawing while paused: where, and whether it was on the part already measured. */
   private pausePress: { at: Vec; wasSelected: boolean } | null = null;
@@ -42,62 +50,61 @@ export class RunTool {
   press(w: Vec, sp: Vec) {
     const sim = this.app.session.sim;
     if (!sim) return;
-    if (!this.app.session.running) {
-      // paused: a part pressed is measured and grabbed, as while running (drag to set up a pull, Space
-      // to let it act); a click on the part already measured lets it go (see pointerup)
-      const hit = this.app.locate.at(w);
-      this.pausePress = { at: sp, wasSelected: !!hit && hit.kind === this.app.selModel.current?.kind && hit.id === this.app.selModel.current?.id };
-      if (hit && !this.pausePress.wasSelected) this.app.sfx('select');
-    }
-    const chip = this.app.locate.chip(w);
-    const lv = chip ? null : this.app.locate.lever(w);
-    const pc = chip || lv ? null : this.app.locate.pid(w);
-    const pid = chip || lv || pc ? null : this.app.locate.joint(w, null, true);
-    if (chip) {
-      this.app.selModel.current = { kind: 'chip', id: chip.id }; // its console and ROS graph, while it runs
-      this.app.renderInspector();
-    } else if (lv) {
-      this.app.selModel.current = { kind: 'lever', id: lv.id }; // worked from its control in the dock
-      this.app.renderInspector();
-    } else if (pc) {
-      this.app.selModel.current = { kind: 'pid', id: pc.id }; // tunable while it runs
-      this.app.renderInspector();
-    } else if (pid !== null) {
-      this.app.sfx('grab');
-      this.grab = { a: pid, b: pid, s: 0 };
-      this.app.selModel.current = { kind: 'point', id: pid }; // and draw its path
-      this.app.renderInspector();
-    } else {
-      const l = this.app.locate.link(w);
-      const link = l && this.app.doc.design.links.find((x) => x.id === l.id);
-      const spr = this.app.locate.spring(w);
-      const gr = this.app.locate.gear(w);
-      const pr = this.app.locate.propeller(w);
-      if (pr && sim.sys.pointIndex.has(pr.center)) {
-        this.grab = { a: pr.center, b: pr.center, s: 0 }; // pulled by its centre
-        this.app.selModel.current = { kind: 'gear', id: pr.id };
-        this.app.renderInspector();
-      } else if (l && link && sim.sys.pointIndex.has(link.a)) {
-        this.grab = { a: link.a, b: link.b, s: l.s };
-        this.app.selModel.current = { kind: 'link', id: link.id }; // and measure it
-        this.app.renderInspector();
-      } else if (spr) {
-        this.app.selModel.current = { kind: 'spring', id: spr.id };
-        this.app.renderInspector();
-      } else if (gr && sim.sys.pointIndex.has(gr.center)) {
-        // grab the gear disk at this material point, stored in the gear's own frame
-        const c = this.app.locate.pos(gr.center);
-        const a = this.app.locate.gearAngle(gr.id);
-        const [dx, dy] = [w[0] - c[0], w[1] - c[1]];
-        this.grab = { a: gr.center, b: gr.center, s: 0, gear: { id: gr.id, u: dx * Math.cos(a) + dy * Math.sin(a), v: -dx * Math.sin(a) + dy * Math.cos(a) } };
-        this.app.selModel.current = { kind: 'gear', id: gr.id }; // its motor stays adjustable while it runs
-        this.app.renderInspector();
-      } else {
-        this.app.selModel.current = null;
-        this.app.renderInspector();
-      }
-    }
+    if (!this.app.session.running) this.notePausePress(w, sp);
+    const t = this.targetAt(w, sim);
+    if (t.cue) this.app.sfx(t.cue);
+    if (t.grab) this.grab = t.grab;
+    this.app.selModel.current = t.sel;
+    this.app.renderInspector();
     if (this.app.session.replay) this.grab = null; // a replay is a record: parts are measured, not pulled
+  }
+
+  /**
+   * Paused: a part pressed is measured and grabbed, as while running (drag to set up a pull, Space
+   * to let it act); a click on the part already measured lets it go (see release).
+   */
+  private notePausePress(w: Vec, sp: Vec) {
+    const hit = this.app.locate.at(w);
+    const cur = this.app.selModel.current;
+    this.pausePress = { at: sp, wasSelected: !!hit && hit.kind === cur?.kind && hit.id === cur?.id };
+    if (hit && !this.pausePress.wasSelected) this.app.sfx('select');
+  }
+
+  /** What a press can take hold of while running, first first: what it selects, and what it pulls. */
+  private readonly targets: ((w: Vec, sim: Simulator) => RunTarget | null)[] = [
+    (w) => mapNull(this.app.locate.chip(w), (c) => ({ sel: { kind: 'chip', id: c.id } })), // its console and ROS graph, while it runs
+    (w) => mapNull(this.app.locate.lever(w), (g) => ({ sel: { kind: 'lever', id: g.id } })), // worked from its control in the dock
+    (w) => mapNull(this.app.locate.pid(w), (g) => ({ sel: { kind: 'pid', id: g.id } })), // tunable while it runs
+    (w) => mapNull(this.app.locate.joint(w, null, true), (pid) => ({ sel: { kind: 'point', id: pid }, grab: { a: pid, b: pid, s: 0 }, cue: 'grab' })), // and draw its path
+    (w, sim) => mapNull(this.app.locate.propeller(w), (pr) => (sim.sys.pointIndex.has(pr.center) ? { sel: { kind: 'gear', id: pr.id }, grab: { a: pr.center, b: pr.center, s: 0 } } : null)), // pulled by its centre
+    (w, sim) => this.barTarget(w, sim),
+    (w) => mapNull(this.app.locate.spring(w), (sp) => ({ sel: { kind: 'spring', id: sp.id } })),
+    (w, sim) => mapNull(this.app.locate.gear(w), (g) => (sim.sys.pointIndex.has(g.center) ? this.gearTarget(g, w) : null)),
+  ];
+
+  /** The first target found at w (nothing selected if none). */
+  private targetAt(w: Vec, sim: Simulator): RunTarget {
+    for (const f of this.targets) {
+      const t = f(w, sim);
+      if (t) return t;
+    }
+    return { sel: null };
+  }
+
+  /** A bar, pulled at the point pressed, and measured. */
+  private barTarget(w: Vec, sim: Simulator): RunTarget | null {
+    const l = this.app.locate.link(w);
+    const link = l && this.app.doc.design.links.find((x) => x.id === l.id);
+    if (!l || !link || !sim.sys.pointIndex.has(link.a)) return null;
+    return { sel: { kind: 'link', id: link.id }, grab: { a: link.a, b: link.b, s: l.s } };
+  }
+
+  /** A gear's disk, grabbed at the material point pressed, kept in the gear's own frame (its motor stays adjustable while it runs). */
+  private gearTarget(gr: DGear, w: Vec): RunTarget {
+    const c = this.app.locate.pos(gr.center);
+    const a = this.app.locate.gearAngle(gr.id);
+    const [dx, dy] = [w[0] - c[0], w[1] - c[1]];
+    return { sel: { kind: 'gear', id: gr.id }, grab: { a: gr.center, b: gr.center, s: 0, gear: { id: gr.id, u: dx * Math.cos(a) + dy * Math.sin(a), v: -dx * Math.sin(a) + dy * Math.cos(a) } } };
   }
 
   /** Let go: the pull ends; paused, a click (no drag) on the part already measured lets it go. */

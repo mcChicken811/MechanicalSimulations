@@ -10,7 +10,7 @@ import { bodyExists, type DesignDocument } from '../app/DesignDocument';
 import type { SelectionModel } from '../app/SelectionModel';
 import type { SimulationSession } from '../app/SimulationSession';
 import { emptyParts, extractParts, fragmentCentre, partCount, type PartSet, pasteParts } from '../mechanics/fragment';
-import { type DBodyRef, type Design, type DGear, type DLink, motorTorque, nextId, pidTarget, type PointKind, sameBody } from '../mechanics/model';
+import { type DBodyRef, type Design, type DGear, type DLink, type DPoint, motorTorque, nextId, pidTarget, type PointKind, sameBody } from '../mechanics/model';
 import type { Messages } from '../ui/messages';
 import type { Selection, Vec } from '../render/render';
 import type { Cue } from '../audio/sound';
@@ -44,6 +44,24 @@ export interface PartEditorApp {
   readonly setTool: (t: ToolName) => void;
   readonly sfx: (c: Cue) => void;
   readonly snapper: Snapper;
+}
+
+/** Dimensions of parts that are gone dropped (the list too, if none are left). */
+function dropLostDimensions(d: Design) {
+  if (!d.dimensions) return;
+  const there = { point: d.points, link: d.links, spring: d.springs, gear: d.gears };
+  d.dimensions = d.dimensions.filter((x) => there[x.kind].some((p) => p.id === x.id));
+  if (!d.dimensions.length) delete d.dimensions;
+}
+
+/** Whether a sensed part (a joint, bar or gear) is still there. */
+function partExists(d: Design, b: { kind: 'point' | 'link' | 'gear'; id: number }): boolean {
+  return (b.kind === 'point' ? d.points : b.kind === 'link' ? d.links : d.gears).some((x) => x.id === b.id);
+}
+
+/** Whether a joint still holds something: a bar or spring, a gear on it, or a mass of its own (a particle, or a weight pinned on a gear). */
+function jointHolds(d: Design, p: DPoint): boolean {
+  return [...d.links, ...d.springs].some((l) => l.a === p.id || l.b === p.id) || d.gears.some((g) => g.center === p.id) || p.mass > 0;
 }
 
 /** Operations on the design, each one an undo step where it is a whole edit. */
@@ -97,35 +115,19 @@ export class PartEditor {
     return (c[1] - f.a[1]) * f.e[0] - (c[0] - f.a[0]) * f.e[1] >= 0 ? 1 : -1;
   }
 
+  /** Remove what refers to parts that are gone: dimensions, sensors, pins and rails, joins, chips and wires, rack meshes, and joints with nothing on them. */
   removeOrphans() {
-    // dimensions of parts that are gone
-    if (this.app.doc.design.dimensions) {
-      const there = { point: this.app.doc.design.points, link: this.app.doc.design.links, spring: this.app.doc.design.springs, gear: this.app.doc.design.gears };
-      this.app.doc.design.dimensions = this.app.doc.design.dimensions.filter((x) => there[x.kind].some((p) => p.id === x.id));
-      if (!this.app.doc.design.dimensions.length) delete this.app.doc.design.dimensions;
+    const d = this.app.doc.design;
+    dropLostDimensions(d);
+    for (const g of d.gears) if (g.motor?.pid?.sensor && !partExists(d, g.motor.pid.sensor.body)) g.motor.pid.sensor = null;
+    for (const p of d.points) {
+      if (p.pin && !bodyExists(d, p.pin)) delete p.pin;
+      if (p.slide?.on && !bodyExists(d, p.slide.on)) delete p.slide;
     }
-    // sensors on bodies that are gone
-    for (const g of this.app.doc.design.gears) {
-      const sn = g.motor?.pid?.sensor;
-      if (!sn) continue;
-      const { kind, id } = sn.body;
-      const there = kind === 'point' ? this.app.doc.design.points.some((p) => p.id === id) : kind === 'link' ? this.app.doc.design.links.some((l) => l.id === id) : this.app.doc.design.gears.some((x) => x.id === id);
-      if (!there) g.motor!.pid!.sensor = null;
-    }
-    // pins and rails on bodies that are gone
-    for (const p of this.app.doc.design.points) {
-      if (p.pin && !bodyExists(this.app.doc.design, p.pin)) delete p.pin;
-      if (p.slide?.on && !bodyExists(this.app.doc.design, p.slide.on)) delete p.slide;
-    }
-    this.app.doc.design.joins = joinsOf(this.app.doc.design).filter((j) => bodyExists(this.app.doc.design, j.a) && bodyExists(this.app.doc.design, j.b));
-    pruneChips(this.app.doc.design); // chips on bodies that are gone, wires to parts that are gone
-    this.app.doc.design.rackMeshes = this.app.doc.design.rackMeshes.filter((m) => this.app.doc.design.gears.some((g) => g.id === m.gear) && this.app.doc.design.links.some((l) => l.id === m.rack && l.rack));
-    this.app.doc.design.points = this.app.doc.design.points.filter(
-      (p) =>
-        [...this.app.doc.design.links, ...this.app.doc.design.springs].some((l) => l.a === p.id || l.b === p.id) ||
-        this.app.doc.design.gears.some((g) => g.center === p.id) ||
-        p.mass > 0, // a particle, or a weight pinned on a gear
-    );
+    d.joins = joinsOf(d).filter((j) => bodyExists(d, j.a) && bodyExists(d, j.b));
+    pruneChips(d); // chips on bodies that are gone, wires to parts that are gone
+    d.rackMeshes = d.rackMeshes.filter((m) => d.gears.some((g) => g.id === m.gear) && d.links.some((l) => l.id === m.rack && l.rack));
+    d.points = d.points.filter((p) => jointHolds(d, p));
   }
 
   findJoin(a: DBodyRef, b: DBodyRef) {
@@ -191,6 +193,42 @@ export class PartEditor {
     this.app.designChanged();
   }
 
+  /** How each kind of part is deleted (what refers to it then goes in removeOrphans). */
+  private readonly removers: Record<Selection['kind'], (id: number) => void> = {
+    point: (id) => this.removeJoint(id),
+    link: (id) => (this.app.doc.design.links = this.app.doc.design.links.filter((l) => l.id !== id)),
+    spring: (id) => (this.app.doc.design.springs = this.app.doc.design.springs.filter((l) => l.id !== id)),
+    gear: (id) => this.removeGear(id),
+    lever: (id) => this.removeLever(id),
+    pid: (id) => {
+      const m = this.app.doc.design.gears.find((g) => g.id === id)?.motor;
+      if (m) delete m.pid;
+    },
+    chip: (id) => (this.app.doc.design.chips = (this.app.doc.design.chips ?? []).filter((c) => c.id !== id)), // its wires go with it (removeOrphans)
+    wire: (id) => (this.app.doc.design.wires = (this.app.doc.design.wires ?? []).filter((w) => w.id !== id)),
+  };
+
+  /** A joint, with the bars and springs ending at it and the gears centred on it. */
+  private removeJoint(id: number) {
+    const d = this.app.doc.design;
+    d.links = d.links.filter((l) => l.a !== id && l.b !== id);
+    d.springs = d.springs.filter((l) => l.a !== id && l.b !== id);
+    for (const g of d.gears.filter((x) => x.center === id)) this.removeGear(g.id);
+    d.points = d.points.filter((p) => p.id !== id);
+  }
+
+  /** A motor's lever (the motor keeping the torque it was giving), or its controller's (keeping the target it had set). */
+  private removeLever(id: number) {
+    const m = this.app.doc.design.gears.find((g) => g.id === id)?.motor;
+    if (m?.lever) {
+      m.torque = motorTorque(m);
+      delete m.lever;
+    } else if (m?.pid?.lever) {
+      m.pid.offset = pidTarget(m.pid);
+      delete m.pid.lever;
+    }
+  }
+
   /** Delete a group of parts, and the bars and springs attached to its joints. */
   deleteParts(parts: PartSet) {
     this.app.doc.pushUndo();
@@ -209,34 +247,7 @@ export class PartEditor {
     if (!sel) return;
     this.app.doc.pushUndo();
     this.app.sfx('delete');
-    if (sel.kind === 'point') {
-      this.app.doc.design.links = this.app.doc.design.links.filter((l) => l.a !== sel.id && l.b !== sel.id);
-      this.app.doc.design.springs = this.app.doc.design.springs.filter((l) => l.a !== sel.id && l.b !== sel.id);
-      for (const g of this.app.doc.design.gears.filter((x) => x.center === sel.id)) this.removeGear(g.id);
-      this.app.doc.design.points = this.app.doc.design.points.filter((p) => p.id !== sel.id);
-    } else if (sel.kind === 'link') {
-      this.app.doc.design.links = this.app.doc.design.links.filter((l) => l.id !== sel.id);
-    } else if (sel.kind === 'gear') {
-      this.removeGear(sel.id);
-    } else if (sel.kind === 'lever') {
-      const m = this.app.doc.design.gears.find((g) => g.id === sel.id)?.motor;
-      if (m?.lever) {
-        m.torque = motorTorque(m); // the motor keeps the torque the lever was giving
-        delete m.lever;
-      } else if (m?.pid?.lever) {
-        m.pid.offset = pidTarget(m.pid); // the controller keeps the target the lever had set
-        delete m.pid.lever;
-      }
-    } else if (sel.kind === 'pid') {
-      const m = this.app.doc.design.gears.find((g) => g.id === sel.id)?.motor;
-      if (m) delete m.pid;
-    } else if (sel.kind === 'chip') {
-      this.app.doc.design.chips = (this.app.doc.design.chips ?? []).filter((c) => c.id !== sel.id); // its wires go with it (removeOrphans)
-    } else if (sel.kind === 'wire') {
-      this.app.doc.design.wires = (this.app.doc.design.wires ?? []).filter((w) => w.id !== sel.id);
-    } else {
-      this.app.doc.design.springs = this.app.doc.design.springs.filter((l) => l.id !== sel.id);
-    }
+    this.removers[sel.kind](sel.id);
     this.removeOrphans();
     this.app.selModel.current = null;
     this.app.designChanged();

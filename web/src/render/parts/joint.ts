@@ -91,7 +91,7 @@ function bodyRail(rc: RenderContext, ctx: CanvasRenderingContext2D, v: View, s: 
   const m = bodyMotion(s, on);
   if (!m) return;
   const range = p.slide?.range;
-  const half = on.kind === 'gear' ? (s.design.gears.find((g) => g.id === on.id)?.radius ?? 0.1) * 1.4 : 0.25;
+  const half = railHalf(s, on);
   const along = (t: number) => toScreen(v, m.map([p.x + Math.cos(a) * t, p.y + Math.sin(a) * t]));
   const color = bodyColor(rc, on);
   ctx.strokeStyle = color;
@@ -99,6 +99,11 @@ function bodyRail(rc: RenderContext, ctx: CanvasRenderingContext2D, v: View, s: 
   line(ctx, along(range?.min ?? -half), along(range?.max ?? half));
   ctx.setLineDash([]);
   for (const t of [range?.min ?? null, range?.max ?? null]) if (t !== null) drawStop(ctx, along(t), a + m.turn, color);
+}
+
+/** How far a rail on a body runs either way without stops: past a gear's rim, or 0.25 m on a bar or housing. */
+function railHalf(s: Scene, on: DBodyRef): number {
+  return on.kind === 'gear' ? (s.design.gears.find((g) => g.id === on.id)?.radius ?? 0.1) * 1.4 : 0.25;
 }
 
 /** An end stop on a rail at angle `a` (world radians): a short thick bar across the rail. */
@@ -136,12 +141,9 @@ export function drawRailPreview(ctx: CanvasRenderingContext2D, w: number, h: num
 
 export function drawJoint(rc: RenderContext, ctx: CanvasRenderingContext2D, v: View, s: Scene, p: DPoint) {
   const c = toScreen(v, s.pos(p.id));
-  if (p.kind === 'fixed') drawGround(ctx, c);
-  const rail = railOf(p);
-  // the slider block lies along the rail, turned with the body the rail is on
-  if (rail) drawSlider(ctx, c, (rail.angle * Math.PI) / 180 + (rail.on ? (bodyMotion(s, rail.on)?.turn ?? 0) : 0));
-  if (p.pin) drawPinSpoke(rc, ctx, v, s, c, p.pin.id);
-  if (isSelected(s, 'point', p.id) || (s.hover?.kind === 'point' && s.hover.id === p.id)) highlight(ctx, c, isSelected(s, 'point', p.id));
+  drawHolds(rc, ctx, v, s, p, c);
+  const selected = isSelected(s, 'point', p.id);
+  if (selected || (s.hover?.kind === 'point' && s.hover.id === p.id)) highlight(ctx, c, selected);
   const r = p.mass > 0 ? 6 + 4 * Math.sqrt(p.mass) : 5;
   dot(ctx, c, r, jointFill(s, p), jointUsed(s, p) ? '#1f2125' : C.muted);
   ctx.font = '600 12px system-ui, sans-serif';
@@ -149,6 +151,14 @@ export function drawJoint(rc: RenderContext, ctx: CanvasRenderingContext2D, v: V
   ctx.textBaseline = 'bottom';
   ctx.fillStyle = C.ink;
   if (rc.labels) jointLabels(ctx, p, c, r);
+}
+
+/** What holds a joint, under it: the ground, a slider block along its rail (turned with the body the rail is on), a spoke to the bar it is pinned on. */
+function drawHolds(rc: RenderContext, ctx: CanvasRenderingContext2D, v: View, s: Scene, p: DPoint, c: Vec) {
+  if (p.kind === 'fixed') drawGround(ctx, c);
+  const rail = railOf(p);
+  if (rail) drawSlider(ctx, c, (rail.angle * Math.PI) / 180 + (rail.on ? (bodyMotion(s, rail.on)?.turn ?? 0) : 0));
+  if (p.pin) drawPinSpoke(rc, ctx, v, s, c, p.pin.id);
 }
 
 /** Whether anything holds the joint: a bar, a spring, or a gear (as its centre or a pin on it). */

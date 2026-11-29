@@ -41,17 +41,21 @@ export class CursorPolicy {
     const { app } = this;
     const view = app.view();
     const w = toWorld(view, sp);
-    if (app.sim()) {
-      if (app.pulling()) return 'grabbing';
-      const selects = !!(app.locate.chip(w) || app.locate.lever(w) || app.locate.pid(w));
-      const part = app.locate.at(w);
-      if (!part && !selects) return 'arrow';
-      return app.replay() || selects || part?.kind === 'spring' ? 'point' : 'grab';
-    }
+    if (app.sim()) return this.running(w);
     if (app.editingBackground()) return 'arrow';
     if (app.placingCopy()) return 'copy';
     const tool = app.tool();
     if (tool === 'dimension' && (app.dimTool.pressing?.live || (app.dimTool.digits() !== null && dimensionAt(view, app.dimTool.scene(), sp) !== null))) return 'move';
     return `tool:${tool}`;
+  }
+
+  /** While it runs: pulling, a pointing hand over what is selected (a chip, lever, controller, spring; anything in a replay), an open hand over what is pulled, else the arrow. */
+  private running(w: Vec): CursorForm {
+    const { app } = this;
+    if (app.pulling()) return 'grabbing';
+    const selects = !!(app.locate.chip(w) || app.locate.lever(w) || app.locate.pid(w));
+    const part = app.locate.at(w);
+    if (!part && !selects) return 'arrow';
+    return app.replay() || selects || part?.kind === 'spring' ? 'point' : 'grab';
   }
 }

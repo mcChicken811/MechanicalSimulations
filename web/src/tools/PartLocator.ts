@@ -23,6 +23,10 @@ export interface PartLocatorApp {
   readonly viewport: Viewport;
 }
 
+/** A selection of what a lookup found, or null. */
+const withKind = <K extends Selection['kind']>(kind: K, x: { id: number } | null | undefined): Selection | null => (x ? ({ kind, id: x.id } as Selection) : null);
+const mapId = (kind: 'point', id: number | null): Selection | null => (id === null ? null : { kind, id });
+
 /** Positions of the parts now, and hit testing. */
 export class PartLocator {
   constructor(private readonly app: PartLocatorApp) {}
@@ -154,27 +158,24 @@ export class PartLocator {
   /** A selectable's name, for the hint while cycling. */
   pickName(x: Selection | 'ground'): string {
     if (x === 'ground') return 'the ground';
-    switch (x.kind) {
-      case 'point':
-        return `joint ${pointLabel(x.id)}`;
-      case 'link':
-        return bodyName(this.app.doc.design, { kind: 'link', id: x.id });
-      case 'spring':
-        return `spring ${springLabel(x.id)}`;
-      case 'gear':
-        return gearName(this.app.doc.design, x.id);
-      case 'lever':
-        return `lever L${gearLabel(x.id)}`;
-      case 'pid':
-        return `the PID controller on motor M${gearLabel(x.id)}`;
-      case 'chip':
-        return `chip ${chipLabel(x.id)}`;
-      case 'wire': {
-        const wi = this.app.doc.design.wires?.find((y) => y.id === x.id);
-        return wi ? `wire ${wireName(this.app.doc.design, wi)}` : 'a wire';
-      }
-    }
+    return this.names[x.kind](x.id);
   }
+
+  /** Each kind of selectable's name, by id. */
+  private readonly names: Record<Selection['kind'], (id: number) => string> = {
+    point: (id) => `joint ${pointLabel(id)}`,
+    link: (id) => bodyName(this.app.doc.design, { kind: 'link', id }),
+    spring: (id) => `spring ${springLabel(id)}`,
+    gear: (id) => gearName(this.app.doc.design, id),
+    lever: (id) => `lever L${gearLabel(id)}`,
+    pid: (id) => `the PID controller on motor M${gearLabel(id)}`,
+    chip: (id) => `chip ${chipLabel(id)}`,
+    wire: (id) => {
+      const wi = this.app.doc.design.wires?.find((y) => y.id === id);
+      return wi ? `wire ${wireName(this.app.doc.design, wi)}` : 'a wire';
+    },
+  };
+
 
   /** The chips whose board contains w, topmost (last drawn) first. */
   chipsAt(w: Vec): DChip[] {
@@ -217,24 +218,25 @@ export class PartLocator {
     return this.wiresAt(w)[0] ?? null;
   }
 
+  /** What a click at w selects: the first of these found there, small and drawn-on-top things first. */
   at(w: Vec): Selection | null {
-    const ch = this.chip(w); // small, and drawn over everything
-    if (ch) return { kind: 'chip', id: ch.id };
-    const lv = this.lever(w); // small, and drawn on top
-    if (lv) return { kind: 'lever', id: lv.id };
-    const pc = this.pid(w);
-    if (pc) return { kind: 'pid', id: pc.id };
-    const p = this.joint(w);
-    if (p !== null) return { kind: 'point', id: p };
-    const l = this.link(w);
-    if (l) return { kind: 'link', id: l.id };
-    const sp = this.spring(w);
-    if (sp) return { kind: 'spring', id: sp.id };
-    const wi = this.wire(w);
-    if (wi) return { kind: 'wire', id: wi.id };
-    const g = this.propeller(w) ?? this.gear(w) ?? this.housing(w); // a motor's housing selects its gear (with the motor's settings)
-    return g ? { kind: 'gear', id: g.id } : null;
+    for (const find of this.lookups) {
+      const s = find(w);
+      if (s) return s;
+    }
+    return null;
   }
+
+  private readonly lookups: ((w: Vec) => Selection | null)[] = [
+    (w) => withKind('chip', this.chip(w)), // small, and drawn over everything
+    (w) => withKind('lever', this.lever(w)), // small, and drawn on top
+    (w) => withKind('pid', this.pid(w)),
+    (w) => mapId('point', this.joint(w)),
+    (w) => withKind('link', this.link(w)),
+    (w) => withKind('spring', this.spring(w)),
+    (w) => withKind('wire', this.wire(w)),
+    (w) => withKind('gear', this.propeller(w) ?? this.gear(w) ?? this.housing(w)), // a motor's housing selects its gear (with the motor's settings)
+  ];
 
   /** The gear whose pitch disk contains w (the smallest one when several do). */
   /** The gears whose pitch disk contains w, smallest first. */
@@ -266,19 +268,19 @@ export class PartLocator {
    * below the hub.
    */
   propellersAt(w: Vec): DGear[] {
-    const out: DGear[] = [];
-    for (const g of this.app.doc.design.gears) {
-      if (!g.propeller || !this.app.doc.design.points.some((p) => p.id === g.center)) continue;
-      const c = this.pos(g.center);
-      const th = g.propeller.angle + this.gearAngle(g.id);
-      const [e, n]: [Vec, Vec] = [[Math.cos(th), Math.sin(th)], [-Math.sin(th), Math.cos(th)]];
-      const [dx, dy] = [w[0] - c[0], w[1] - c[1]];
-      const [u, v] = [dx * e[0] + dy * e[1], dx * n[0] + dy * n[1]];
-      const tol = 8 / this.app.viewport.view.scale;
-      const R = g.radius;
-      if ((Math.abs(u) <= R + tol && Math.abs(v) <= Math.max(0.12 * R, tol)) || (g.motor && Math.abs(u) <= 0.13 * R + tol && v <= 0 && v >= -0.5 * R - tol)) out.push(g);
-    }
-    return out;
+    return this.app.doc.design.gears.filter((g) => g.propeller && this.app.doc.design.points.some((p) => p.id === g.center) && this.onPropeller(g, w));
+  }
+
+  /** Whether w is on a propeller: near its blade line (the rotor disk, edge-on), its hub, or its motor below the hub. */
+  private onPropeller(g: DGear, w: Vec): boolean {
+    const c = this.pos(g.center);
+    const th = g.propeller!.angle + this.gearAngle(g.id);
+    const [dx, dy] = [w[0] - c[0], w[1] - c[1]];
+    const [u, v] = [dx * Math.cos(th) + dy * Math.sin(th), -dx * Math.sin(th) + dy * Math.cos(th)];
+    const tol = 8 / this.app.viewport.view.scale;
+    const R = g.radius;
+    if (Math.abs(u) <= R + tol && Math.abs(v) <= Math.max(0.12 * R, tol)) return true;
+    return !!g.motor && Math.abs(u) <= 0.13 * R + tol && v <= 0 && v >= -0.5 * R - tol;
   }
 
   propeller(w: Vec): DGear | null {

@@ -9,7 +9,7 @@
 import type { DesignDocument } from '../app/DesignDocument';
 import type { SelectionModel } from '../app/SelectionModel';
 import type { Viewport } from '../app/Viewport';
-import { bodyName, clearConstraint, type DBodyRef, pointLabel } from '../mechanics/model';
+import { bodyName, clearConstraint, type DBodyRef, type DPoint, pointLabel } from '../mechanics/model';
 import type { Messages } from '../ui/messages';
 import { gridStep, type Vec } from '../render/render';
 import type { Cue } from '../audio/sound';
@@ -30,6 +30,20 @@ export interface ConstrainToolApp {
   readonly snapper: Snapper;
   readonly tool: ToolName;
   readonly viewport: Viewport;
+}
+
+/** A direction in degrees, folded to [0, 180). */
+const fold = (a: number) => ((a % 180) + 180) % 180;
+
+/**
+ * A rail's stops from the ends chosen (m along it from the joint): both, or one on its side. The
+ * joint must start inside its range: an end on the far side moves to the joint.
+ */
+function stopsOf(ends: number[]): { min: number | null; max: number | null } {
+  let [lo, hi] = ends.length === 2 ? [Math.min(...ends), Math.max(...ends)] : ends[0] < 0 ? [ends[0], null] : [null, ends[0]];
+  if (lo !== null && lo > 0) lo = 0;
+  if (hi !== null && hi < 0) hi = 0;
+  return { min: lo, max: hi };
 }
 
 /** The Pin and Slider tools: the step under way, and putting constraints on joints. */
@@ -76,14 +90,8 @@ export class ConstrainTool {
     clearConstraint(p);
     p.slide = { on: c.body ?? null, angle: c.angle };
     const ends = c.ends ?? [];
-    if (ends.length) {
-      let [lo, hi] = ends.length === 2 ? [Math.min(...ends), Math.max(...ends)] : ends[0] < 0 ? [ends[0], null] : [null, ends[0]];
-      // the joint must start inside its range: an end on the far side moves to the joint
-      if (lo !== null && lo > 0) [lo, hi] = [0, hi];
-      if (hi !== null && hi < 0) [lo, hi] = [lo, 0];
-      if (ends.length === 2 && (Math.min(...ends) > 0 || Math.max(...ends) < 0)) this.app.messages.notify(`Both ends were on one side of joint ${pointLabel(p.id)}, so the nearer end is at the joint.`);
-      p.slide.range = { min: lo, max: hi, restitution: 0.2 };
-    }
+    if (ends.length) p.slide.range = { ...stopsOf(ends), restitution: 0.2 };
+    if (ends.length === 2 && (Math.min(...ends) > 0 || Math.max(...ends) < 0)) this.app.messages.notify(`Both ends were on one side of joint ${pointLabel(p.id)}, so the nearer end is at the joint.`);
     this.app.designChanged();
     this.app.refreshControls();
   }
@@ -111,78 +119,84 @@ export class ConstrainTool {
   railAngle(joint: number, w: Vec, body: DBodyRef | null | undefined): number {
     const p = this.app.doc.design.points.find((pt) => pt.id === joint)!;
     const raw = (Math.atan2(w[1] - p.y, w[0] - p.x) * 180) / Math.PI;
-    const fold = (a: number) => ((a % 180) + 180) % 180;
-    const diff = (a: number, b: number) => Math.min(Math.abs(fold(a) - fold(b)), 180 - Math.abs(fold(a) - fold(b)));
-    if (body?.kind === 'link') {
-      const l = this.app.doc.design.links.find((x) => x.id === body.id);
-      const [a, b] = l ? [this.app.doc.design.points.find((q) => q.id === l.a), this.app.doc.design.points.find((q) => q.id === l.b)] : [undefined, undefined];
-      if (a && b) {
-        const along = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
-        for (const c of [along, along + 90]) if (diff(raw, c) < 6) return +fold(c).toFixed(2);
-      }
-    }
-    return fold(Math.round(raw / 15) * 15);
+    return (body?.kind === 'link' ? this.alongBar(body.id, raw) : null) ?? fold(Math.round(raw / 15) * 15);
   }
 
-  /** One click of the Pin or Slider tool. */
+  /** A direction within 6° of a bar's own, or square to it: that direction (null if neither, or the bar is gone). */
+  private alongBar(id: number, raw: number): number | null {
+    const d = this.app.doc.design;
+    const l = d.links.find((x) => x.id === id);
+    const [a, b] = l ? [d.points.find((q) => q.id === l.a), d.points.find((q) => q.id === l.b)] : [undefined, undefined];
+    if (!a || !b) return null;
+    const along = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+    const diff = (x: number, y: number) => Math.min(Math.abs(fold(x) - fold(y)), 180 - Math.abs(fold(x) - fold(y)));
+    const c = [along, along + 90].find((x) => diff(raw, x) < 6);
+    return c === undefined ? null : +fold(c).toFixed(2);
+  }
+
+  /** One click of the Pin or Slider tool: the joint, then the body (or the ground), then for a rail its direction and ends. */
   click(w: Vec) {
     const t = this.app.tool as 'pin' | 'slider';
-    if (!this.active) {
-      const pid = this.app.locate.joint(w);
-      if (pid === null) return;
-      this.active = { tool: t, joint: pid, angle: 0 };
-      this.app.selModel.current = { kind: 'point', id: pid };
-      this.app.refreshControls();
-      return;
-    }
+    if (!this.active) return this.chooseJoint(t, w);
     const p = this.app.doc.design.points.find((pt) => pt.id === this.active!.joint);
-    if (!p) {
-      this.active = null;
-      return;
-    }
-    const label = pointLabel(p.id);
-    if (this.active.body === undefined) {
-      // step 2: the body, or the ground
-      if (this.app.locate.joint(w) === p.id) {
-        // the joint again: free it (or just cancel)
-        const constrained = p.kind !== 'free' || p.gear !== undefined || p.pin || p.slide;
-        this.active = null;
-        if (constrained) this.freeJoint(p.id);
-        else this.app.refreshControls();
-        return;
-      }
-      const body = this.app.bodyAt(w);
-      if (body && this.carries(body, p.id)) {
-        this.app.messages.notify(`Joint ${label} already moves with ${bodyName(this.app.doc.design, body)}. Pick another body, or empty space for the ground.`);
-        return;
-      }
-      if (t === 'pin') {
-        this.app.doc.pushUndo();
-        clearConstraint(p);
-        if (!body) p.kind = 'fixed';
-        else if (body.kind === 'gear') p.gear = body.id;
-        else p.pin = { ...body };
-        this.app.sfx('pin');
-        this.active = null;
-        this.app.designChanged();
-        this.app.refreshControls();
-        return;
-      }
-      this.active.body = body ? { ...body } : null;
-      this.active.angle = this.railAngle(p.id, w, this.active.body);
-      this.app.refreshControls();
-      return;
-    }
-    if (!this.active.ends) {
-      // step 3 (slider): the direction; then the two ends of its range
-      this.active.angle = this.railAngle(p.id, w, this.active.body);
-      this.active.ends = [];
-      this.app.refreshControls();
-      return;
-    }
-    // steps 4 and 5: where the rail ends on one side, then the other
-    this.active.ends.push(this.railTravel(w));
-    if (this.active.ends.length === 2) this.finishSlider();
+    if (!p) this.active = null;
+    else if (this.active.body === undefined) this.chooseBody(t, p, w);
+    else if (!this.active.ends) this.setDirection(p, w);
+    else this.addEnd(w);
+  }
+
+  /** Step 1: the joint. */
+  private chooseJoint(t: 'pin' | 'slider', w: Vec) {
+    const pid = this.app.locate.joint(w);
+    if (pid === null) return;
+    this.active = { tool: t, joint: pid, angle: 0 };
+    this.app.selModel.current = { kind: 'point', id: pid };
+    this.app.refreshControls();
+  }
+
+  /** Step 2: the body, or the ground (empty space); the joint again frees it (or just cancels). A pin is then done. */
+  private chooseBody(t: 'pin' | 'slider', p: DPoint, w: Vec) {
+    if (this.app.locate.joint(w) === p.id) return this.again(p);
+    const body = this.app.bodyAt(w);
+    if (body && this.carries(body, p.id)) return this.app.messages.notify(`Joint ${pointLabel(p.id)} already moves with ${bodyName(this.app.doc.design, body)}. Pick another body, or empty space for the ground.`);
+    if (t === 'pin') return this.pin(p, body);
+    this.active!.body = body ? { ...body } : null;
+    this.active!.angle = this.railAngle(p.id, w, this.active!.body);
+    this.app.refreshControls();
+  }
+
+  /** The joint clicked again: freed if it was held, else nothing done. */
+  private again(p: DPoint) {
+    const constrained = p.kind !== 'free' || p.gear !== undefined || p.pin || p.slide;
+    this.active = null;
+    if (constrained) this.freeJoint(p.id);
+    else this.app.refreshControls();
+  }
+
+  /** The joint pinned to the ground (no body), onto a gear, or onto a bar or housing. */
+  private pin(p: DPoint, body: DBodyRef | null) {
+    this.app.doc.pushUndo();
+    clearConstraint(p);
+    if (!body) p.kind = 'fixed';
+    else if (body.kind === 'gear') p.gear = body.id;
+    else p.pin = { ...body };
+    this.app.sfx('pin');
+    this.active = null;
+    this.app.designChanged();
+    this.app.refreshControls();
+  }
+
+  /** Step 3 (slider): the direction; then the two ends of its range. */
+  private setDirection(p: DPoint, w: Vec) {
+    this.active!.angle = this.railAngle(p.id, w, this.active!.body);
+    this.active!.ends = [];
+    this.app.refreshControls();
+  }
+
+  /** Steps 4 and 5: where the rail ends on one side, then the other. */
+  private addEnd(w: Vec) {
+    this.active!.ends!.push(this.railTravel(w));
+    if (this.active!.ends!.length === 2) this.finishSlider();
     else this.app.refreshControls();
   }
 

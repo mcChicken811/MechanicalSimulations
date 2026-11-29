@@ -78,27 +78,29 @@ export class GroundEditor {
     }
     this.syncUI();
     /** Double-click on the ground (Select tool): add a waypoint there, on the terrain as it is. */
-    this.app.canvas.addEventListener('dblclick', (e) => {
-      const g = this.app.doc.design.ground;
-      if (!g || this.app.session.sim || this.app.tool !== 'select') return;
-      const w = toWorld(this.app.viewport.view, this.app.screenOf(e as unknown as PointerEvent));
-      if (this.distance(w) > 9) return;
-      // only on bare ground: double clicks over parts are clicks cycling through what is there
-      if (this.app.locate.allAt(w).some((x) => x !== 'ground')) return;
-      this.app.doc.pushUndo();
-      const x = +w[0].toFixed(3);
-      const p: [number, number] = [x, +groundHeight(g, x).toFixed(4)];
-      const at = g.points.findIndex((q) => q[0] > x);
-      if (at < 0) g.points.push(p);
-      else if (g.points[at][0] - x > 1e-3 && (at === 0 || x - g.points[at - 1][0] > 1e-3)) g.points.splice(at, 0, p);
-      else return;
-      this.app.selModel.current = null;
-      this.app.selModel.multi = null;
-      this.selected = { waypoint: g.points.indexOf(p) };
-      this.app.sfx('place');
-      this.changed();
-      this.app.renderInspector();
-    });
+    this.app.canvas.addEventListener('dblclick', (e) => this.addWaypoint(toWorld(this.app.viewport.view, this.app.screenOf(e as unknown as PointerEvent))));
+  }
+
+  /** Double-click on the ground (Select tool, editing): a waypoint added there, on the terrain as it is (not over parts, nor on one). */
+  private addWaypoint(w: Vec) {
+    const g = this.app.doc.design.ground;
+    if (!g || this.app.session.sim || this.app.tool !== 'select' || this.distance(w) > 9) return;
+    // only on bare ground: double clicks over parts are clicks cycling through what is there
+    if (this.app.locate.allAt(w).some((x) => x !== 'ground')) return;
+    const x = +w[0].toFixed(3);
+    const p: [number, number] = [x, +groundHeight(g, x).toFixed(4)];
+    const at = g.points.findIndex((q) => q[0] > x);
+    const clear = at < 0 || (g.points[at][0] - x > 1e-3 && (at === 0 || x - g.points[at - 1][0] > 1e-3)); // not on a waypoint there already
+    if (!clear) return;
+    this.app.doc.pushUndo();
+    if (at < 0) g.points.push(p);
+    else g.points.splice(at, 0, p);
+    this.app.selModel.current = null;
+    this.app.selModel.multi = null;
+    this.selected = { waypoint: g.points.indexOf(p) };
+    this.app.sfx('place');
+    this.changed();
+    this.app.renderInspector();
   }
 
   /** The design's ground for the simulator, or null. */

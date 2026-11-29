@@ -278,22 +278,29 @@ export class PoseEditor {
 
   /** Bring the free coordinates back onto the constraints (positions, then rates), the held ones untouched. */
   private projectFree(q: Float64Array, v: Float64Array) {
-    const { n, nc, sys, Phi, PhiQ } = this;
+    const { n, nc, sys, PhiQ } = this;
     if (!nc) return;
     const { free, rows } = this.drag!;
-    for (let iter = 0; iter < 4; iter++) {
-      sys.phi(q, Phi);
-      if (rows.every((row) => Math.abs(Phi[row]) < 1e-12)) break;
-      sys.phiQ(q, PhiQ);
-      const dx = this.minimalNorm(rows, free, Phi);
-      if (!dx) break;
-      for (const j of free) q[j] -= dx[j];
-    }
+    this.projectFreePositions(q);
     sys.phiQ(q, PhiQ);
     const c = new Float64Array(nc);
     for (const row of rows) for (let j = 0; j < n; j++) c[row] += PhiQ[row * n + j] * v[j];
     const dv = this.minimalNorm(rows, free, c);
     if (dv) for (const j of free) v[j] -= dv[j];
+  }
+
+  /** Newton steps (at most 4) moving the free coordinates back onto the constraints they touch. */
+  private projectFreePositions(q: Float64Array) {
+    const { sys, Phi, PhiQ } = this;
+    const { free, rows } = this.drag!;
+    for (let iter = 0; iter < 4; iter++) {
+      sys.phi(q, Phi);
+      if (rows.every((row) => Math.abs(Phi[row]) < 1e-12)) return;
+      sys.phiQ(q, PhiQ);
+      const dx = this.minimalNorm(rows, free, Phi);
+      if (!dx) return;
+      for (const j of free) q[j] -= dx[j];
+    }
   }
 
   /**

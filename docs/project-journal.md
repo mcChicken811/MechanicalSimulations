@@ -170,6 +170,8 @@ Research conclusions, measurements, and things learned about the physics or the 
 
 ## Bugs resolved
 
+**29 Nov · "Failed to fetch" while following a training run** — the browser test of training on the local server failed about one time in three: a live event reloaded the run without catching a failed read, an unhandled rejection. Now caught, and the run read again at its next event.
+
 **29 Nov · Blockly missing beside the built page** — two block-program browser tests failed: the build copied `vendor/` relative to `web/` instead of the build's root (`src/`), so it landed outside `dist/`. Fixed by resolving the output folder against the root.
 
 **29 Nov · `parseColor` looping on a colour name** — found by the new drawing tests in jsdom, which keeps a named colour as given: reading it back sent `parseColor` round for ever. A name read back unchanged is now black.
@@ -369,6 +371,12 @@ Each bug with its symptom, its cause and the fix.
 ## Change log
 
 ### Saturday 29 November: chips and training
+
+**16:50 · CRAP under 10 in the tools; every editing tool driven in the browser** → [docs/code-structure.md](code-structure.md#tools-input)
+- The keyboard (`ToolController`'s handler, complexity 71): now `tools/Shortcuts`, an ordered list of shortcuts, each when it applies and what it does (the command pattern), the first that applies running, as the `if … else if` chain did. Each tool split into its steps: drawing (a finisher per kind of part, meshing with a gear or a rack, the end following the mouse per kind), pins and rails (the joint, the body, the direction, the ends; the stops worked out apart), the one-click tools (the gear under the mouse and a new motor shared; a lever on a controller or on a motor), the PID sensor's pick, the initial state (coordinate names by prefix, the menu, settling a pose), dimensions, the Select tool (dragging a waypoint, a group, a joint; what a click picks), the run's press (an ordered list of what it can take hold of), wiring (the end that needs no question, the refusals, the lever a wire replaces), deleting (a remover per kind; orphans per kind), the locator (lookups in order, names by kind), the cursor.
+- `e2e/tools.spec.ts`: every editing tool driven by keys, clicks and drags from designs of the tests' own (`window.linkageLab.loadDesign`, with `tool`, `selection` and `multi` to read back). The browser tests share `e2e/lab.ts`: the page, Playwright's `test` with coverage for `npm run crap`, helpers.
+- Bugs found: a training run's live events reloaded it without catching a failed read (a file being written, the server busy), which surfaced as "Failed to fetch" now and then in the training test; such a read is now tried again at the next event. A double click on a waypoint already there pushed an undo step that did nothing; no longer.
+- Tests: 409 unit, 76 in the browser (from 68), 123 Python. The app: 177 functions over 10, from 237; `tools/` 84 % of statements run, from 37 %.
 
 **16:10 · CRAP under 10 in the drawing, the backgrounds, the sound, the workers and the headless app** → [docs/code-structure.md](code-structure.md)
 - Drawing (`render/`): `drawScene` (46) into the paper, the machine, the part being drawn (a drawer per kind), the overlays (a list, each drawing what the scene has of it) and the cursor's label; each part's drawing split the same way: joints and rails (a function per kind of rail), gears (the tooth phases as a `ToothPhases` class, breadth first), housings, propellers, chips and wires, dimensions (one per kind, and the text hit by a table), heat, the grid and scale bar, the ground line, the ghost; colours parsed by a list of parsers. Checked against the drawing before: a fingerprint of every call made on a recording canvas, for every example in every style, still and running, with every selection, preview and overlay (over 900 scenes), identical throughout.

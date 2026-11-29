@@ -91,31 +91,41 @@ export class DimensionTool {
     if (!this.pressing) return;
     if (!this.pressing.live) {
       if (Math.hypot(sp[0] - this.pressing.downSp[0], sp[1] - this.pressing.downSp[1]) < DRAG_START) return;
-      this.pressing.live = true;
-      this.app.doc.pushUndo();
-      const t = this.pressing.target;
-      const list = (this.app.doc.design.dimensions ??= []);
-      if (!list.some((x) => x.kind === t.kind && x.id === t.id)) {
-        list.push({ kind: t.kind, id: t.id }); // dragging out a dimension that was not shown
-        this.app.sfx('tick');
-      }
-      if (!this.shown.edit) {
-        this.shown.edit = true; // dragging one shows them
-        localStorage.setItem(DIMS_KEY, JSON.stringify(this.shown));
-        this.app.refreshControls();
-      }
+      this.startDrag(this.pressing);
     }
     const t = this.pressing.target;
     const d = this.app.doc.design.dimensions?.find((x) => x.kind === t.kind && x.id === t.id);
-    if (!d) return;
+    if (d) this.moveTo(d, w);
+    this.app.doc.saveSoon();
+  }
+
+  /** A drag begins: a dimension not shown is dragged out, and dragging one shows them all. */
+  private startDrag(pr: NonNullable<DimensionTool['pressing']>) {
+    pr.live = true;
+    this.app.doc.pushUndo();
+    const t = pr.target;
+    const list = (this.app.doc.design.dimensions ??= []);
+    if (!list.some((x) => x.kind === t.kind && x.id === t.id)) {
+      list.push({ kind: t.kind, id: t.id });
+      this.app.sfx('tick');
+    }
+    if (this.shown.edit) return;
+    this.shown.edit = true;
+    localStorage.setItem(DIMS_KEY, JSON.stringify(this.shown));
+    this.app.refreshControls();
+  }
+
+  /** A dimension through w: a length's line offset from its part, a radius's angle and text distance, a position's label. */
+  private moveTo(d: DDimension, w: Vec) {
+    const design = this.app.doc.design;
     if (d.kind === 'link' || d.kind === 'spring') {
-      const seg = (d.kind === 'link' ? this.app.doc.design.links : this.app.doc.design.springs).find((x) => x.id === d.id);
+      const seg = (d.kind === 'link' ? design.links : design.springs).find((x) => x.id === d.id);
       if (!seg) return;
       const [pa, pb] = [this.app.locate.pos(seg.a), this.app.locate.pos(seg.b)];
       const n = dimNormal(pa, pb);
       d.offset = +((w[0] - pa[0]) * n[0] + (w[1] - pa[1]) * n[1]).toFixed(5);
     } else if (d.kind === 'gear') {
-      const g = this.app.doc.design.gears.find((x) => x.id === d.id);
+      const g = design.gears.find((x) => x.id === d.id);
       if (!g) return;
       const c = this.app.locate.pos(g.center);
       d.angle = +Math.atan2(w[1] - c[1], w[0] - c[0]).toFixed(5);
@@ -124,7 +134,6 @@ export class DimensionTool {
       const p = this.app.locate.pos(d.id);
       [d.dx, d.dy] = [+(w[0] - p[0]).toFixed(5), +(w[1] - p[1]).toFixed(5)];
     }
-    this.app.doc.saveSoon();
   }
 
   /** Let go: a click (no drag) shows or hides the pressed part's dimension. */

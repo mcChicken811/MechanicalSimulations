@@ -229,24 +229,25 @@ Sizes are lines of code.
 |---|---:|---|
 | `Tool.ts` | 13 | The interface every tool has: `press(w, sp)` |
 | `types.ts` | 16 | `ToolName`, `DrawingKind`, `MeshTarget` |
-| `ToolController.ts` | 318 | Routes pointer and key input (see [Input](#input)); in charge of the drawing's cursor form (`updateCursor`, from `CursorPolicy`) |
-| `CursorPolicy.ts` | 57 | Which cursor form fits a point, now: what a press there would do (the tool's own while editing; a copy being placed, a dimension to drag; while running, what `RunTool.press` does: pull, select, or only measure in a replay); `ToolController` sets the cursor to it |
-| `SelectTool.ts` | 169 | Picking (stepping through stacked parts), dragging joints, groups and waypoints, box selection |
-| `DrawTool.ts` | 238 | Drawing bars, racks, springs, gears, wheels and propellers, snapping into mesh |
+| `ToolController.ts` | 249 | Routes pointer and key input (see [Input](#input)); in charge of the drawing's cursor form (`updateCursor`, from `CursorPolicy`) |
+| `Shortcuts.ts` | 137 | The keyboard on the drawing: an ordered list of shortcuts, each with when it applies and what it does (undo, play, reset, copy, cut, duplicate, paste, save, select all, a rail's ends, a waypoint, Esc, Delete, the tool keys); the first that applies runs |
+| `CursorPolicy.ts` | 61 | Which cursor form fits a point, now: what a press there would do (the tool's own while editing; a copy being placed, a dimension to drag; while running, what `RunTool.press` does: pull, select, or only measure in a replay); `ToolController` sets the cursor to it |
+| `SelectTool.ts` | 189 | Picking (stepping through stacked parts), dragging joints, groups and waypoints, box selection |
+| `DrawTool.ts` | 257 | Drawing bars, racks, springs, gears, wheels and propellers, snapping into mesh |
 | `JoinTool.ts` | 62 | Joining two bodies into one, or separating them |
-| `ConstrainTool.ts` | 193 | The Pin and Slider tools in steps, and Free joint |
-| `DimensionTool.ts` | 151 | Showing and dragging dimensions, and their decimals |
-| `InitialStateTool.ts` | 314 | Setting the initial pose and rates through the equations of motion |
-| `PartTools.ts` | 155 | The one-click tools: delete, mass, motor, lever, PID, lock gear, free (a chip-driven motor takes no lever or controller) |
-| `RunTool.ts` | 117 | Pulling parts and choosing what to measure while it runs or is paused (a replay: measured, not pulled); a chip clicked is selected (its console and ROS graph) |
+| `ConstrainTool.ts` | 207 | The Pin and Slider tools in steps, and Free joint |
+| `DimensionTool.ts` | 160 | Showing and dragging dimensions, and their decimals |
+| `InitialStateTool.ts` | 338 | Setting the initial pose and rates through the equations of motion |
+| `PartTools.ts` | 152 | The one-click tools: delete, mass, motor, lever, PID, lock gear, free (a chip-driven motor takes no lever or controller) |
+| `RunTool.ts` | 124 | Pulling parts and choosing what to measure while it runs or is paused (a replay: measured, not pulled); a chip clicked is selected (its console and ROS graph) |
 | `DuplicatePlacement.ts` | 84 | A copy (duplicate or import) following the mouse until placed |
-| `PidControllers.ts` | 143 | Choosing a controller's sensor; the live text the inspector shows (the specs the simulator runs are `mechanics/run/controllerSpecs`) |
+| `PidControllers.ts` | 160 | Choosing a controller's sensor; the live text the inspector shows (the specs the simulator runs are `mechanics/run/controllerSpecs`) |
 | `ChipTool.ts` | 56 | Putting a chip on the body clicked (a bar, gear, wheel, propeller, motor housing) or on the ground |
-| `WireTool.ts` | 157 | Running wires from a chip to a motor, a PID controller or a part to sense; one driver per motor and per controller |
-| `PartLocator.ts` | 310 | Where parts are now (and the pose chips are placed at), and hit testing, chips and wires included |
-| `PartEditor.ts` | 263 | Edits the tools share: joints, removing parts, rack meshes, joins, copy, paste, delete, masses |
+| `WireTool.ts` | 175 | Running wires from a chip to a motor, a PID controller or a part to sense; one driver per motor and per controller |
+| `PartLocator.ts` | 312 | Where parts are now (and the pose chips are placed at), and hit testing, chips and wires included |
+| `PartEditor.ts` | 274 | Edits the tools share: joints, removing parts, rack meshes, joins, copy, paste, delete, masses |
 | `Snapper.ts` | 60 | Grid mode (Alt / Option) and snapping |
-| `GroundEditor.ts` | 209 | The ground's waypoints and block, and the contact settings it gives the run |
+| `GroundEditor.ts` | 211 | The ground's waypoints and block, and the contact settings it gives the run |
 
 ### `panels/`: the page
 
@@ -330,7 +331,7 @@ Sizes are lines of code.
 | `forces/leastSquares.ts` | 77 | A x = b by regularised least squares, with the residual and rank deficiency |
 | `beam.ts` | 176 | Axial force, shear and bending moment along a bar; Euler–Bernoulli deflection |
 | `fracture.ts` | 323 | Where bars break, cutting them, carrying the motion across |
-| `initial.ts` | 389 | `PoseEditor`: the Initial state tool's pull, integrated |
+| `initial.ts` | 396 | `PoseEditor`: the Initial state tool's pull, integrated |
 | `fragment.ts` | 233 | Parts of a Design: box selection, extract, paste (chips go with their body) |
 | `linalg.ts` | 48 | Small dense linear algebra |
 | `UnionFind.ts` | 28 | Disjoint sets with path compression: which bodies are joined, directly or through others (the derivation's groups, the drawing's join colours and hatching) |
@@ -356,7 +357,7 @@ Sizes are lines of code.
 | `PolicyNetwork.ts` | 118 | A trained policy's NumPy form read and evaluated (normalise, dense layers, squash, scale), and bound to a chip's manifest |
 | `PolicyRuntime.ts` | 67 | Chips whose programs are policies: each tick, observations from the chip's readings, commands back, synchronously |
 | `ChipProgram.ts` | 133 | Programs as the design keeps them (files as base64) and as a runtime runs them (a block program compiled as it loads); which runtime runs each kind; whether a program listens to the keyboard; a new Python program made for a chip's topics; the parameters a program declares |
-| `blocks/blocks.ts`, `blocks/loadBlockly.ts` | 268, 58 | Block programs: the chip's blocks (events, keys, motors, PID, sensors, the chip) and their Python, the toolbox, compiling a workspace (each statement naming its block, `_b(id)`), a new block program, the parameters blocks name; on any Blockly (the page's, by script tag from `vendor/` or the CDN; npm's in tests) |
+| `blocks/blocks.ts`, `blocks/loadBlockly.ts` | 268, 65 | Block programs: the chip's blocks (events, keys, motors, PID, sensors, the chip) and their Python, the toolbox, compiling a workspace (each statement naming its block, `_b(id)`), a new block program, the parameters blocks name; on any Blockly (the page's, by script tag from `vendor/` or the CDN; npm's in tests) |
 | `PythonHost.ts` | 133 | Chips' Python programs on a Pyodide interpreter: the stand-in written into its file system, programs loaded, ticks run (readings and commands as JSON lists); `PythonHostRuntime`, the same answering at once, in this thread (tests) |
 | `PyodideRuntime.ts` | 128 | The chips' worker from the page: loading (with its stages), ticks with a 50 ms limit, Python stopped and restarted when a program does not answer |
 | `worker/chipWorker.ts`, `worker/protocol.ts` | 32, 24 | The worker (a classic one, without `importScripts`, which Pyodide refuses): Pyodide loaded with `import()`, the network taken away before programs run; the messages between it and the page |
@@ -377,7 +378,7 @@ Sizes are lines of code.
 | `training/ServerSource.ts` | 133 | The training server the app was opened from (`ServerConnection`): runs listed, started, controlled, followed live over a WebSocket; `ServerRun`, a run's files fetched as a folder's are read |
 | `training/TrainingSpec.ts` | 123 | The training spec as the app writes it; parts by name, value shaping for rewards, a spec to start from for a chip, the checks made before sending |
 | `training/checkInBrowser.ts` | 56 | Check in browser: a checkpoint's policy run in the app from a recorded episode's start, and how far the two runs part |
-| `panels/training/TrainingPanel.ts` | 273 | The Training panel: the run in brief, its learning curve (growing live on the server), its episodes to replay or check, its checkpoints to load onto the chip; on the server, the runs list, starting a run, Stop, Pause and Resume; the Training block's buttons |
+| `panels/training/TrainingPanel.ts` | 278 | The Training panel: the run in brief, its learning curve (growing live on the server), its episodes to replay or check, its checkpoints to load onto the chip; on the server, the runs list, starting a run, Stop, Pause and Resume; the Training block's buttons |
 | `panels/training/SpecEditor.ts` | 432 | The spec editor: observations, commands, reward terms and endings (templates or expressions), episodes, variation, engine, algorithm and network, in forms; started on the server or saved |
 | `panels/training/LearningCurve.ts` | 97 | The learning curve on a canvas: training returns by step, evaluations as dots |
 
@@ -455,7 +456,7 @@ Its tests (`python/tests/`, pytest) cover the package header, specs and rewards,
 
 ## Tests
 
-Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.spec.ts` (Playwright), opens every example and runs it, and works the inspector (every kind of part), the side bar learning when to hide, the run strip while it is away (Play, Pause, Reset, the keyboard; clear of the edge and the message bar), graphs, phase plots, a beam diagram, drawing, undo, pulling, the right-click list (every block's entries), the gallery, the drawing styles, the cursor (each tool's from the set, at once for a tool key and Play, the blueprint style's by the stylesheet alone; the set on the panels, a button, a menu, a number box and a field, in the code editor and on blocks), the tool's name beside it (and not for the right-click list's one-click use of a tool), a run's cursors (arrow, open and closed hand), a replay's (a pointing hand over a part), the loading wheel while the chips' Python loads (on the panels too, turning, with its text, gone once the program runs), a chip wired to a joint whose wire snaps, the code editor (Tab, suggestions, errors) and its Python help (signatures while typing a call, hover, suggestions' docs), a chip driven by the keyboard (and Option for the shortcuts meanwhile), a running chip's ROS graph (and its wire snapping; a chip clicked while it runs), exporting a mechanism package, opening a training run, replaying its episode and loading its checkpoint onto the chip, describing a training run in the spec editor and saving its spec, and (with the Python environment) training on the local server through the editor, followed live, on the built page. It reaches the app through `window.linkageLab`, set at the end of `main.ts`.
+Unit tests (Vitest) sit beside the code. The browser tests (Playwright) share `web/e2e/lab.ts` (the page, `test` with coverage for `npm run crap`, helpers); `web/e2e/tools.spec.ts` drives every editing tool from designs of its own (`window.linkageLab.loadDesign`): drawing each kind of part (meshing with gears and racks, a rack turned tangent), pins and rails with and without stops, the one-click tools (mass, motor, lever, PID controller and its sensor, lock, delete), joining and dimensions, selecting (dragging joints and groups, cycling, copy, cut, paste, duplicate, select all, delete), the initial state (a pose pulled, a rate set, cleared), the ground's waypoints, and wiring a chip. The smoke test, `web/e2e/smoke.spec.ts`, opens every example and runs it, and works the inspector (every kind of part), the side bar learning when to hide, the run strip while it is away (Play, Pause, Reset, the keyboard; clear of the edge and the message bar), graphs, phase plots, a beam diagram, drawing, undo, pulling, the right-click list (every block's entries), the gallery, the drawing styles, the cursor (each tool's from the set, at once for a tool key and Play, the blueprint style's by the stylesheet alone; the set on the panels, a button, a menu, a number box and a field, in the code editor and on blocks), the tool's name beside it (and not for the right-click list's one-click use of a tool), a run's cursors (arrow, open and closed hand), a replay's (a pointing hand over a part), the loading wheel while the chips' Python loads (on the panels too, turning, with its text, gone once the program runs), a chip wired to a joint whose wire snaps, the code editor (Tab, suggestions, errors) and its Python help (signatures while typing a call, hover, suggestions' docs), a chip driven by the keyboard (and Option for the shortcuts meanwhile), a running chip's ROS graph (and its wire snapping; a chip clicked while it runs), exporting a mechanism package, opening a training run, replaying its episode and loading its checkpoint onto the chip, describing a training run in the spec editor and saving its spec, and (with the Python environment) training on the local server through the editor, followed live, on the built page. It reaches the app through `window.linkageLab`, set at the end of `main.ts`.
 
 Test helpers live in `web/src/testing/` (left out of coverage): `canvas.ts`, a canvas 2D context recording every call (and jsdom's canvases made to hand them out); `audio.ts`, a Web Audio context whose nodes accept anything; `scenes.ts`, every example in every drawing style, editing and running, with each selection, preview and overlay; `backdrops.ts`, every background scene at times of day and in every weather, drawn frame after frame.
 

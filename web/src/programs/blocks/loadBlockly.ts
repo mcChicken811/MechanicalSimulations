@@ -34,25 +34,32 @@ function script(src: string): Promise<void> {
 
 let loading: Promise<LoadedBlockly> | null = null;
 
-/** Blockly, with the chip's blocks: loaded once. */
+/** Blockly, with the chip's blocks: loaded once (again after it failed). */
 export function loadBlockly(): Promise<LoadedBlockly> {
-  return (loading ??= (async () => {
-    const w = window as unknown as { Blockly?: typeof BlocklyNS; python?: { pythonGenerator: PythonGenerator } };
-    let base = await blocklyBase();
-    if (!w.Blockly) {
-      try {
-        for (const s of SCRIPTS) await script(base + s);
-      } catch (e) {
-        if (base === BLOCKLY_CDN) throw e;
-        base = BLOCKLY_CDN; // (not beside the page)
-        for (const s of SCRIPTS) await script(base + s);
-      }
-    }
-    if (!w.Blockly || !w.python) throw new Error('Blockly did not load');
-    defineChipBlocks(w.Blockly, w.python.pythonGenerator);
-    return { B: w.Blockly, py: w.python.pythonGenerator, base };
-  })().catch((e: unknown) => {
+  return (loading ??= load().catch((e: unknown) => {
     loading = null;
     throw e;
   }));
+}
+
+type BlocklyWindow = { Blockly?: typeof BlocklyNS; python?: { pythonGenerator: PythonGenerator } };
+
+async function load(): Promise<LoadedBlockly> {
+  const w = window as unknown as BlocklyWindow;
+  const base = w.Blockly ? await blocklyBase() : await loadScripts(await blocklyBase());
+  if (!w.Blockly || !w.python) throw new Error('Blockly did not load');
+  defineChipBlocks(w.Blockly, w.python.pythonGenerator);
+  return { B: w.Blockly, py: w.python.pythonGenerator, base };
+}
+
+/** Blockly's scripts from `base`, else (not beside the page) from the CDN; where they came from. */
+async function loadScripts(base: string): Promise<string> {
+  try {
+    for (const s of SCRIPTS) await script(base + s);
+    return base;
+  } catch (e) {
+    if (base === BLOCKLY_CDN) throw e;
+    for (const s of SCRIPTS) await script(BLOCKLY_CDN + s);
+    return BLOCKLY_CDN;
+  }
 }

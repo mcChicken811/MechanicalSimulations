@@ -4,6 +4,7 @@
  *
  * @module
  */
+import type { Design } from '../mechanics/model';
 import type { InkStyle } from '../render/inkstyle';
 import type { Scene, Selection, Vec, View } from '../render/render';
 import { presets } from '../ui/presets';
@@ -17,9 +18,32 @@ export interface TestScene {
 const VIEW: View = { scale: 120, ox: 400, oy: 300 };
 const INKS: (InkStyle | null)[] = [null, { style: 'blueprint', paper: '#1d4f8a' }, { style: 'sketch', paper: '#fbf8ef' }];
 
+/** A design with every kind of rail: on the ground (with and without stops), on a bar, a gear and a motor housing; a joint pinned on a bar. */
+function rails(): Design {
+  return {
+    points: [
+      { id: 0, x: 0, y: 0, kind: 'fixed', mass: 0 },
+      { id: 1, x: 1, y: 0, kind: 'free', mass: 0 },
+      { id: 2, x: 0.5, y: 0.5, kind: 'free', mass: 0.2, slide: { angle: 30, on: null, range: { min: -0.2, max: null, restitution: 0.5 } } },
+      { id: 3, x: -0.5, y: 0.5, kind: 'free', mass: 0, slide: { angle: 90, on: null } },
+      { id: 4, x: 0.5, y: 0.05, kind: 'free', mass: 0, slide: { angle: 0, on: { kind: 'link', id: 0 }, range: { min: -0.1, max: 0.2, restitution: 0.5 } } },
+      { id: 5, x: 2, y: 0, kind: 'fixed', mass: 0 },
+      { id: 6, x: 2.1, y: 0, kind: 'free', mass: 0, slide: { angle: 0, on: { kind: 'gear', id: 0 } } },
+      { id: 7, x: 2.2, y: 0.1, kind: 'free', mass: 0, slide: { angle: 45, on: { kind: 'motor', id: 0 } } },
+      { id: 8, x: 0.3, y: 0.1, kind: 'free', mass: 0, pin: { kind: 'link', id: 0 } },
+      { id: 9, x: 3, y: 3, kind: 'free', mass: 0, slide: { angle: 0, on: { kind: 'gear', id: 9 } } },
+    ],
+    links: [{ id: 0, a: 0, b: 1, mass: 1 }],
+    springs: [],
+    gears: [{ id: 0, center: 5, radius: 0.3, teeth: 20, mass: 1, locked: false, motor: { torque: 1, noLoadRpm: 0, mounted: false } }],
+    meshes: [],
+    rackMeshes: [],
+  };
+}
+
 /** A scene of an example, as drawn: still, or running (turned, spinning, chips lit, wires stretched). */
 function base(i: number, running: boolean, ink: InkStyle | null): Scene {
-  const d = presets[i].build();
+  const d = i < presets.length ? presets[i].build() : rails();
   const at = new Map(d.points.map((p) => [p.id, [p.x, p.y] as Vec]));
   const turn = running ? 0.7 : 0;
   return {
@@ -93,10 +117,10 @@ function extras(s: Scene): Partial<Scene>[] {
 
 /** Every example in every style, still and running, plain and with each selection, hover and extra. */
 export function* testScenes(): Generator<TestScene> {
-  for (let i = 0; i < presets.length; i++)
+  for (let i = 0; i <= presets.length; i++)
     for (const ink of INKS)
       for (const running of [false, true]) {
-        const name = `${presets[i].name} · ${ink?.style ?? 'plain'} · ${running ? 'running' : 'editing'}`;
+        const name = `${presets[i]?.name ?? 'every rail'} · ${ink?.style ?? 'plain'} · ${running ? 'running' : 'editing'}`;
         const s = base(i, running, ink);
         yield { name, scene: s, view: VIEW };
         for (const sel of selections(s)) yield { name: `${name} · ${sel.kind} ${sel.id}`, scene: { ...s, selection: sel, hover: sel }, view: VIEW };

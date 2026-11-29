@@ -53,43 +53,60 @@ export class PidControllers {
     this.app.sideBar.refreshControls();
   }
 
-  /** A quantity's value in the drawing (display units): where things were drawn, at rest. */
+  /** A quantity's value in the drawing (display units): where things were drawn, at rest (a rate: 0). */
   drawnValue(body: DSensor['body'], q: Quantity): number {
     if (q === 'vx' || q === 'vy' || q === 'omega' || q === 'spin') return 0;
-    const P = (id: number) => this.app.doc.design.points.find((p) => p.id === id);
-    if (body.kind === 'point') {
-      const p = P(body.id);
-      return p ? (q === 'x' ? p.x : p.y) : 0;
-    }
-    if (body.kind === 'link') {
-      const l = this.app.doc.design.links.find((x) => x.id === body.id);
-      const [a, b] = l ? [P(l.a), P(l.b)] : [undefined, undefined];
-      if (!a || !b) return 0;
-      if (q === 'angle') return (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
-      return q === 'x' ? (a.x + b.x) / 2 : (a.y + b.y) / 2;
-    }
-    const g = this.app.doc.design.gears.find((x) => x.id === body.id);
-    const c = g && P(g.center);
+    if (body.kind === 'point') return this.drawnJoint(body.id, q);
+    return body.kind === 'link' ? this.drawnBar(body.id, q) : this.drawnGear(body.id, q);
+  }
+
+  private point(id: number) {
+    return this.app.doc.design.points.find((p) => p.id === id);
+  }
+
+  private drawnJoint(id: number, q: Quantity): number {
+    const p = this.point(id);
+    return p ? (q === 'x' ? p.x : p.y) : 0;
+  }
+
+  /** A bar's angle (degrees), or its middle's x or y. */
+  private drawnBar(id: number, q: Quantity): number {
+    const l = this.app.doc.design.links.find((x) => x.id === id);
+    const [a, b] = l ? [this.point(l.a), this.point(l.b)] : [undefined, undefined];
+    if (!a || !b) return 0;
+    if (q === 'angle') return (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+    return q === 'x' ? (a.x + b.x) / 2 : (a.y + b.y) / 2;
+  }
+
+  /** A gear's centre's x or y, or its turn (0 as drawn; a propeller's blade line). */
+  private drawnGear(id: number, q: Quantity): number {
+    const g = this.app.doc.design.gears.find((x) => x.id === id);
+    const c = g && this.point(g.center);
     if (!g || !c) return 0;
     if (q === 'angle') return g.propeller ? (g.propeller.angle * 180) / Math.PI : 0;
     return q === 'x' ? c.x : c.y;
   }
 
+  /** The part a sensor would go on at w: a joint, else a bar, else a propeller or gear. */
+  private sensedAt(w: Vec): DSensor['body'] | null {
+    const pt = this.app.locate.joint(w);
+    if (pt !== null) return { kind: 'point', id: pt };
+    const l = this.app.locate.link(w);
+    if (l) return { kind: 'link', id: l.id };
+    const g = this.app.locate.propeller(w) ?? this.app.locate.gear(w);
+    return g ? { kind: 'gear', id: g.id } : null;
+  }
+
   /** The PID controller picking a sensor: the body under w, then a menu of what it can measure there. */
   pickAt(w: Vec, sp: Vec) {
     if (!this.picking) return;
-    const pt = this.app.locate.joint(w);
-    const l = pt === null ? this.app.locate.link(w) : null;
-    const g = pt === null && !l ? (this.app.locate.propeller(w) ?? this.app.locate.gear(w)) : null;
-    const body: DSensor['body'] | null = pt !== null ? { kind: 'point', id: pt } : l ? { kind: 'link', id: l.id } : g ? { kind: 'gear', id: g.id } : null;
-    if (!body) {
-      this.app.messages.notify('Click a joint, bar, rack, gear, wheel or propeller for the sensor (Esc to leave it without one).');
-      return;
-    }
+    const body = this.sensedAt(w);
+    if (!body) return this.app.messages.notify('Click a joint, bar, rack, gear, wheel or propeller for the sensor (Esc to leave it without one).');
     const what = body.kind === 'point' ? `joint ${pointLabel(body.id)}` : bodyName(this.app.doc.design, body as DBodyRef);
     const gear = this.picking.gear;
+    const shows = (q: Quantity) => (q === 'angle' || q === 'x' || q === 'y' ? fmtQ(this.drawnValue(body, q), q) : QUANTITY_UNIT[q]);
     this.sensorMenu.innerHTML = `<div class="sm-title">Measure on ${esc(what)}:</div>${measurable(this.app.doc.design, body)
-      .map((q) => `<button data-q="${q}">${esc(quantityName(q, body, this.app.doc.design))}<span>${q === 'angle' || q === 'x' || q === 'y' ? fmtQ(this.drawnValue(body, q), q) : QUANTITY_UNIT[q]}</span></button>`)
+      .map((q) => `<button data-q="${q}">${esc(quantityName(q, body, this.app.doc.design))}<span>${shows(q)}</span></button>`)
       .join('')}<button class="sm-cancel">Cancel</button>`;
     this.sensorMenu.hidden = false;
     // beside the click, kept on screen

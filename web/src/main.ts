@@ -985,6 +985,22 @@ Object.assign(window, {
     get drawn() { return session.positions; },
     examples: presets.map((p) => p.name),
     openExample: (i: number) => openPreset(i),
+    /** Open a design of the test's own (as JSON), fitted in view, at the scale given (px per m), with the origin at the view's centre. */
+    loadDesign: (d: Design, scale = 200) => {
+      session.stop();
+      doc.pushUndo();
+      doc.design = cloneDesign(d);
+      selModel.current = null;
+      selModel.multi = null;
+      designChanged();
+      viewport.view.scale = scale;
+      viewport.view.ox = viewport.W / 2;
+      viewport.view.oy = viewport.H / 2;
+    },
+    /** The tool in use, the selection, and the parts chosen together (as id lists). */
+    get tool() { return toolCtl.tool; },
+    get selection() { return selModel.current; },
+    get multi() { const m = selModel.multi; return m && { points: [...m.points], links: [...m.links], springs: [...m.springs], gears: [...m.gears] }; },
     /** Select a part (and show it in the inspector). */
     select: (sel: Selection | null) => {
       selModel.current = sel;

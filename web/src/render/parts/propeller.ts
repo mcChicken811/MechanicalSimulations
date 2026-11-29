@@ -109,9 +109,13 @@ export function drawPropeller(rc: RenderContext, ctx: CanvasRenderingContext2D, 
     ctx.fillText(`P${gearLabel(g.id)}`, lp[0] + 8, lp[1] + 10);
   }
   ctx.restore();
+  drawControls(ctx, v, s, g, toScreen(v, c));
+}
+
+/** Its motor's controls (a PID controller, a lever), and a padlock if braked. */
+function drawControls(ctx: CanvasRenderingContext2D, v: View, s: Scene, g: Design['gears'][number], sc: Vec) {
   if (g.motor?.pid) drawPid(ctx, v, s, g);
   if (leverOf(g.motor)) drawLever(ctx, v, s, g);
-  const sc = toScreen(v, c);
   if (g.locked) drawPadlock(ctx, [sc[0] - 16, sc[1] - 16]);
 }
 

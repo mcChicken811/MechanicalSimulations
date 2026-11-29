@@ -6,12 +6,10 @@
  *
  * @module
  */
-import { shortcutKey } from '../app/ChipKeyboard';
 import type { DesignDocument } from '../app/DesignDocument';
 import type { SelectionModel } from '../app/SelectionModel';
 import type { SimulationSession } from '../app/SimulationSession';
 import type { Viewport } from '../app/Viewport';
-import { allParts } from '../mechanics/fragment';
 import type { CommandPalette } from '../panels/CommandPalette';
 import type { GalleryController } from '../panels/GalleryController';
 import type { BackgroundEditor } from '../background/bgeditor';
@@ -33,6 +31,7 @@ import type { PartLocator } from './PartLocator';
 import type { PartTools } from './PartTools';
 import type { RunTool } from './RunTool';
 import type { SelectTool } from './SelectTool';
+import { Shortcuts } from './Shortcuts';
 import type { Tool } from './Tool';
 import type { ToolName } from './types';
 import type { WireTool } from './WireTool';
@@ -160,18 +159,7 @@ export class ToolController {
       this.mouseWorld = w;
       this.app.initialTool.mouseScreen = sp;
       if (this.app.bgEditor.active && this.app.bgEditor.pointerMove(sp)) return;
-      if (this.panning) {
-        // a right press is a click (the search list) until it moves a few pixels: then it pans
-        if (!this.panning.moved) {
-          if (Math.hypot(sp[0] - this.panning.start[0], sp[1] - this.panning.start[1]) < 4) return;
-          this.panning.moved = true;
-          this.app.commands.palette.close();
-        }
-        this.app.viewport.view.ox += sp[0] - this.panning.last[0];
-        this.app.viewport.view.oy += sp[1] - this.panning.last[1];
-        this.panning.last = sp;
-        return;
-      }
+      if (this.panning) return this.pan(sp);
       if (this.app.initialTool.active && !this.app.session.sim) this.app.initialTool.chase(w);
       this.app.drawTool.move(w);
       this.lastPointer = { w, sp };
@@ -211,80 +199,23 @@ export class ToolController {
       { passive: false },
     );
     this.toolKeys = { v: 'select', i: 'initial', u: 'dimension', b: 'bar', k: 'rack', s: 'spring', g: 'gear', w: 'wheel', p: 'propeller', m: 'mass', l: 'lockGear', o: 'motor', e: 'lever', c: 'pid', j: 'join', f: 'pin', x: 'slider', n: 'free', d: 'delete', h: 'chip', t: 'wire' };
+    const shortcuts = new Shortcuts(this.app, this);
     window.addEventListener('keydown', (e) => {
-      const target = e.target as HTMLElement;
-      if (target.closest('input, select, textarea, [data-own-keys]')) return; // (an editor's keys are its own)
-      if (this.app.galleryCtl.gallery.isOpen || document.querySelector('.dialog-backdrop')) return; // the gallery and dialogs have their own keys
-      if (this.app.bgEditor.active) {
-        if (this.app.bgEditor.key(e)) e.preventDefault(); // Esc leaves, Delete removes the chosen image
-        if (e.key !== ' ') return; // (Space still plays: the parallax shows on a moving view too)
-      }
-      const k = shortcutKey(e).toLowerCase(); // (with Option, the physical key: the shortcuts while the keys go to the chips)
-      if ((e.metaKey || e.ctrlKey) && k === 'z') {
-        e.preventDefault();
-        this.app.undo();
-      } else if (k === ' ') {
-        e.preventDefault();
-        this.app.togglePlay();
-      } else if (k === 'r') {
-        if (this.app.session.sim) this.app.sfx('reset');
-        this.app.session.stop();
-      } else if ((e.metaKey || e.ctrlKey) && (k === 'c' || k === 'x') && !this.app.session.sim) {
-        if (window.getSelection()?.toString()) return; // copying text from the page, e.g. the equations
-        if (!this.app.editor.copy()) return;
-        e.preventDefault();
-        if (k === 'x') this.app.editor.deleteParts(this.app.editor.currentParts()!);
-      } else if ((e.metaKey || e.ctrlKey) && k === 'd') {
-        e.preventDefault(); // not the browser's bookmark
-        if (!this.app.session.sim && !this.app.duplicator.start()) this.app.messages.notify('Select something to duplicate first (click a part, or drag a box around several).');
-      } else if ((e.metaKey || e.ctrlKey) && k === 'v' && !this.app.session.sim) {
-        e.preventDefault();
-        this.app.editor.paste();
-      } else if ((e.metaKey || e.ctrlKey) && k === 's') {
-        e.preventDefault(); // not the browser's Save Page
-        void this.app.saveProject();
-      } else if ((e.metaKey || e.ctrlKey) && k === 'a' && !this.app.session.sim) {
-        e.preventDefault();
-        this.setTool('select');
-        this.app.selModel.current = null;
-        this.app.selModel.multi = allParts(this.app.doc.design);
-        this.app.renderInspector();
-      } else if (k === 'enter' && this.app.constrainTool.active?.ends) {
-        this.app.constrainTool.finishSlider(); // the ends chosen so far; none makes an unlimited rail
-      } else if ((k === 'delete' || k === 'backspace') && !this.app.session.sim && this.app.groundEd.selected?.waypoint != null && this.app.doc.design.ground && !this.app.selModel.current) {
-        // remove the selected waypoint (a ground needs at least two)
-        if (this.app.doc.design.ground.points.length > 2) {
-          this.app.doc.pushUndo();
-          this.app.doc.design.ground.points.splice(this.app.groundEd.selected.waypoint, 1);
-          this.app.groundEd.selected = { waypoint: null };
-          this.app.groundEd.changed();
-          this.app.renderInspector();
-        } else this.app.messages.notify('The ground needs at least two waypoints.');
-      } else if (k === 'escape') {
-        // Esc cancels what is under way; with nothing under way, it goes back to the Select tool
-        const underway = !!(this.app.initialTool.active || !this.app.initialTool.menu.hidden || this.app.duplicator.active || this.app.pidPick || this.app.drawTool.drawing || this.app.constrainTool.active || this.app.joinTool.first || this.app.selectTool.boxSel || this.app.wireTool.from !== null);
-        if (!underway && this.tool !== 'select' && !this.app.session.sim) this.setTool('select');
-        if (this.app.initialTool.active || !this.app.initialTool.menu.hidden) this.app.initialTool.cancel();
-        if (this.app.duplicator.active) this.app.duplicator.cancel();
-        if (this.app.pidPick) this.app.cancelSensorPick();
-        this.app.wireTool.cancel();
-        this.app.joinTool.first = null;
-        this.app.drawTool.drawing = null;
-        this.app.constrainTool.active = null;
-        this.app.groundEd.selected = null;
-        this.app.selModel.current = null;
-        this.app.selModel.multi = null;
-        this.app.selectTool.boxSel = null;
-        this.app.renderInspector();
-      } else if ((k === 'delete' || k === 'backspace') && !this.app.session.sim) {
-        const group = this.app.editor.liveGroup();
-        if (group && !this.app.selModel.current) this.app.editor.deleteParts(group);
-        else this.app.editor.deletePart(this.app.selModel.current);
-      } else if (this.toolKeys[k] && !this.app.session.sim && !e.metaKey && !e.ctrlKey) {
-        this.setTool(this.toolKeys[k]);
-      }
-      this.updateCursor(); // (a copy started or cancelled, a run started or stopped)
+      if (shortcuts.handle(e)) this.updateCursor(); // (a copy started or cancelled, a run started or stopped)
     });
+  }
+
+  /** The view panned with the pointer; a right press is a click (the search list) until it moves a few pixels. */
+  private pan(sp: Vec) {
+    const p = this.panning!;
+    if (!p.moved) {
+      if (Math.hypot(sp[0] - p.start[0], sp[1] - p.start[1]) < 4) return;
+      p.moved = true;
+      this.app.commands.palette.close();
+    }
+    this.app.viewport.view.ox += sp[0] - p.last[0];
+    this.app.viewport.view.oy += sp[1] - p.last[1];
+    p.last = sp;
   }
 
   /** Set the drawing's cursor to what a press at the pointer would do now (on pointer events, keys, tool changes and each frame). */

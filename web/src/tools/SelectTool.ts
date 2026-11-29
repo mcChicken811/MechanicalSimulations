@@ -8,9 +8,9 @@
 import type { DesignDocument } from '../app/DesignDocument';
 import type { SelectionModel } from '../app/SelectionModel';
 import { Viewport } from '../app/Viewport';
-import { partCount, partsInBox } from '../mechanics/fragment';
+import { partCount, partsInBox, type PartSet } from '../mechanics/fragment';
 import { Messages } from '../ui/messages';
-import { toWorld, type Vec } from '../render/render';
+import { type Selection, toWorld, type Vec } from '../render/render';
 import type { Cue } from '../audio/sound';
 import type { GroundEditor } from './GroundEditor';
 import { inParts, type PartEditor } from './PartEditor';
@@ -61,84 +61,104 @@ export class SelectTool implements Tool {
    */
   applyDrags(w: Vec, sp: Vec) {
     const started = (d: { downSp: Vec; live: boolean }) => d.live || (d.live = Math.hypot(sp[0] - d.downSp[0], sp[1] - d.downSp[1]) >= DRAG_START);
-    if (this.app.groundEd.drag && this.app.doc.design.ground && started(this.app.groundEd.drag)) {
-      const y0 = this.app.groundEd.drag.at + (w[1] - this.app.groundEd.drag.downW[1]);
-      if (!this.app.groundEd.drag.pushed) {
-        this.app.doc.pushUndo();
-        this.app.groundEd.drag.pushed = true;
-      }
-      this.app.groundEd.setWaypointHeight(this.app.groundEd.drag.index, this.app.snapper.on() ? this.app.snapper.value(y0) : y0);
-    }
+    const wd = this.app.groundEd.drag;
+    if (wd && this.app.doc.design.ground && started(wd)) this.dragWaypoint(wd, w);
     if (!this.dragging || !started(this.dragging)) return;
-    const [tx, ty] = [w[0] - this.dragging.downW[0], w[1] - this.dragging.downW[1]]; // the cursor's travel
-    if (this.dragging.group && this.app.selModel.multi) {
-      const g = this.dragging.group;
-      let off: Vec = [tx, ty];
-      if (this.app.snapper.on()) off = [this.app.snapper.value(off[0]), this.app.snapper.value(off[1])];
-      const [dx, dy] = [off[0] - g.applied[0], off[1] - g.applied[1]];
-      if (dx || dy) {
-        if (!this.dragging.pushed) {
-          this.app.doc.pushUndo();
-          this.dragging.pushed = true;
-        }
-        for (const p of this.app.doc.design.points) if (this.app.selModel.multi.points.has(p.id)) [p.x, p.y] = [p.x + dx, p.y + dy];
-        g.applied = off;
-        this.app.designChanged({ keepInspector: true });
-      }
-    } else if (!this.dragging.group) {
-      const p = this.app.doc.design.points.find((pt) => pt.id === this.dragging!.id);
-      if (!p) return;
-      const [x, y] = this.app.snapper.point([this.dragging.at[0] + tx, this.dragging.at[1] + ty]);
-      if (x !== p.x || y !== p.y) {
-        if (!this.dragging.pushed) {
-          this.app.doc.pushUndo();
-          this.dragging.pushed = true;
-        }
-        this.app.editor.moveJoint(p.id, x - p.x, y - p.y); // joints pinned on a gear centred here move with it
-        this.app.designChanged({ keepInspector: true });
-      }
-    }
+    const travel: Vec = [w[0] - this.dragging.downW[0], w[1] - this.dragging.downW[1]]; // the cursor's travel
+    if (this.dragging.group && this.app.selModel.multi) this.dragGroup(this.dragging, this.dragging.group, this.app.selModel.multi, travel);
+    else if (!this.dragging.group) this.dragJoint(this.dragging, travel);
+  }
+
+  /** The first change of a drag is undone in one step. */
+  private pushOnce(d: { pushed: boolean }) {
+    if (d.pushed) return;
+    this.app.doc.pushUndo();
+    d.pushed = true;
+  }
+
+  /** A ground waypoint dragged up or down (its height on a grid line in grid mode). */
+  private dragWaypoint(d: NonNullable<GroundEditor['drag']>, w: Vec) {
+    const y0 = d.at + (w[1] - d.downW[1]);
+    this.pushOnce(d);
+    this.app.groundEd.setWaypointHeight(d.index, this.app.snapper.on() ? this.app.snapper.value(y0) : y0);
+  }
+
+  /** The parts chosen together moved by the travel (by whole grid steps in grid mode, keeping grid-aligned parts on the grid). */
+  private dragGroup(d: NonNullable<SelectTool['dragging']>, g: { applied: Vec }, multi: PartSet, [tx, ty]: Vec) {
+    const off: Vec = this.app.snapper.on() ? [this.app.snapper.value(tx), this.app.snapper.value(ty)] : [tx, ty];
+    const [dx, dy] = [off[0] - g.applied[0], off[1] - g.applied[1]];
+    if (!dx && !dy) return;
+    this.pushOnce(d);
+    for (const p of this.app.doc.design.points) if (multi.points.has(p.id)) [p.x, p.y] = [p.x + dx, p.y + dy];
+    g.applied = off;
+    this.app.designChanged({ keepInspector: true });
+  }
+
+  /** A joint moved from where it was by the travel (onto a grid point in grid mode); joints pinned on a gear centred here move with it. */
+  private dragJoint(d: NonNullable<SelectTool['dragging']>, [tx, ty]: Vec) {
+    const p = this.app.doc.design.points.find((pt) => pt.id === d.id);
+    if (!p) return;
+    const [x, y] = this.app.snapper.point([d.at[0] + tx, d.at[1] + ty]);
+    if (x === p.x && y === p.y) return;
+    this.pushOnce(d);
+    this.app.editor.moveJoint(p.id, x - p.x, y - p.y);
+    this.app.designChanged({ keepInspector: true });
   }
 
   press(w: Vec, sp: Vec) {
     // the selected ground's waypoints come first: grab one to drag it up or down
     const wp = this.app.groundEd.waypointAt(w);
-    if (wp !== null) {
-      this.app.groundEd.selected = { waypoint: wp };
-      this.app.groundEd.drag = { index: wp, pushed: false, downSp: sp, downW: w, at: this.app.doc.design.ground!.points[wp][1], live: false };
-      this.app.renderInspector();
-      return;
-    }
-    // clicking again in the same place steps down through everything under it, then wraps
-    const under = this.app.locate.allAt(w);
-    const key = under.map((x) => (x === 'ground' ? 'ground' : `${x.kind}:${x.id}`)).join(',');
-    const again = this.lastPick !== null && this.lastPick.under === key && Math.hypot(sp[0] - this.lastPick.at[0], sp[1] - this.lastPick.at[1]) < 6;
-    this.lastPick = { at: sp, under: key };
-    const current = this.app.groundEd.selected && !this.app.selModel.current ? under.indexOf('ground') : under.findIndex((x) => x !== 'ground' && x.kind === this.app.selModel.current?.kind && x.id === this.app.selModel.current.id);
-    const choice = under.length === 0 ? null : again && current >= 0 && under.length > 1 ? under[(current + 1) % under.length] : under[0];
-    if (choice && under.length > 1) this.app.messages.notify(`${this.app.locate.pickName(choice)}: ${under.indexOf(choice) + 1} of ${under.length} here (click again in the same spot for the next).`);
-    if (choice === 'ground') {
-      // the ground itself: select it, showing its waypoints
-      this.app.selModel.current = null;
-      this.app.selModel.multi = null;
-      this.app.groundEd.selected = { waypoint: null };
-      this.app.sfx('select');
-      this.app.renderInspector();
-      return;
-    }
-    const hit = choice;
+    if (wp !== null) return this.grabWaypoint(wp, w, sp);
+    const { choice, again } = this.pickAt(w, sp);
+    if (choice === 'ground') return this.selectGround();
     this.app.groundEd.selected = null;
     const group = this.app.editor.liveGroup();
-    if (hit && group && inParts(group, hit) && !again) {
+    if (choice && group && inParts(group, choice) && !again) {
       // drag the whole group
       this.dragging = { id: -1, pushed: false, downSp: sp, downW: w, at: w, live: false, group: { start: w, applied: [0, 0] } };
       return;
     }
+    this.select(choice, w, sp);
+  }
+
+  private grabWaypoint(wp: number, w: Vec, sp: Vec) {
+    this.app.groundEd.selected = { waypoint: wp };
+    this.app.groundEd.drag = { index: wp, pushed: false, downSp: sp, downW: w, at: this.app.doc.design.ground!.points[wp][1], live: false };
+    this.app.renderInspector();
+  }
+
+  /**
+   * What a click at w picks: the top thing there, or (clicking again in the same place) the next
+   * one under it, wrapping round; saying which of how many when there are several.
+   */
+  private pickAt(w: Vec, sp: Vec): { choice: Selection | 'ground' | null; again: boolean } {
+    const under = this.app.locate.allAt(w);
+    const key = under.map((x) => (x === 'ground' ? 'ground' : `${x.kind}:${x.id}`)).join(',');
+    const again = this.lastPick !== null && this.lastPick.under === key && Math.hypot(sp[0] - this.lastPick.at[0], sp[1] - this.lastPick.at[1]) < 6;
+    this.lastPick = { at: sp, under: key };
+    const sel = this.app.selModel.current;
+    const current = this.app.groundEd.selected && !sel ? under.indexOf('ground') : under.findIndex((x) => x !== 'ground' && x.kind === sel?.kind && x.id === sel.id);
+    const choice = under.length === 0 ? null : again && current >= 0 && under.length > 1 ? under[(current + 1) % under.length] : under[0];
+    if (choice && under.length > 1) this.app.messages.notify(`${this.app.locate.pickName(choice)}: ${under.indexOf(choice) + 1} of ${under.length} here (click again in the same spot for the next).`);
+    return { choice, again };
+  }
+
+  /** The ground itself selected, showing its waypoints. */
+  private selectGround() {
+    this.app.selModel.current = null;
+    this.app.selModel.multi = null;
+    this.app.groundEd.selected = { waypoint: null };
+    this.app.sfx('select');
+    this.app.renderInspector();
+  }
+
+  /** A part selected (a joint ready to drag), or in empty space a selection box started. */
+  private select(hit: Selection | null, w: Vec, sp: Vec) {
     this.app.selModel.multi = null;
     if (hit && (hit.kind !== this.app.selModel.current?.kind || hit.id !== this.app.selModel.current.id)) this.app.sfx('select');
     this.app.selModel.current = hit;
     if (hit?.kind === 'point') this.dragging = { id: hit.id, pushed: false, downSp: sp, downW: w, at: this.app.locate.pos(hit.id), live: false };
-    if (!hit) this.boxSel = { from: w, to: w, downAt: sp }; // empty space: start a selection box
+    if (!hit) this.boxSel = { from: w, to: w, downAt: sp };
     this.app.renderInspector();
   }
 
