@@ -140,6 +140,11 @@ Research conclusions, measurements, and things learned about the physics or the 
 
 Each bug with its symptom, its cause and the fix.
 
+**29 Nov · Tab in the code editor left it**
+- *Symptom:* pressing Tab in a chip's Python program moved the focus away (in Safari, to its search field) instead of indenting.
+- *Cause:* CodeMirror binds Tab only when asked, so that keyboard users can always leave an editor.
+- *Fix:* the editor binds `indentWithTab` (Tab indents, Shift+Tab unindents, four spaces); Esc, then Tab, still leaves it.
+
 **29 Nov · A chip's angle readings carried over from the last episode**
 - *Symptom:* found porting the chips to C++: after a reset, a bar's angle as a chip read it could start a whole turn (2π) away from where it was.
 - *Cause:* chips read angles unwrapped (counting whole turns), each relative to the last reading; `ChipBank.restart` rebound the chips but kept the last readings, so the first reading of an episode was unwrapped against the previous episode's last.
@@ -288,6 +293,11 @@ Each bug with its symptom, its cause and the fix.
 ## Change log
 
 ### Saturday 29 November: chips and training
+
+**03:18 · The code editor: Tab indents, long lines scroll sideways**
+- Tab in the Python editor went to the browser (in Safari, to its search field): CodeMirror leaves Tab alone unless asked, so that the keyboard can always leave an editor. It now indents and Shift+Tab unindents, by four spaces as Python is written (`indentWithTab`; Esc, then Tab, still moves on). Checked in WebKit as well as Chromium.
+- Long lines scroll sideways instead of wrapping, so the code's layout is as written.
+- Tests: 274 unit, 61 in the browser (the editor test also tabs, and checks a long line stays one line and scrolls).
 
 **03:10 · Collapsed program windows scale with the drawing**
 - A collapsed program window now grows and shrinks with the zoom, as the drawing does (relative to the zoom it was opened at, kept between 0.2× and 3×), and comes back to its normal size under the mouse; its pointer follows the size it is drawn at. Open windows keep their size in pixels.

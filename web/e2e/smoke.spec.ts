@@ -232,6 +232,19 @@ test('the code editor: editing and saving a program, undo, completion, and an er
   await page.mouse.click(700, 600); // (out of the panel: the app's keys again)
   await page.keyboard.press('ControlOrMeta+z');
   await expect(panel.locator('.cm-content')).not.toContainText('edited here');
+  // Tab indents (four spaces) rather than leaving the editor; a long line scrolls sideways, not wrapped
+  await panel.locator('.cm-content').click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.insertText('\nif True:\n');
+  await page.keyboard.press('Shift+Tab'); // (back to the line's start, whatever the auto-indent did)
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.insertText("x = 'tabbed'");
+  await expect(panel.locator('.cm-content')).toBeFocused();
+  expect(await panel.locator('.cm-line').last().textContent()).toBe("    x = 'tabbed'");
+  await page.keyboard.insertText(`  # ${'a long comment, '.repeat(20)}`);
+  expect(await panel.locator('.cm-scroller').evaluate((e) => e.scrollWidth > e.clientWidth + 100)).toBe(true);
+  expect(await panel.locator('.cm-line').last().evaluate((e) => e.getBoundingClientRect().height)).toBeLessThan(25); // (one line)
   // completion: the chip's topics in a string
   await panel.locator('.cm-content').click();
   await page.keyboard.press('ControlOrMeta+End');

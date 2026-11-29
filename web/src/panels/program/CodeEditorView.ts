@@ -1,14 +1,18 @@
 /**
- * The Python editor (CodeMirror 6): Python's highlighting and indentation, completion of the chip's
- * topic names (in a string) and of message fields and the node's methods (after a dot), and the
- * line where the program stopped marked with its error.
+ * The Python editor (CodeMirror 6): Python's highlighting and indentation (Tab and Shift+Tab indent
+ * by four spaces; Esc then Tab leaves the editor), long lines scrolled sideways rather than wrapped,
+ * completion of the chip's topic names (in a string) and of message fields and the node's methods
+ * (after a dot), and the line where the program stopped marked with its error.
  *
  * @module
  */
 import { autocompletion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
+import { indentWithTab } from '@codemirror/commands';
+import { indentUnit } from '@codemirror/language';
 import { python } from '@codemirror/lang-python';
 import { lintGutter, setDiagnostics } from '@codemirror/lint';
 import { EditorView, basicSetup } from 'codemirror';
+import { keymap } from '@codemirror/view';
 import { type ChipManifest, MESSAGE_FIELDS } from '../../mechanics/chips/topics';
 import type { DProgram } from '../../mechanics/model';
 import type { ErrorPlace, ProgramEditor } from './ProgramEditor';
@@ -54,7 +58,7 @@ export class CodeEditorView implements ProgramEditor {
     this.view = new EditorView({
       parent: host,
       doc: program.source,
-      extensions: [basicSetup, python(), EditorView.lineWrapping, lintGutter(), autocompletion({ override: [chipCompletions(manifest)] }), theme, EditorView.updateListener.of((u) => u.docChanged && changed())],
+      extensions: [basicSetup, keymap.of([indentWithTab]), indentUnit.of('    '), python(), lintGutter(), autocompletion({ override: [chipCompletions(manifest)] }), theme, EditorView.updateListener.of((u) => u.docChanged && changed())],
     });
   }
 
