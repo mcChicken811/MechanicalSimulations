@@ -58,6 +58,34 @@ export interface SimulationSessionApp {
   readonly trail: { id: number; xs: Float64Array<ArrayBuffer>; ys: Float64Array<ArrayBuffer>; ts: Float64Array<ArrayBuffer>; start: number; n: number; };
 }
 
+/** A bar breaking: where (fractions from a, and m), and its bending moment's peak. */
+type Break = { link: number; u: number[]; xs: number[]; M: number };
+
+/** How it steps, as last chosen (integrator, step, tolerance), else RK4 at 1 ms. */
+function savedStepping(): { integrator: Integrator; h: number; tolerance: number } {
+  const out = { integrator: 'rk4' as Integrator, h: 1e-3, tolerance: 1e-6 };
+  try {
+    const v = JSON.parse(localStorage.getItem(INTEGRATOR_KEY) ?? '');
+    if (v.integrator in INTEGRATORS) out.integrator = v.integrator;
+    if (Number.isFinite(v.h) && v.h >= 1e-5 && v.h <= 0.05) out.h = v.h;
+    if (Number.isFinite(v.tolerance) && v.tolerance > 0) out.tolerance = v.tolerance;
+  } catch {
+    /* the defaults */
+  }
+  return out;
+}
+
+/** Whether bars break, and at what moment (N·m), as last chosen; else off, at 2. */
+function savedBreaking(): { on: boolean; at: number } {
+  try {
+    const v = JSON.parse(localStorage.getItem(BREAK_KEY) ?? '');
+    if (typeof v.on === 'boolean' && Number.isFinite(v.at) && v.at > 0) return v;
+  } catch {
+    /* the default */
+  }
+  return { on: false, at: 2 };
+}
+
 /** The simulation run, if any, and how it is stepped. */
 export class SimulationSession {
   /** The run's setup and its simulator, while there is a run. */
@@ -90,28 +118,9 @@ export class SimulationSession {
   readonly breakAt: HTMLInputElement;
 
   constructor(private readonly app: SimulationSessionApp) {
-    this.stepping = (() => {
-      const out = { integrator: 'rk4' as Integrator, h: 1e-3, tolerance: 1e-6 };
-      try {
-        const v = JSON.parse(localStorage.getItem(INTEGRATOR_KEY) ?? '');
-        if (v.integrator in INTEGRATORS) out.integrator = v.integrator;
-        if (Number.isFinite(v.h) && v.h >= 1e-5 && v.h <= 0.05) out.h = v.h;
-        if (Number.isFinite(v.tolerance) && v.tolerance > 0) out.tolerance = v.tolerance;
-      } catch {
-        /* the defaults */
-      }
-      return out;
-    })();
+    this.stepping = savedStepping();
     this.heat = { joints: new Map(), meshes: new Map(), racks: new Map() };
-    this.breaking = (() => {
-      try {
-        const v = JSON.parse(localStorage.getItem(BREAK_KEY) ?? '');
-        if (typeof v.on === 'boolean' && Number.isFinite(v.at) && v.at > 0) return v;
-      } catch {
-        /* the default */
-      }
-      return { on: false, at: 2 };
-    })();
+    this.breaking = savedBreaking();
     this.breakBox = $<HTMLInputElement>('#breakable');
     this.breakAt = $<HTMLInputElement>('#break-at');
     this.breakBox.checked = this.breaking.on;
@@ -260,60 +269,67 @@ export class SimulationSession {
 
   advance(seconds: number) {
     if (!this.sim) return;
-    if (this.replay) {
-      // a recorded episode: nothing is simulated
-      const more = this.replay.advance(this.sim, seconds);
-      this.showState(this.sim.q);
-      if (!more) {
-        this.running = false;
-        this.app.refreshControls();
-      }
-      return;
-    }
-    const h = this.stepping.h;
+    if (this.replay) return this.advanceReplay(seconds);
     if (this.waiting) {
       // held at a gate (a chip's tick): the time is owed, and stepping resumes when it opens
       this.debt = Math.min(this.debt + seconds, 0.1);
       return;
     }
-    this.sim.integrator = this.stepping.integrator;
-    this.sim.tolerance = this.stepping.tolerance;
-    // whole steps of h for the time this frame stands for (and what was left over), at most 0.1 s of them
+    const sim = this.sim;
+    sim.integrator = this.stepping.integrator;
+    sim.tolerance = this.stepping.tolerance;
+    sim.damping = this.app.settings.damping;
+    sim.grab = this.app.grab ? { ...this.app.grab, target: this.app.mouseWorld, stiffness: this.app.settings.stiffness } : null;
+    this.stepThrough(sim, this.stepsOwed(seconds));
+    if (this.app.trail.id >= 0) this.app.recordTrail(sim);
+    if (!this.sim) return;
+    if (!finiteState(sim)) return this.blownUp();
+    if (!this.app.grab) sim.appliedForce = [0, 0];
+    // drawn at the frame's own time: the run is `debt` (under a step) behind the clock
+    this.showState(sim.drawnState(this.debt));
+  }
+
+  /** A recorded episode: nothing is simulated; it stops at its end. */
+  private advanceReplay(seconds: number) {
+    const more = this.replay!.advance(this.sim!, seconds);
+    this.showState(this.sim!.q);
+    if (more) return;
+    this.running = false;
+    this.app.refreshControls();
+  }
+
+  /** Whole steps of h for the time this frame stands for (and what was left over), at most 0.1 s of them: falling behind, it lets go rather than catch up. */
+  private stepsOwed(seconds: number): number {
+    const h = this.stepping.h;
     this.debt += seconds;
     let steps = Math.floor(this.debt / h + 1e-9);
     this.debt -= steps * h;
     const most = Math.min(4000, Math.ceil(0.1 / h));
-    if (steps > most) [steps, this.debt] = [most, 0]; // falling behind: let it go rather than catch up
-    this.sim.damping = this.app.settings.damping;
-    this.sim.grab = this.app.grab ? { ...this.app.grab, target: this.app.mouseWorld, stiffness: this.app.settings.stiffness } : null;
+    if (steps > most) [steps, this.debt] = [most, 0];
+    return steps;
+  }
+
+  /** Step on, through a gate at each step (a chip's tick): held there, the steps left are owed. */
+  private stepThrough(sim: Simulator, steps: number) {
+    const h = this.stepping.h;
     for (let i = 0; i < steps; i++) {
-      if (this.gate) {
-        const open = this.gate.before(this.sim, h);
-        if (open !== true) {
-          this.debt += (steps - i) * h;
-          this.wait(open);
-          break;
-        }
+      const open = this.gate ? this.gate.before(sim, h) : true;
+      if (open !== true) {
+        this.debt += (steps - i) * h;
+        this.wait(open);
+        return;
       }
-      if (this.app.trail.id >= 0) this.app.recordTrail(this.sim);
-      if (!this.sim.step(h)) {
-        this.stepFailed();
-        break;
-      }
+      if (this.app.trail.id >= 0) this.app.recordTrail(sim);
+      if (!sim.step(h)) return this.stepFailed();
     }
-    if (this.app.trail.id >= 0) this.app.recordTrail(this.sim);
-    if (!this.sim) return;
-    if (!finiteState(this.sim)) {
-      // blown up: stop rather than carry NaN into the drawing, the forces and the sound
-      this.running = false;
-      this.error = 'The simulation became unstable (its state is no longer finite). Press Reset to edit.';
-      this.app.sfx('error');
-      this.app.refreshControls();
-      return;
-    }
-    if (!this.app.grab) this.sim.appliedForce = [0, 0];
-    // drawn at the frame's own time: the run is `debt` (under a step) behind the clock
-    this.showState(this.sim.drawnState(this.debt));
+  }
+
+  /** Blown up: stop rather than carry NaN into the drawing, the forces and the sound. */
+  private blownUp() {
+    this.running = false;
+    this.error = 'The simulation became unstable (its state is no longer finite). Press Reset to edit.';
+    this.app.sfx('error');
+    this.app.refreshControls();
   }
 
   /** What is drawn: the parts at state q. */
@@ -336,67 +352,61 @@ export class SimulationSession {
    */
   checkBreaks() {
     if (!this.sim || this.replay || !this.breaking.on || !this.app.history.t.length) return;
-    const found: { link: number; u: number[]; xs: number[]; M: number }[] = [];
-    for (const l of this.app.design.links) {
-      if (l.rack) continue; // a rack does not break
-      const d = this.app.beamAnalysis.now(l.id);
-      if (!d) continue;
-      const xs = breakPoints(d, this.breaking.at);
-      if (xs.length) found.push({ link: l.id, u: xs.map((x) => x / d.L), xs, M: peak(d.M).v });
-    }
+    const found = this.app.design.links.filter((l) => !l.rack).flatMap((l) => this.breakOf(l.id)); // a rack does not break
     if (found.length) this.breakNow(found);
   }
 
+  /** Where a bar breaks now, if it does: its diagram's peaks over the threshold. */
+  private breakOf(link: number): Break[] {
+    const d = this.app.beamAnalysis.now(link);
+    const xs = d ? breakPoints(d, this.breaking.at) : [];
+    return d && xs.length ? [{ link, u: xs.map((x) => x / d.L), xs, M: peak(d.M).v }] : [];
+  }
+
   /** Cut the bars and carry on: derive the cut mechanism, and start it from the state it was in. */
-  breakNow(found: { link: number; u: number[]; xs: number[]; M: number }[]) {
+  breakNow(found: Break[]) {
     const before = this.app.design;
-    const names = found.map((f) => `${bodyName(this.app.design, { kind: 'link', id: f.link })} (|M| = ${Math.abs(f.M).toFixed(2)} N·m, at ${f.xs.map((x) => `${x.toFixed(2)} m`).join(' and ')} from ${pointLabel(this.app.design.links.find((l) => l.id === f.link)!.a)})`);
-    const res = breakBars(this.app.design, found);
+    const names = found.map((f) => `${bodyName(before, { kind: 'link', id: f.link })} (|M| = ${Math.abs(f.M).toFixed(2)} N·m, at ${f.xs.map((x) => `${x.toFixed(2)} m`).join(' and ')} from ${pointLabel(before.links.find((l) => l.id === f.link)!.a)})`).join('; ');
+    const res = breakBars(before, found);
     this.app.design = res.design;
     this.app.deriver.now();
-    if (!this.app.deriver.derivation || this.app.deriver.derivation.coords.length === 0) {
-      // could not carry on with the pieces: leave it whole and stop breaking
-      this.app.design = before;
-      this.app.deriver.now();
-      this.breaking.on = this.breakBox.checked = false;
-      this.saveBreaking();
-      this.app.messages.notify(`${names.join('; ')} would break, but the pieces could not be simulated (${this.app.deriver.error ?? 'no coordinates'}), so breaking is turned off.`);
-      return;
-    }
+    const der = this.app.deriver.derivation;
+    // could not carry on with the pieces: leave it whole and stop breaking
+    if (!der || der.coords.length === 0) return this.keepWhole(before, `${names} would break, but the pieces could not be simulated (${this.app.deriver.error ?? 'no coordinates'}), so breaking is turned off.`);
     this.unbroken ??= cloneDesign(before);
     this.core!.setSettings({ damping: this.app.settings.damping, friction: this.app.friction });
-    const next = this.core!.breakTo(this.app.design, this.app.deriver.derivation, res.cuts, res.pieces);
-    if (!next) {
-      // the state could not be carried over: leave it whole and stop breaking
-      this.app.design = before;
-      this.app.deriver.now();
-      this.breaking.on = this.breakBox.checked = false;
-      this.saveBreaking();
-      this.app.messages.notify(`${names.join('; ')} would break, but the motion could not be carried over to the pieces, so breaking is turned off.`);
-      return;
-    }
-    // a pull on a broken bar holds the piece it was on
-    if (this.app.grab && !this.app.grab.gear) {
-      const g = this.app.grab;
-      const from = res.cuts.find((c) => (c.a === g.a && c.b === g.b) || (c.a === g.b && c.b === g.a));
-      if (from) {
-        const u = from.a === g.a ? g.s : 1 - g.s;
-        const pc = res.pieces.find((p) => p.from === from.link && u >= p.u0 - 1e-9 && u <= p.u1 + 1e-9)!;
-        const l = this.app.design.links.find((x) => x.id === pc.id)!;
-        this.app.grab = { a: l.a, b: l.b, s: (u - pc.u0) / (pc.u1 - pc.u0) };
-      }
-    }
+    const next = this.core!.breakTo(this.app.design, der, res.cuts, res.pieces);
+    if (!next) return this.keepWhole(before, `${names} would break, but the motion could not be carried over to the pieces, so breaking is turned off.`);
+    this.moveGrab(res);
     this.app.resetHistory();
     this.app.recordState();
-    this.positions = next.jointPositions();
-    this.gearAngles = next.gearAngles();
-    this.motorAngles = next.motorAngles();
-    this.spinAngles = next.spinAngles();
-    this.heat = next.heat();
+    this.showState(next.q);
     if (this.app.selection && !this.app.selectionExists(this.app.selection)) this.app.selection = null;
     this.emit('rebuilt');
     this.app.renderInspector();
-    this.app.messages.notify(`Broke: ${names.join('; ')}. Reset puts the bars back.`);
+    this.app.messages.notify(`Broke: ${names}. Reset puts the bars back.`);
     this.app.sfx('snap');
   }
+
+  /** The bars left whole (the design as it was), and breaking turned off, saying why. */
+  private keepWhole(before: Design, why: string) {
+    this.app.design = before;
+    this.app.deriver.now();
+    this.breaking.on = this.breakBox.checked = false;
+    this.saveBreaking();
+    this.app.messages.notify(why);
+  }
+
+  /** A pull on a broken bar holds the piece it was on. */
+  private moveGrab(res: ReturnType<typeof breakBars>) {
+    const g = this.app.grab;
+    if (!g || g.gear) return;
+    const from = res.cuts.find((c) => (c.a === g.a && c.b === g.b) || (c.a === g.b && c.b === g.a));
+    if (!from) return;
+    const u = from.a === g.a ? g.s : 1 - g.s;
+    const pc = res.pieces.find((p) => p.from === from.link && u >= p.u0 - 1e-9 && u <= p.u1 + 1e-9)!;
+    const l = this.app.design.links.find((x) => x.id === pc.id)!;
+    this.app.grab = { a: l.a, b: l.b, s: (u - pc.u0) / (pc.u1 - pc.u0) };
+  }
+
 }

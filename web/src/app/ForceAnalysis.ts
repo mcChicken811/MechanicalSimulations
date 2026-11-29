@@ -35,6 +35,27 @@ export interface ForceAnalysisApp {
   readonly sim: Simulator | null;
 }
 
+/** A force's size and direction as two quantities, F(null) now and F(i) at recorded frame i. */
+function sizeAndDirection(key: string, sym: string, name: string, F: (i: number | null) => Vec): Measure[] {
+  const angle = (f: Vec) => (Math.atan2(f[1], f[0]) * 180) / Math.PI;
+  return [
+    { key: `${key}:mag`, sym: `|${sym}|`, name: `${name}: size`, unit: 'N', value: () => Math.hypot(...F(null)), atHistory: (i) => Math.hypot(...F(i)) },
+    { key: `${key}:dir`, sym: `∠${sym}`, name: `${name}: direction`, unit: '°', angle: true, value: () => angle(F(null)), atHistory: (i) => angle(F(i)) },
+  ];
+}
+
+/** The joints of a body: a bar's ends, or a gear's centre and the joints on it. */
+function jointsOn(d: Design, r: DBodyRef): number[] {
+  if (r.kind === 'link') {
+    const l = d.links.find((x) => x.id === r.id);
+    return l ? [l.a, l.b] : [];
+  }
+  const g = d.gears.find((x) => x.id === r.id);
+  return g ? [g.center, ...d.points.filter((p) => p.gear === g.id).map((p) => p.id)] : [];
+}
+
+const FORCE_PREFIXES = ['ground@', 'rail@', 'brail:', 'pin:', 'mesh:', 'rack:', 'weld:', 'lock:'];
+
 /** Joint forces and loads over the simulation's history. */
 export class ForceAnalysis {
   readonly cache: Map<number, ForceResult> = new Map<number, ForceResult>();
@@ -80,23 +101,32 @@ export class ForceAnalysis {
   /** A force's name and symbol: what it is and where (on a body, or on a joint for a joint). */
   forceName(it: ForceItem, onJoint: boolean): { sym: string; name: string } {
     const at = it.node !== undefined ? pointLabel(it.node) : '';
-    if (it.key.startsWith('ground@')) return { sym: `R<sub>${at}</sub>`, name: `ground support at ${at}` };
-    if (it.key.startsWith('rail@')) return { sym: `N<sub>${at}</sub>`, name: `${it.label} at ${at}` };
-    if (it.key.startsWith('brail:')) return { sym: `N<sub>${at}</sub>`, name: `slider ${at} pressing on its rail` };
-    if (it.key.startsWith('pin:')) {
-      const b = it.body!;
-      const bn = b.kind === 'link' ? bodyName(this.app.design, b) : b.kind === 'motor' ? `motor M${gearLabel(b.id)}` : gearName(this.app.design, b.id);
-      return onJoint ? { sym: `F<sub>${at}</sub>`, name: `from ${bn}` } : { sym: `F<sub>${at}</sub>`, name: `at joint ${at}` };
-    }
-    if (it.key.startsWith('mesh:')) return { sym: 'F<sub>t</sub>', name: `tooth force, ${it.label}` };
-    if (it.key.startsWith('rack:')) return { sym: 'F<sub>r</sub>', name: `tooth force, ${it.label}` };
-    if (it.key.startsWith('weld:')) {
-      const other = (this.app.design.joins ?? []).find((j) => `weld:${j.id}` === it.key.slice(0, it.key.lastIndexOf(':')));
-      const ref = other && (it.key.endsWith(':a') ? other.b : other.a);
-      return { sym: 'F<sub>w</sub>', name: `weld to ${ref ? bodyName(this.app.design, ref) : 'its group'}` };
-    }
-    if (it.key.startsWith('lock:')) return { sym: 'M<sub>h</sub>', name: 'held by the ground' };
-    return { sym: 'F', name: it.label };
+    const prefix = FORCE_PREFIXES.find((x) => it.key.startsWith(x));
+    return prefix ? this.forceNames[prefix](it, at, onJoint) : { sym: 'F', name: it.label };
+  }
+
+  /** Each kind of force's symbol and name, by its key's prefix. */
+  private readonly forceNames: Record<string, (it: ForceItem, at: string, onJoint: boolean) => { sym: string; name: string }> = {
+    'ground@': (_it, at) => ({ sym: `R<sub>${at}</sub>`, name: `ground support at ${at}` }),
+    'rail@': (it, at) => ({ sym: `N<sub>${at}</sub>`, name: `${it.label} at ${at}` }),
+    'brail:': (_it, at) => ({ sym: `N<sub>${at}</sub>`, name: `slider ${at} pressing on its rail` }),
+    'pin:': (it, at, onJoint) => ({ sym: `F<sub>${at}</sub>`, name: onJoint ? `from ${this.bodyLabel(it.body!)}` : `at joint ${at}` }),
+    'mesh:': (it) => ({ sym: 'F<sub>t</sub>', name: `tooth force, ${it.label}` }),
+    'rack:': (it) => ({ sym: 'F<sub>r</sub>', name: `tooth force, ${it.label}` }),
+    'weld:': (it) => ({ sym: 'F<sub>w</sub>', name: `weld to ${this.weldedTo(it.key)}` }),
+    'lock:': () => ({ sym: 'M<sub>h</sub>', name: 'held by the ground' }),
+  };
+
+  private bodyLabel(b: DBodyRef): string {
+    if (b.kind === 'link') return bodyName(this.app.design, b);
+    return b.kind === 'motor' ? `motor M${gearLabel(b.id)}` : gearName(this.app.design, b.id);
+  }
+
+  /** The body on the other side of a weld (its key `weld:<join>:a|b`), or "its group". */
+  private weldedTo(key: string): string {
+    const other = (this.app.design.joins ?? []).find((j) => `weld:${j.id}` === key.slice(0, key.lastIndexOf(':')));
+    const ref = other && (key.endsWith(':a') ? other.b : other.a);
+    return ref ? bodyName(this.app.design, ref) : 'its group';
   }
 
   /**
@@ -105,48 +135,47 @@ export class ForceAnalysis {
    * on it and its support's reaction.
    */
   forceMeasures(kind: 'point' | 'link' | 'gear' | 'spring', id: number): Measure[] {
-    if (kind === 'spring') return [];
-    const now = this.now();
+    const now = kind === 'spring' ? null : this.now();
     if (!now) return [];
     const onJoint = kind === 'point';
     const mine = now.items.filter((it) => (onJoint ? it.node === id && (it.body === null || it.key.startsWith('pin:')) : it.body?.kind === kind && it.body.id === id));
+    return mine.flatMap((it) => this.forceMeasure(it, onJoint, now));
+  }
+
+  /** One force's quantities: its size and direction (on a joint, the body's force back on it), and its couple if it has one. */
+  private forceMeasure(it: ForceItem, onJoint: boolean, now: ForceResult): Measure[] {
+    const key = it.key;
+    const sign = onJoint && key.startsWith('pin:') ? -1 : 1;
+    const pick = (r: ForceResult | null) => r?.items.find((x) => x.key === key);
+    const F = (r: ForceResult | null): [number, number] => {
+      const x = pick(r);
+      return x ? [sign * x.F[0], sign * x.F[1]] : [NaN, NaN];
+    };
+    const { sym, name } = this.forceName(it, onJoint);
     const out: Measure[] = [];
-    for (const it of mine) {
-      const key = it.key;
-      const sign = onJoint && key.startsWith('pin:') ? -1 : 1; // on the joint: the body's force back on it
-      const pick = (r: ForceResult | null) => r?.items.find((x) => x.key === key);
-      const F = (r: ForceResult | null): [number, number] => {
-        const x = pick(r);
-        return x ? [sign * x.F[0], sign * x.F[1]] : [NaN, NaN];
-      };
-      const { sym, name } = this.forceName(it, onJoint);
-      const hasForce = !key.startsWith('lock:') && !(key.startsWith('weld:') && Math.hypot(...it.F) === 0 && it.M !== undefined && pick(now) && this.isSharedWeld(key));
-      if (hasForce) {
-        out.push({ key: `F:${key}:mag`, sym: `|${sym}|`, name: `${name}: size`, unit: 'N', value: () => Math.hypot(...F(this.now())), atHistory: (i) => Math.hypot(...F(this.at(i))) });
-        out.push({ key: `F:${key}:dir`, sym: `∠${sym}`, name: `${name}: direction`, unit: '°', angle: true, value: () => (Math.atan2(F(this.now())[1], F(this.now())[0]) * 180) / Math.PI, atHistory: (i) => (Math.atan2(F(this.at(i))[1], F(this.at(i))[0]) * 180) / Math.PI });
-      }
-      if (it.M !== undefined) {
-        const M = (r: ForceResult | null) => pick(r)?.M ?? NaN;
-        out.push({ key: `F:${key}:M`, sym: key.startsWith('lock:') ? sym : 'M<sub>w</sub>', name: `${name}: couple`, unit: 'N·m', value: () => M(this.now()), atHistory: (i) => M(this.at(i)) });
-      }
-    }
+    if (!this.coupleOnly(it, now)) out.push(...sizeAndDirection(`F:${key}`, sym, name, (i) => F(i === null ? this.now() : this.at(i))));
+    if (it.M !== undefined) out.push(this.coupleMeasure(key, key.startsWith('lock:') ? sym : 'M<sub>w</sub>', name));
     return out;
+  }
+
+  /** Whether a force carries only a couple: a lock's does, and so does a weld's whose bodies share a joint. */
+  private coupleOnly(it: ForceItem, now: ForceResult): boolean {
+    if (it.key.startsWith('lock:')) return true;
+    return it.key.startsWith('weld:') && Math.hypot(...it.F) === 0 && it.M !== undefined && now.items.some((x) => x.key === it.key) && this.isSharedWeld(it.key);
+  }
+
+  /** The couple of the force `key`, as a quantity. */
+  private coupleMeasure(key: string, sym: string, name: string): Measure {
+    const M = (r: ForceResult | null) => r?.items.find((x) => x.key === key)?.M ?? NaN;
+    return { key: `F:${key}:M`, sym, name: `${name}: couple`, unit: 'N·m', value: () => M(this.now()), atHistory: (i) => M(this.at(i)) };
   }
 
   /** Whether a weld's bodies share a joint (it carries only a couple then). */
   isSharedWeld(key: string): boolean {
     const j = (this.app.design.joins ?? []).find((x) => key.startsWith(`weld:${x.id}:`));
     if (!j) return false;
-    const nodesOf = (r: DBodyRef) => {
-      if (r.kind === 'link') {
-        const l = this.app.design.links.find((x) => x.id === r.id);
-        return l ? [l.a, l.b] : [];
-      }
-      const g = this.app.design.gears.find((x) => x.id === r.id);
-      return g ? [g.center, ...this.app.design.points.filter((p) => p.gear === g.id).map((p) => p.id)] : [];
-    };
-    const a = nodesOf(j.a);
-    return nodesOf(j.b).some((x) => a.includes(x));
+    const a = jointsOn(this.app.design, j.a);
+    return jointsOn(this.app.design, j.b).some((x) => a.includes(x));
   }
 
   /** The loads on the part being measured (on a joint: those acting on the joint itself). */
@@ -168,27 +197,25 @@ export class ForceAnalysis {
    * couple for torques and pin friction.
    */
   loadMeasures(kind: 'point' | 'link' | 'gear' | 'spring', id: number): Measure[] {
-    if (kind === 'spring') return [];
-    const now = this.now();
+    const now = kind === 'spring' ? null : this.now();
     if (!now) return [];
     const keys = [...new Map(this.loadsOn(now, kind, id).map((it) => [it.key, it])).values()];
-    const total = (r: ForceResult | null, key: string): { F: Vec; M: number; n: number } => {
-      const out = { F: [0, 0] as Vec, M: 0, n: 0 };
-      for (const it of r ? this.loadsOn(r, kind, id) : []) if (it.key === key) [out.F, out.M, out.n] = [[out.F[0] + it.F[0], out.F[1] + it.F[1]], out.M + (it.M ?? 0), out.n + 1];
+    return keys.flatMap((it) => this.loadMeasure(it, kind, id));
+  }
+
+  /** One kind of load's quantities: its total's size and direction, or the couple for torques, pin friction and drag. */
+  private loadMeasure(it: LoadItem, kind: string, id: number): Measure[] {
+    const total = (r: ForceResult | null): { F: Vec; M: number } => {
+      const out = { F: [0, 0] as Vec, M: 0 };
+      for (const x of r ? this.loadsOn(r, kind, id) : []) if (x.key === it.key) [out.F, out.M] = [[out.F[0] + x.F[0], out.F[1] + x.F[1]], out.M + (x.M ?? 0)];
       return out;
     };
-    const out: Measure[] = [];
-    for (const it of keys) {
-      const st = LOAD_STYLE[it.type];
-      const name = this.loadName(it);
-      const couple = it.type === 'motor' || (it.type === 'friction' && it.key.includes('@'));
-      if (!couple) {
-        out.push({ key: `L:${it.key}:mag`, sym: `|${st.sym}|`, name: `${name}: size`, unit: 'N', value: () => Math.hypot(...total(this.now(), it.key).F), atHistory: (i) => Math.hypot(...total(this.at(i), it.key).F) });
-        out.push({ key: `L:${it.key}:dir`, sym: `∠${st.sym}`, name: `${name}: direction`, unit: '°', angle: true, value: () => (Math.atan2(total(this.now(), it.key).F[1], total(this.now(), it.key).F[0]) * 180) / Math.PI, atHistory: (i) => (Math.atan2(total(this.at(i), it.key).F[1], total(this.at(i), it.key).F[0]) * 180) / Math.PI });
-      }
-      if (couple || it.type === 'drag')
-        out.push({ key: `L:${it.key}:M`, sym: it.type === 'motor' ? 'τ' : it.type === 'drag' ? 'M<sub>d</sub>' : 'M<sub>μ</sub>', name: `${name}: couple`, unit: 'N·m', value: () => total(this.now(), it.key).M, atHistory: (i) => total(this.at(i), it.key).M });
-    }
+    const at = (i: number | null) => total(i === null ? this.now() : this.at(i));
+    const st = LOAD_STYLE[it.type];
+    const name = this.loadName(it);
+    const couple = it.type === 'motor' || (it.type === 'friction' && it.key.includes('@'));
+    const out = couple ? [] : sizeAndDirection(`L:${it.key}`, st.sym, name, (i) => at(i).F);
+    if (couple || it.type === 'drag') out.push({ key: `L:${it.key}:M`, sym: it.type === 'motor' ? 'τ' : it.type === 'drag' ? 'M<sub>d</sub>' : 'M<sub>μ</sub>', name: `${name}: couple`, unit: 'N·m', value: () => at(null).M, atHistory: (i) => at(i).M });
     return out;
   }
 

@@ -29,7 +29,7 @@ import type { Snapper } from '../tools/Snapper';
 import type { ToolController } from '../tools/ToolController';
 import type { GLPainter } from '../background/backdropgl';
 import { inkFor } from '../background/background';
-import { drawScene, PAGE_COLOR, type Vec } from '../render/render';
+import { drawScene, PAGE_COLOR, type Scene, type Vec } from '../render/render';
 import { FrameClock } from './FrameClock';
 import type { MachineState, SoundEngine } from '../audio/sound';
 import type { BeamAnalysis } from './BeamAnalysis';
@@ -82,6 +82,11 @@ export interface FrameLoopApp {
   readonly toolCtl: ToolController;
   readonly viewport: Viewport;
 }
+
+const DRAWING_TOOLS = ['bar', 'rack', 'spring', 'gear', 'wheel', 'propeller'];
+
+/** What editing shows, while it runs: none of it. */
+const NOT_EDITING = { groundSelected: null, multi: null, arrows: null, cursorLabel: null, ghost: null, railPreview: null } as const;
 
 /** The animation frame loop, and the scene it draws each frame. */
 export class FrameLoop {
@@ -157,42 +162,8 @@ export class FrameLoop {
 
   drawFrame(now: number) {
     const dt = this.clock.tick(now);
-    const target = this.app.jointTrail.target();
-    if (target !== this.app.jointTrail.path.id) this.app.jointTrail.reset(target);
-    if (this.app.session.sim && this.app.session.running) {
-      this.app.session.advance(dt * this.app.settings.speed);
-      this.app.recordState();
-      this.app.session.checkBreaks();
-      if (this.app.settings.follow) this.app.viewport.follow();
-    }
-    this.app.sound.update(this.app.session.sim && this.app.session.running ? this.machineState(this.app.session.sim) : null);
-    this.app.sound.ambient(this.app.bgBlock.backgroundHeard() ? this.app.bgBlock.backdrop.soundscape : null);
-    if (this.app.session.sim) {
-      this.app.inspectorView.updateMeasures();
-      this.app.graphs.update();
-    }
-    if (this.app.initialTool.active && !this.app.session.sim) this.app.initialTool.step(dt);
-    if (this.app.selModel.current?.kind === 'pid' && this.app.session.sim) {
-      const live = this.app.inspectorEl.querySelector('#i-plive');
-      const g = this.app.doc.design.gears.find((x) => x.id === this.app.selModel.current!.id);
-      if (live && g?.motor?.pid) live.textContent = this.app.pids.liveText(g);
-    }
-  
-    let grabScene = null;
-    this.grabPull = [0, 0];
-    const fbd = this.app.forceAnalysis.arrowsNow();
-    if (this.app.session.sim && this.app.runTool.grab) {
-      const a = this.app.locate.pos(this.app.runTool.grab.a);
-      const b = this.app.locate.pos(this.app.runTool.grab.b);
-      const gr = this.app.runTool.grab.gear && this.app.doc.design.gears.find((x) => x.id === this.app.runTool.grab!.gear!.id);
-      let at: Vec = gr ? this.app.locate.gearPoint(gr, this.app.runTool.grab.gear!.u, this.app.runTool.grab.gear!.v) : [a[0] + (b[0] - a[0]) * this.app.runTool.grab.s, a[1] + (b[1] - a[1]) * this.app.runTool.grab.s];
-      // the arrow is the force the pull applies, as recorded for this frame (spring and damper: the
-      // free-body diagram's "your pull" is the very same); the dashed line runs to the cursor
-      const pull = this.app.session.running ? this.app.history.loads[this.app.history.loads.length - 1]?.points.find((p) => p.type === 'pull') : undefined;
-      if (pull) [this.grabPull, at] = [[pull.F[0], pull.F[1]], [pull.at[0], pull.at[1]]];
-      // the measured part's free-body diagram draws it already, to its own scale: not twice
-      grabScene = { at, to: this.app.toolCtl.mouseWorld, force: this.app.forceAnalysis.fbdHasPull ? ([0, 0] as Vec) : this.grabPull };
-    }
+    this.stepFrame(dt);
+    const grabScene = this.grabScene();
     if (this.stillWhileTyping(now)) {
       // (an animated background pauses too: drawing it cost half a frame per key, measured)
       this.app.programWindows.place();
@@ -201,53 +172,149 @@ export class FrameLoop {
     }
     // the background first, on its own canvas behind (WebGL), if it can be
     if (this.app.bgGL) this.app.bgBlock.backdrop.drawGL(this.app.bgGL, this.app.viewport.W, this.app.viewport.H, this.app.viewport.view);
-    drawScene(this.app.ctx, this.app.viewport.W, this.app.viewport.H, this.app.viewport.view, {
-      design: this.app.doc.design,
-      pos: this.app.locate.pos.bind(this.app.locate),
-      selection: this.app.selModel.current,
-      hover: this.app.selModel.hover,
-      preview: this.app.drawTool.drawing ? { from: this.app.drawTool.drawing.from, to: this.app.drawTool.drawing.to, kind: this.app.drawTool.drawing.kind, meshAt: this.app.drawTool.drawing.mesh?.at ?? null, side: this.app.drawTool.drawing.mesh?.side } : null,
-      gearAngle: this.app.locate.gearAngle.bind(this.app.locate),
-      motorAngle: this.app.locate.motorAngle.bind(this.app.locate),
-      spinAngle: (id: number) => (this.app.session.sim ? (this.app.session.spinAngles.get(id) ?? 0) : 0),
-      spinRate: (id: number) => this.app.simSpinRate(id) ?? 0,
-      thrust: (id: number) => (this.app.session.sim ? (this.app.session.sim.thrust.get(id) ?? 0) : undefined),
-      heat: this.app.session.sim ? this.app.session.heat : null,
-      wireStretch: (id: number) => this.app.chips.wireStretch(id),
-      chipStatus: (id: number) => this.app.chips.status(id),
-      grab: grabScene,
-      simulating: !!this.app.session.sim,
-      labels: this.app.settings.labels,
-      ground: this.app.doc.design.ground ? this.app.doc.design.ground.points : null,
-      groundSelected: !this.app.session.sim && this.app.doc.design.ground ? this.app.groundEd.selected : null,
-      multi: this.app.session.sim ? null : this.app.editor.liveGroup(),
-      box: this.app.selectTool.boxSel ? { from: this.app.selectTool.boxSel.from, to: this.app.selectTool.boxSel.to } : null,
-      arrows: this.app.session.sim ? null : this.app.initialTool.arrows(),
-      cursorLabel: this.app.initialTool.active && !this.app.session.sim ? { at: this.app.initialTool.mouseScreen, text: this.app.initialTool.active.readout } : null,
-      grid: this.app.snapper.on() && (!!this.app.selectTool.dragging || !!this.app.groundEd.drag || !!this.app.drawTool.drawing || !!this.app.duplicator.active || !!this.app.constrainTool.active?.ends || ['bar', 'rack', 'spring', 'gear', 'wheel', 'propeller'].includes(this.app.toolCtl.tool)), // only where things snap
-      dimensionDigits: this.app.dimTool.digits(),
-      ghost: this.app.duplicator.active && !this.app.session.sim ? (([dx, dy]) => ({ design: this.app.duplicator.active!.frag, dx, dy }))(this.app.duplicator.offset()) : null,
-      railPreview:
-        !this.app.session.sim && this.app.constrainTool.active && this.app.constrainTool.active.body !== undefined
-          ? (() => {
-              const p = this.app.doc.design.points.find((pt) => pt.id === this.app.constrainTool.active!.joint);
-              if (!p) return null;
-              const ends = this.app.constrainTool.active!.ends ? [...this.app.constrainTool.active!.ends, this.app.constrainTool.railTravel(this.app.toolCtl.mouseWorld)] : undefined;
-              return { at: [p.x, p.y] as Vec, angle: this.app.constrainTool.active!.angle, ends };
-            })()
-          : null,
-      trail: this.app.jointTrail.path.n > 1 ? this.app.jointTrail.path : null,
-      forceArrows: fbd,
-      backdrop: this.app.bgGL ? null : (c, w, h, v) => this.app.bgBlock.backdrop.draw(c, w, h, v),
-      clear: !!this.app.bgGL, // (the page and background show through, from behind)
-      ink: inkFor(this.app.bgBlock.backdrop.state, PAGE_COLOR),
-      overlay: this.app.bgBlock.bgEditor.active ? (c, w, h, v) => this.app.bgBlock.bgEditor.drawOverlay(c, w, h, v) : null,
-      beamShades: this.app.beamAnalysis.shadesNow(),
-      bends: this.app.beamAnalysis.bendsNow(),
-    });
+    drawScene(this.app.ctx, this.app.viewport.W, this.app.viewport.H, this.app.viewport.view, { ...this.machineScene(), ...this.editingScene(), ...this.lookScene(), grab: grabScene });
     this.app.programWindows.place();
     this.app.statusBar.render();
     this.app.sideBar.blockSummaries();
     this.app.toolCtl.updateCursor(); // (parts move under a still pointer)
   }
+
+  /** What moves on each frame: the run, its record and breaks, the view following it, the sounds, the measures and graphs, setting the initial state, a PID controller's live line. */
+  private stepFrame(dt: number) {
+    const target = this.app.jointTrail.target();
+    if (target !== this.app.jointTrail.path.id) this.app.jointTrail.reset(target);
+    const sim = this.app.session.sim;
+    const running = !!sim && this.app.session.running;
+    if (running) this.runOn(dt);
+    this.app.sound.update(running ? this.machineState(sim!) : null);
+    this.app.sound.ambient(this.app.bgBlock.backgroundHeard() ? this.app.bgBlock.backdrop.soundscape : null);
+    if (sim) this.measuring();
+    else if (this.app.initialTool.active) this.app.initialTool.step(dt);
+  }
+
+  /** The run carried on by dt (at the chosen speed): recorded, checked for breaks, the view following it if asked. */
+  private runOn(dt: number) {
+    this.app.session.advance(dt * this.app.settings.speed);
+    this.app.recordState();
+    this.app.session.checkBreaks();
+    if (this.app.settings.follow) this.app.viewport.follow();
+  }
+
+  /** While there is a run: the inspector's measures, the graphs, and a PID controller's live line. */
+  private measuring() {
+    this.app.inspectorView.updateMeasures();
+    this.app.graphs.update();
+    if (this.app.selModel.current?.kind === 'pid') this.pidLiveLine(this.app.selModel.current.id);
+  }
+
+  private pidLiveLine(gear: number) {
+    const live = this.app.inspectorEl.querySelector('#i-plive');
+    const g = this.app.doc.design.gears.find((x) => x.id === gear);
+    if (live && g?.motor?.pid) live.textContent = this.app.pids.liveText(g);
+  }
+
+  /**
+   * The pull while it runs, for the drawing: from where it holds to the cursor, with the force it
+   * applies as recorded for this frame (spring and damper: the free-body diagram's "your pull" is
+   * the very same; drawn there to its own scale, not twice). Null if nothing is pulled.
+   */
+  private grabScene(): Scene['grab'] {
+    this.grabPull = [0, 0];
+    const fbd = this.app.forceAnalysis.arrowsNow();
+    this.fbd = fbd;
+    const g = this.app.runTool.grab;
+    if (!this.app.session.sim || !g) return null;
+    const [a, b] = [this.app.locate.pos(g.a), this.app.locate.pos(g.b)];
+    const gr = g.gear && this.app.doc.design.gears.find((x) => x.id === g.gear!.id);
+    let at: Vec = gr ? this.app.locate.gearPoint(gr, g.gear!.u, g.gear!.v) : [a[0] + (b[0] - a[0]) * g.s, a[1] + (b[1] - a[1]) * g.s];
+    const pull = this.app.session.running ? this.app.history.loads[this.app.history.loads.length - 1]?.points.find((p) => p.type === 'pull') : undefined;
+    if (pull) [this.grabPull, at] = [[pull.F[0], pull.F[1]], [pull.at[0], pull.at[1]]];
+    return { at, to: this.app.toolCtl.mouseWorld, force: this.app.forceAnalysis.fbdHasPull ? ([0, 0] as Vec) : this.grabPull };
+  }
+
+  /** The free-body diagram's arrows this frame (worked out with the pull, before it). */
+  private fbd: Scene['forceArrows'] = null;
+
+  /** The machine as it is now: its pose, turns, spins, thrust, heat, wires and chips, its trail, forces and beams. */
+  private machineScene(): Omit<Scene, 'grab' | 'preview'> {
+    const { session, locate, chips } = this.app;
+    const sim = session.sim;
+    return {
+      design: this.app.doc.design,
+      pos: locate.pos.bind(locate),
+      selection: this.app.selModel.current,
+      hover: this.app.selModel.hover,
+      gearAngle: locate.gearAngle.bind(locate),
+      motorAngle: locate.motorAngle.bind(locate),
+      spinAngle: (id: number) => (sim ? (session.spinAngles.get(id) ?? 0) : 0),
+      spinRate: (id: number) => this.app.simSpinRate(id) ?? 0,
+      thrust: (id: number) => (sim ? (sim.thrust.get(id) ?? 0) : undefined),
+      heat: sim ? session.heat : null,
+      wireStretch: (id: number) => chips.wireStretch(id),
+      chipStatus: (id: number) => chips.status(id),
+      simulating: !!sim,
+      ground: this.app.doc.design.ground ? this.app.doc.design.ground.points : null,
+      trail: this.app.jointTrail.path.n > 1 ? this.app.jointTrail.path : null,
+      forceArrows: this.fbd,
+      beamShades: this.app.beamAnalysis.shadesNow(),
+      bends: this.app.beamAnalysis.bendsNow(),
+    };
+  }
+
+  /** What editing adds: the part being drawn, the ground's handles, a group, the box, arrows, the readout, the grid where things snap, a copy being placed, a rail being set. */
+  private editingScene(): Partial<Scene> & Pick<Scene, 'preview'> {
+    const box = this.app.selectTool.boxSel;
+    const shared = { preview: this.drawingPreview(), box: box ? { from: box.from, to: box.to } : null, grid: this.app.snapper.on() && this.snapping() };
+    return this.app.session.sim ? { ...shared, ...NOT_EDITING } : { ...shared, ...this.editingOnly() };
+  }
+
+  /** The part being drawn, if one is. */
+  private drawingPreview(): Scene['preview'] {
+    const d = this.app.drawTool.drawing;
+    return d ? { from: d.from, to: d.to, kind: d.kind, meshAt: d.mesh?.at ?? null, side: d.mesh?.side } : null;
+  }
+
+  /** What only editing shows (not while it runs): the ground's handles, a group, arrows, the readout, a copy being placed, a rail being set. */
+  private editingOnly(): Partial<Scene> {
+    const { initialTool, duplicator } = this.app;
+    const copy = duplicator.active;
+    return {
+      groundSelected: this.app.doc.design.ground ? this.app.groundEd.selected : null,
+      multi: this.app.editor.liveGroup(),
+      arrows: initialTool.arrows(),
+      cursorLabel: initialTool.active ? { at: initialTool.mouseScreen, text: initialTool.active.readout } : null,
+      ghost: copy ? (([dx, dy]) => ({ design: copy.frag, dx, dy }))(duplicator.offset()) : null,
+      railPreview: this.railPreview(),
+    };
+  }
+
+  /** Whether something is being placed that snaps to the grid (dragged, drawn, copied, a rail's ends), or a drawing tool is in use. */
+  private snapping(): boolean {
+    const a = this.app;
+    return !!a.selectTool.dragging || !!a.groundEd.drag || !!a.drawTool.drawing || !!a.duplicator.active || !!a.constrainTool.active?.ends || DRAWING_TOOLS.includes(a.toolCtl.tool);
+  }
+
+  /** The rail being set with the Slider tool: through its joint, at its angle, with the ends chosen and the one at the mouse. */
+  private railPreview(): Scene['railPreview'] {
+    const c = this.app.constrainTool.active;
+    if (!c || c.body === undefined) return null;
+    const p = this.app.doc.design.points.find((pt) => pt.id === c.joint);
+    if (!p) return null;
+    const ends = c.ends ? [...c.ends, this.app.constrainTool.railTravel(this.app.toolCtl.mouseWorld)] : undefined;
+    return { at: [p.x, p.y] as Vec, angle: c.angle, ends };
+  }
+
+  /** How it looks: labels, dimensions, the background (in WebGL behind, or drawn here), the drawing style, the background editor's overlay. */
+  private lookScene(): Partial<Scene> {
+    const { bgGL, bgBlock, settings } = this.app;
+    return {
+      labels: settings.labels,
+      dimensionDigits: this.app.dimTool.digits(),
+      backdrop: bgGL ? null : (c, w, h, v) => bgBlock.backdrop.draw(c, w, h, v),
+      clear: !!bgGL, // (the page and background show through, from behind)
+      ink: inkFor(bgBlock.backdrop.state, PAGE_COLOR),
+      overlay: bgBlock.bgEditor.active ? (c, w, h, v) => bgBlock.bgEditor.drawOverlay(c, w, h, v) : null,
+    };
+  }
+
 }

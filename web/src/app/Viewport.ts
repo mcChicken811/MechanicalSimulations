@@ -6,7 +6,7 @@
  * @module
  */
 import { anchorAt, chipAnchor, drawnPose } from '../mechanics/chips/anchors';
-import { groundHeight } from '../mechanics/model';
+import { type Design, groundHeight } from '../mechanics/model';
 import type { Vec, View } from '../render/render';
 import type { DesignDocument } from './DesignDocument';
 import type { SimulationSession } from './SimulationSession';
@@ -18,6 +18,24 @@ export interface ViewportApp {
   readonly ctx: CanvasRenderingContext2D;
   readonly doc: DesignDocument;
   readonly session: SimulationSession;
+}
+
+/** What a mechanism can reach: its joints and chips, and the square round the circle each bar sweeps about a fixed joint at its end. */
+function reachOf(d: Design): Vec[] {
+  const pts: Vec[] = d.points.map((p) => [p.x, p.y]);
+  const pose = drawnPose(d);
+  for (const c of d.chips ?? []) {
+    const an = chipAnchor(d, c);
+    if (an) pts.push(anchorAt(an, pose));
+  }
+  const at = new Map(d.points.map((p) => [p.id, p]));
+  for (const l of d.links) {
+    const [a, b] = [at.get(l.a), at.get(l.b)];
+    if (!a || !b) continue;
+    const L = Math.hypot(b.x - a.x, b.y - a.y);
+    for (const p of [a, b].filter((x) => x.kind === 'fixed')) pts.push([p.x - L, p.y - L], [p.x + L, p.y + L]);
+  }
+  return pts;
 }
 
 /** The view: scale, origin and the window's size. */
@@ -66,20 +84,7 @@ export class Viewport {
    * fixed joint at its end (a pendulum swung up, an arm raised), for a design opened to run.
    */
   fitReach() {
-    const d = this.app.doc.design;
-    const pts: Vec[] = d.points.map((p) => [p.x, p.y]);
-    const pose = drawnPose(d);
-    for (const c of d.chips ?? []) {
-      const an = chipAnchor(d, c);
-      if (an) pts.push(anchorAt(an, pose));
-    }
-    const at = new Map(d.points.map((p) => [p.id, p]));
-    for (const l of d.links) {
-      const [a, b] = [at.get(l.a), at.get(l.b)];
-      if (!a || !b) continue;
-      const L = Math.hypot(b.x - a.x, b.y - a.y);
-      for (const p of [a, b]) if (p.kind === 'fixed') pts.push([p.x - L, p.y - L], [p.x + L, p.y + L]);
-    }
+    const pts = reachOf(this.app.doc.design);
     if (!pts.length) return this.fit();
     const xs = pts.map((p) => p[0]);
     const ys = pts.map((p) => p[1]);

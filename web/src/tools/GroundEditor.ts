@@ -39,6 +39,14 @@ export interface GroundEditorApp {
 }
 
 /** Editing the ground, and the contact settings it gives the simulation. */
+/** Where a waypoint at x goes among the ground's (in order of x); null if one is there already (within 1 mm). */
+export function freeSlot(points: [number, number][], x: number): number | null {
+  const at = points.findIndex((q) => q[0] > x);
+  if (at < 0) return points.length;
+  const clear = points[at][0] - x > 1e-3 && (at === 0 || x - points[at - 1][0] > 1e-3);
+  return clear ? at : null;
+}
+
 export class GroundEditor {
   /** The ground is selected (with the waypoint chosen, if any), or null. */
   selected: { waypoint: number | null } | null = null;
@@ -84,23 +92,27 @@ export class GroundEditor {
   /** Double-click on the ground (Select tool, editing): a waypoint added there, on the terrain as it is (not over parts, nor on one). */
   private addWaypoint(w: Vec) {
     const g = this.app.doc.design.ground;
-    if (!g || this.app.session.sim || this.app.tool !== 'select' || this.distance(w) > 9) return;
-    // only on bare ground: double clicks over parts are clicks cycling through what is there
-    if (this.app.locate.allAt(w).some((x) => x !== 'ground')) return;
+    if (!g || !this.onBareGround(w)) return;
     const x = +w[0].toFixed(3);
-    const p: [number, number] = [x, +groundHeight(g, x).toFixed(4)];
-    const at = g.points.findIndex((q) => q[0] > x);
-    const clear = at < 0 || (g.points[at][0] - x > 1e-3 && (at === 0 || x - g.points[at - 1][0] > 1e-3)); // not on a waypoint there already
-    if (!clear) return;
+    const at = freeSlot(g.points, x);
+    if (at === null) return;
     this.app.doc.pushUndo();
-    if (at < 0) g.points.push(p);
-    else g.points.splice(at, 0, p);
+    g.points.splice(at, 0, [x, +groundHeight(g, x).toFixed(4)]);
     this.app.selModel.current = null;
     this.app.selModel.multi = null;
-    this.selected = { waypoint: g.points.indexOf(p) };
+    this.selected = { waypoint: at };
     this.app.sfx('place');
     this.changed();
     this.app.renderInspector();
+  }
+
+  /**
+   * Whether w is on bare ground, editing with the Select tool: double clicks over parts are clicks
+   * cycling through what is there.
+   */
+  private onBareGround(w: Vec): boolean {
+    if (this.app.session.sim || this.app.tool !== 'select' || this.distance(w) > 9) return false;
+    return !this.app.locate.allAt(w).some((x) => x !== 'ground');
   }
 
   /** The design's ground for the simulator, or null. */

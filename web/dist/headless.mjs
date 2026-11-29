@@ -2971,43 +2971,70 @@ function normaliseDesign(raw) {
 	try {
 		const d = raw;
 		if (!d || !Array.isArray(d.points) || !Array.isArray(d.links)) return null;
-		if (!Array.isArray(d.springs)) d.springs = [];
-		if (!Array.isArray(d.gears) || d.gears.some((g) => typeof g.center !== "number")) d.gears = [];
-		if (!Array.isArray(d.meshes)) d.meshes = [];
-		d.meshes = d.meshes.filter((m) => d.gears.some((g) => g.id === m.a) && d.gears.some((g) => g.id === m.b));
-		const old = d.ground;
-		if (old && !Array.isArray(old.points)) {
-			if (typeof old.y === "number" && typeof old.slope === "number") {
-				const xs = d.points.map((p) => p.x);
-				const [lo, hi] = xs.length ? [Math.min(...xs) - 2, Math.max(...xs) + 2] : [-2, 2];
-				d.ground = straightGround(old.y, old.slope, lo, hi, 9, old.restitution ?? .3, old.friction ?? .8);
-			} else delete d.ground;
-		}
-		if (d.ground && (d.ground.points.length < 2 || d.ground.points.some((p) => !Array.isArray(p) || p.length !== 2))) delete d.ground;
-		if (!Array.isArray(d.joins)) d.joins = [];
-		anglesToJoins(d);
-		d.joins = d.joins.filter((j) => bodyExists(d, j.a) && bodyExists(d, j.b));
-		for (const p of d.points) {
-			if (p.pin && !bodyExists(d, p.pin)) delete p.pin;
-			if (p.slide && (typeof p.slide.angle !== "number" || p.slide.on && !bodyExists(d, p.slide.on))) delete p.slide;
-		}
-		if (!Array.isArray(d.rackMeshes)) d.rackMeshes = [];
-		d.rackMeshes = d.rackMeshes.filter((m) => d.gears.some((g) => g.id === m.gear) && d.links.some((l) => l.id === m.rack && l.rack));
-		const pair = (a) => Array.isArray(a) && a.length === 2 && a.every((x) => typeof x === "number");
-		d.chips = (Array.isArray(d.chips) ? d.chips : []).filter((c) => typeof c?.id === "number" && pair(c.at) && (c.on === null || typeof c.on?.id === "number"));
-		for (const c of d.chips) {
-			if (!(c.rateHz > 0)) c.rateHz = 100;
-			if (c.program === void 0) c.program = null;
-		}
-		d.wires = (Array.isArray(d.wires) ? d.wires : []).filter((w) => typeof w?.id === "number" && typeof w.chip === "number" && w.to && (w.to.kind !== "sensor" || typeof w.to.body?.id === "number" && pair(w.to.at)));
-		for (const w of d.wires) if (!(w.length > 0)) w.length = 5;
-		pruneChips(d);
-		for (const w of d.wires) if (w.to.kind === "motor") delete d.gears.find((g) => g.id === w.to.gear)?.motor?.lever;
+		for (const step of NORMALISE) step(d);
 		return d;
 	} catch {
 		return null;
 	}
 }
+/** A ground saved as a straight line (height and slope): waypoints across the machine; one that is neither: none. */
+function oldGround(d) {
+	const old = d.ground;
+	if (!old || Array.isArray(old.points)) return;
+	if (typeof old.y !== "number" || typeof old.slope !== "number") {
+		delete d.ground;
+		return;
+	}
+	const xs = d.points.map((p) => p.x);
+	const [lo, hi] = xs.length ? [Math.min(...xs) - 2, Math.max(...xs) + 2] : [-2, 2];
+	d.ground = straightGround(old.y, old.slope, lo, hi, 9, old.restitution ?? .3, old.friction ?? .8);
+}
+var pair = (a) => Array.isArray(a) && a.length === 2 && a.every((x) => typeof x === "number");
+/** Chips well formed (a place, on a body or the ground), with a rate and a program (none) if they had none. */
+function chipsOf(d) {
+	d.chips = (Array.isArray(d.chips) ? d.chips : []).filter((c) => typeof c?.id === "number" && pair(c.at) && (c.on === null || typeof c.on?.id === "number"));
+	for (const c of d.chips) {
+		if (!(c.rateHz > 0)) c.rateHz = 100;
+		if (c.program === void 0) c.program = null;
+	}
+}
+/** Wires well formed (a sensor's end with a body and a place), with a length if they had none. */
+function wiresOf(d) {
+	const formed = (w) => typeof w?.id === "number" && typeof w.chip === "number" && !!w.to && (w.to.kind !== "sensor" || typeof w.to.body?.id === "number" && pair(w.to.at));
+	d.wires = (Array.isArray(d.wires) ? d.wires : []).filter(formed);
+	for (const w of d.wires) if (!(w.length > 0)) w.length = 5;
+}
+/**
+* The steps bringing a saved design up to date, in order: lists missing from older versions,
+* gears in the earlier gear-pair format dropped, the old straight ground, the old Fix angle
+* tool's angles as joins; and references to parts that are not there dropped (meshes, joins,
+* pins, rails, rack meshes, chips and wires, one driver per motor).
+*/
+var NORMALISE = [
+	(d) => d.springs = Array.isArray(d.springs) ? d.springs : [],
+	(d) => d.gears = Array.isArray(d.gears) && d.gears.every((g) => typeof g.center === "number") ? d.gears : [],
+	(d) => d.meshes = (Array.isArray(d.meshes) ? d.meshes : []).filter((m) => d.gears.some((g) => g.id === m.a) && d.gears.some((g) => g.id === m.b)),
+	oldGround,
+	(d) => {
+		if (d.ground && (d.ground.points.length < 2 || d.ground.points.some((p) => !Array.isArray(p) || p.length !== 2))) delete d.ground;
+	},
+	(d) => d.joins = Array.isArray(d.joins) ? d.joins : [],
+	anglesToJoins,
+	(d) => d.joins = d.joins.filter((j) => bodyExists(d, j.a) && bodyExists(d, j.b)),
+	(d) => {
+		for (const p of d.points) {
+			if (p.pin && !bodyExists(d, p.pin)) delete p.pin;
+			if (p.slide && (typeof p.slide.angle !== "number" || p.slide.on && !bodyExists(d, p.slide.on))) delete p.slide;
+		}
+	},
+	(d) => d.rackMeshes = (Array.isArray(d.rackMeshes) ? d.rackMeshes : []).filter((m) => d.gears.some((g) => g.id === m.gear) && d.links.some((l) => l.id === m.rack && l.rack)),
+	chipsOf,
+	wiresOf,
+	pruneChips,
+	(d) => {
+		for (const w of d.wires) if (w.to.kind === "motor") delete d.gears.find((g) => g.id === w.to.gear)?.motor?.lever;
+	}
+];
 function bodyExists(d, ref) {
 	if (ref.kind === "motor") return d.gears.some((g) => g.id === ref.id && !!g.motor);
 	return ref.kind === "gear" ? d.gears.some((g) => g.id === ref.id) : d.links.some((l) => l.id === ref.id);

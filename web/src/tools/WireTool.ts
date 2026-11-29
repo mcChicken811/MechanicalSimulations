@@ -28,6 +28,9 @@ export interface WireToolApp {
 }
 
 /** Running wires from chips. */
+/** A wire's length told, if longer than usual (to reach). */
+const longer = (wire: DWire) => (wire.length > WIRE_LENGTH ? ` (${wire.length} m long, to reach it)` : '');
+
 export class WireTool {
   /** The chip the next wire starts from, once one has been clicked. */
   from: number | null = null;
@@ -51,16 +54,23 @@ export class WireTool {
     this.menu.hidden = true;
     const chip = this.app.locate.chip(w);
     if (chip && chip.id !== this.from) return this.chooseChip(chip.id);
-    if (this.from === null || chip) {
-      if (chip) this.cancel(); // the chosen chip again: let it go
-      else this.app.messages.notify('Click a chip first (place one with the Chip tool, H), then what its wire goes to.');
-      this.app.refreshControls();
-      return;
-    }
+    if (this.from === null || chip) return this.letGo(!!chip);
     const end = this.endAt(w);
     if (end) return this.connect(end);
+    this.toGear(w, sp, this.from);
+  }
+
+  /** The chosen chip clicked again: let go; else no chip chosen yet: say to choose one. */
+  private letGo(again: boolean) {
+    if (again) this.cancel();
+    else this.app.messages.notify('Click a chip first (place one with the Chip tool, H), then what its wire goes to.');
+    this.app.refreshControls();
+  }
+
+  /** A wire from chip `from` to the gear or propeller at w: sensing it, or (with a motor) asked which. */
+  private toGear(w: Vec, sp: Vec, from: number) {
     const g = this.app.locate.propeller(w) ?? this.app.locate.gear(w) ?? this.app.locate.housing(w);
-    if (!g) return this.app.messages.notify(`Click what chip ${chipLabel(this.from)}'s wire goes to: a motor's housing, a PID controller, or a part to sense (Esc to stop).`);
+    if (!g) return this.app.messages.notify(`Click what chip ${chipLabel(from)}'s wire goes to: a motor's housing, a PID controller, or a part to sense (Esc to stop).`);
     if (!g.motor) return this.connect(this.sensorEnd({ kind: 'gear', id: g.id }, w));
     this.askGear(g, w, sp);
   }
@@ -116,20 +126,28 @@ export class WireTool {
     const what = this.describe(end);
     const refused = this.refusal(end, from, what);
     if (refused !== null) return refused && this.app.messages.notify(refused);
-    const chip = d.chips?.find((c) => c.id === from);
-    const wire: DWire = { id: nextId(d.wires ?? []), chip: from, to: end, length: WIRE_LENGTH };
-    const [a, b] = [chip && chipAnchor(d, chip), wireEndAnchor(d, wire)];
-    if (!a || !b) return;
+    const wire = this.wireTo(from, end);
+    if (!wire) return;
     this.app.doc.pushUndo();
-    const [p, q] = [anchorAt(a, this.app.locate.pose), anchorAt(b, this.app.locate.pose)];
-    const dist = Math.hypot(q[0] - p[0], q[1] - p[1]);
-    if (dist * 1.25 > WIRE_LENGTH) wire.length = Math.ceil(dist * 12.5) / 10; // a quarter longer than the distance, to the next 10 cm
     const replaced = end.kind === 'sensor' ? '' : this.takeLever(end);
     (d.wires ??= []).push(wire);
     this.app.sfx('wire');
-    this.app.messages.notify(`Wired chip ${chipLabel(from)} to ${what} as ${wireName(d, wire)}${replaced ? `, in place of ${replaced}` : ''}${wire.length > WIRE_LENGTH ? ` (${wire.length} m long, to reach it)` : ''}.`);
+    this.app.messages.notify(`Wired chip ${chipLabel(from)} to ${what} as ${wireName(d, wire)}${replaced ? `, in place of ${replaced}` : ''}${longer(wire)}.`);
     this.app.selModel.current = { kind: 'chip', id: from };
     this.app.designChanged();
+  }
+
+  /** A new wire from chip `from` to `end`, long enough to reach it (null if either end is not there). */
+  private wireTo(from: number, end: DWireEnd): DWire | null {
+    const d = this.app.doc.design;
+    const chip = d.chips?.find((c) => c.id === from);
+    const wire: DWire = { id: nextId(d.wires ?? []), chip: from, to: end, length: WIRE_LENGTH };
+    const [a, b] = [chip && chipAnchor(d, chip), wireEndAnchor(d, wire)];
+    if (!a || !b) return null;
+    const [p, q] = [anchorAt(a, this.app.locate.pose), anchorAt(b, this.app.locate.pose)];
+    const dist = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    if (dist * 1.25 > WIRE_LENGTH) wire.length = Math.ceil(dist * 12.5) / 10; // a quarter longer than the distance, to the next 10 cm
+    return wire;
   }
 
   /**

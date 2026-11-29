@@ -58,6 +58,34 @@ export interface BeamAnalysisApp {
   readonly sim: Simulator | null;
 }
 
+/** How bars are drawn bent, as last chosen: whether, how many times larger, and the beams' E (Pa) and I (m⁴). */
+function savedDeflection(): { on: boolean; scale: number; E: number; I: number } {
+  const out = { on: false, scale: 100, E: 200e9, I: 1e-8 };
+  try {
+    const v = JSON.parse(localStorage.getItem(DEFLECT_KEY) ?? '');
+    if (typeof v.on === 'boolean') out.on = v.on;
+    for (const k of ['scale', 'E', 'I'] as const) if (Number.isFinite(v[k]) && v[k] > 0) out[k] = v[k];
+  } catch {
+    /* the defaults */
+  }
+  return out;
+}
+
+/** How bars are coloured by their internal forces, as last chosen; else not at all. */
+function savedColour(): BeamColour {
+  const out: BeamColour = { q: 'off', mode: 'max', scale: 'now', fixed: {} };
+  try {
+    const v = JSON.parse(localStorage.getItem(BEAM_COLOUR_KEY) ?? '');
+    if (['off', 'N', 'V', 'M'].includes(v.q)) out.q = v.q;
+    if (['max', 'dist'].includes(v.mode)) out.mode = v.mode;
+    if (['now', 'run', 'set'].includes(v.scale)) out.scale = v.scale;
+    for (const k of ['N', 'V', 'M'] as BeamQ[]) if (Number.isFinite(v.fixed?.[k]) && v.fixed[k] > 0) out.fixed[k] = v.fixed[k];
+  } catch {
+    /* the defaults */
+  }
+  return out;
+}
+
 /** Internal forces, deflection and the beam colouring, now and as the side panel sets them. */
 export class BeamAnalysis {
   readonly cache: Map<number, { t: number; d: BeamView | null; }>;
@@ -76,17 +104,7 @@ export class BeamAnalysis {
 
   constructor(private readonly app: BeamAnalysisApp) {
     this.cache = new Map<number, { t: number; d: BeamView | null }>();
-    this.deflect = (() => {
-      const out = { on: false, scale: 100, E: 200e9, I: 1e-8 };
-      try {
-        const v = JSON.parse(localStorage.getItem(DEFLECT_KEY) ?? '');
-        if (typeof v.on === 'boolean') out.on = v.on;
-        for (const k of ['scale', 'E', 'I'] as const) if (Number.isFinite(v[k]) && v[k] > 0) out[k] = v[k];
-      } catch {
-        /* the defaults */
-      }
-      return out;
-    })();
+    this.deflect = savedDeflection();
     {
       const box = $<HTMLInputElement>('#deflect');
       const scale = $<HTMLInputElement>('#deflect-scale');
@@ -115,19 +133,7 @@ export class BeamAnalysis {
       num(E, (v) => (this.deflect.E = v * 1e9)); // GPa
       num(I, (v) => (this.deflect.I = v * 1e-8)); // cm⁴
     }
-    this.colour = (() => {
-      const out: BeamColour = { q: 'off', mode: 'max', scale: 'now', fixed: {} };
-      try {
-        const v = JSON.parse(localStorage.getItem(BEAM_COLOUR_KEY) ?? '');
-        if (['off', 'N', 'V', 'M'].includes(v.q)) out.q = v.q;
-        if (['max', 'dist'].includes(v.mode)) out.mode = v.mode;
-        if (['now', 'run', 'set'].includes(v.scale)) out.scale = v.scale;
-        for (const k of ['N', 'V', 'M'] as BeamQ[]) if (Number.isFinite(v.fixed?.[k]) && v.fixed[k] > 0) out.fixed[k] = v.fixed[k];
-      } catch {
-        /* the defaults */
-      }
-      return out;
-    })();
+    this.colour = savedColour();
     this.qBox = $<HTMLElement>('#beam-q');
     this.modeBox = $<HTMLElement>('#beam-mode');
     this.scaleBox = $<HTMLElement>('#beam-scale-mode');
@@ -136,23 +142,29 @@ export class BeamAnalysis {
     for (const [box, field] of [[this.qBox, 'q'], [this.modeBox, 'mode'], [this.scaleBox, 'scale']] as const)
       box.addEventListener('click', (e) => {
         const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-v]');
-        if (!b) return;
-        (this.colour as unknown as Record<string, string>)[field] = b.dataset.v!;
-        if (field === 'q') this.colourPeak = 0; // another force: its own scale
-        // a set scale starts from what is red now, the first time for each force
-        const q = this.colour.q;
-        if (this.colour.scale === 'set' && q !== 'off' && this.colour.fixed[q] === undefined && this.colourScale > 0 && field !== 'q') this.colour.fixed[q] = +this.colourScale.toPrecision(3);
-        this.saveColour();
-        this.showColour();
-        this.app.sfx('select');
+        if (b) this.chooseColour(field, b.dataset.v!);
       });
-    this.scaleInput.addEventListener('change', () => {
-      const v = parseFloat(this.scaleInput.value);
-      if (this.colour.q === 'off' || !Number.isFinite(v) || v <= 0) return;
-      this.colour.fixed[this.colour.q] = v;
-      this.saveColour();
-    });
+    this.scaleInput.addEventListener('change', () => this.setColourScale(parseFloat(this.scaleInput.value)));
     this.showColour();
+  }
+
+  /** A choice of the bars' colouring: which force, how (its peak or along the bar), and on what scale. */
+  private chooseColour(field: 'q' | 'mode' | 'scale', v: string) {
+    (this.colour as unknown as Record<string, string>)[field] = v;
+    if (field === 'q') this.colourPeak = 0; // another force: its own scale
+    // a set scale starts from what is red now, the first time for each force
+    const q = this.colour.q;
+    if (field !== 'q' && this.colour.scale === 'set' && q !== 'off' && this.colour.fixed[q] === undefined && this.colourScale > 0) this.colour.fixed[q] = +this.colourScale.toPrecision(3);
+    this.saveColour();
+    this.showColour();
+    this.app.sfx('select');
+  }
+
+  /** The size that shows red, set by hand for the force shown. */
+  private setColourScale(v: number) {
+    if (this.colour.q === 'off' || !Number.isFinite(v) || v <= 0) return;
+    this.colour.fixed[this.colour.q] = v;
+    this.saveColour();
   }
 
   /** Bar `link`'s internal forces and deflection now (the latest recorded frame), cached for the frame. */

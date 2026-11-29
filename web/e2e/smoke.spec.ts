@@ -585,10 +585,9 @@ test('opening a training run and replaying a recorded episode', async ({ page })
   await expect(page.locator('#hint')).toContainText('Policy best is on chip C1');
   expect(await lab(page, (l) => l.design.chips![0].program?.kind)).toBe('policy');
   await page.keyboard.press('Space');
-  await page.waitForTimeout(600);
+  // it swings, driven by the policy from rest (soon: later under a full parallel run)
+  await expect.poll(() => lab(page, (l) => Math.abs(l.sim ? l.sim.qd[0] : 0)), { timeout: 10_000 }).toBeGreaterThan(0.05);
   expect(await lab(page, (l) => l.simError)).toBeNull();
-  const omega = await lab(page, (l) => (l.sim ? l.sim.qd[0] : 0));
-  expect(Math.abs(omega)).toBeGreaterThan(0.05); // it swings, driven by the policy from rest
   expect(errors).toEqual([]);
 });
 

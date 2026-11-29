@@ -134,13 +134,25 @@ export class SelectTool implements Tool {
   private pickAt(w: Vec, sp: Vec): { choice: Selection | 'ground' | null; again: boolean } {
     const under = this.app.locate.allAt(w);
     const key = under.map((x) => (x === 'ground' ? 'ground' : `${x.kind}:${x.id}`)).join(',');
-    const again = this.lastPick !== null && this.lastPick.under === key && Math.hypot(sp[0] - this.lastPick.at[0], sp[1] - this.lastPick.at[1]) < 6;
+    const again = this.sameSpot(sp, key);
     this.lastPick = { at: sp, under: key };
-    const sel = this.app.selModel.current;
-    const current = this.app.groundEd.selected && !sel ? under.indexOf('ground') : under.findIndex((x) => x !== 'ground' && x.kind === sel?.kind && x.id === sel.id);
-    const choice = under.length === 0 ? null : again && current >= 0 && under.length > 1 ? under[(current + 1) % under.length] : under[0];
+    const current = this.currentIn(under);
+    const choice = under.length === 0 ? null : again && current >= 0 ? under[(current + 1) % under.length] : under[0];
     if (choice && under.length > 1) this.app.messages.notify(`${this.app.locate.pickName(choice)}: ${under.indexOf(choice) + 1} of ${under.length} here (click again in the same spot for the next).`);
     return { choice, again };
+  }
+
+  /** Whether a click at sp is in the same place as the last, with the same things under it (`under`). */
+  private sameSpot(sp: Vec, under: string): boolean {
+    const last = this.lastPick;
+    return last !== null && last.under === under && Math.hypot(sp[0] - last.at[0], sp[1] - last.at[1]) < 6;
+  }
+
+  /** Where what is selected now is among the things `under` a click (−1: not there). */
+  private currentIn(under: (Selection | 'ground')[]): number {
+    const sel = this.app.selModel.current;
+    if (this.app.groundEd.selected && !sel) return under.indexOf('ground');
+    return under.findIndex((x) => x !== 'ground' && x.kind === sel?.kind && x.id === sel.id);
   }
 
   /** The ground itself selected, showing its waypoints. */

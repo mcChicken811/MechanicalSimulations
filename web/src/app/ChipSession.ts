@@ -11,7 +11,7 @@
 import type { Cue } from '../audio/sound';
 import { ChipBank, type ChipEvent, type ChipStatus } from '../mechanics/chips/ChipBank';
 import type { ChipError, ChipGraph, ChipRuntime, CompiledProgram, KeyEvent } from '../mechanics/chips/runtime';
-import { chipLabel, type Design, wireName } from '../mechanics/model';
+import { chipLabel, type DChip, type Design, wireName } from '../mechanics/model';
 import { compileProgram, listensToKeyboard, policyDoc, runsInPython } from '../programs/ChipProgram';
 import { blockContext } from '../programs/blocks/blocks';
 import { manifestOf } from '../mechanics/chips/topics';
@@ -122,17 +122,24 @@ export class ChipSession {
   /** "chips: 0.6× real time" when the programs hold the run back; blank otherwise. */
   realTimeText(): string {
     const s = this.app.session;
-    if (!this.bank || !this.python || !s.running || !s.sim || (this.app.design.chips ?? []).some((c) => this.bank!.status(c.id) === 'loading')) {
+    if (!this.timing()) {
       this.samples.length = 0;
       return '';
     }
     const now = performance.now() / 1000;
-    this.samples.push({ wall: now, t: s.sim.t, held: s.held });
+    this.samples.push({ wall: now, t: s.sim!.t, held: s.held });
     while (this.samples.length > 2 && now - this.samples[1].wall > 2) this.samples.shift();
     const first = this.samples[0];
     if (now - first.wall < 1 || !this.samples.some((x) => x.held)) return '';
-    const f = (s.sim.t - first.t) / ((now - first.wall) * this.app.speed);
+    const f = (s.sim!.t - first.t) / ((now - first.wall) * this.app.speed);
     return f < 0.95 ? `chips: <b>${f.toFixed(f < 0.1 ? 2 : 1)}×</b> real time` : '';
+  }
+
+  /** Whether the run's pace is being measured: Python chips running, none still loading. */
+  private timing(): boolean {
+    const s = this.app.session;
+    if (!this.bank || !this.python || !s.running || !s.sim) return false;
+    return !(this.app.design.chips ?? []).some((c) => this.bank!.status(c.id) === 'loading');
   }
 
   private start() {
@@ -146,13 +153,15 @@ export class ChipSession {
     this.bank = new ChipBank(d, sim, this.runtime, programs);
     this.bank.on((e) => this.shown(e));
     this.graphs.clear();
-    for (const ch of d.chips ?? []) {
-      // a policy is one node: what it observes in, what it commands out, at every tick
-      const doc = ch.program?.kind === 'policy' && programs.has(ch.id) ? policyDoc(ch.program) : null;
-      if (doc) this.setGraph({ chip: ch.id, nodes: [{ name: 'policy', subscribes: [...new Set(doc.observations.map((o) => o.topic))], publishes: doc.actions.map((a) => a.topic), timers: [] }] });
-    }
+    for (const ch of d.chips ?? []) this.policyGraph(ch, programs);
     this.app.session.gate = this.bank;
     this.loadingChanged();
+  }
+
+  /** A policy's ROS graph, known before it runs: one node, what it observes in, what it commands out, at every tick. */
+  private policyGraph(ch: DChip, programs: Map<number, unknown>) {
+    const doc = ch.program?.kind === 'policy' && programs.has(ch.id) ? policyDoc(ch.program) : null;
+    if (doc) this.setGraph({ chip: ch.id, nodes: [{ name: 'policy', subscribes: [...new Set(doc.observations.map((o) => o.topic))], publishes: doc.actions.map((a) => a.topic), timers: [] }] });
   }
 
   /** Tell the cursor when the run starts or stops waiting for the chips' Python to load. */
@@ -244,31 +253,33 @@ export class ChipSession {
 
   /** What happened to the chips, shown on the page. */
   private shown(e: ChipEvent) {
-    const d = this.app.design;
     if (e.kind === 'status') this.loadingChanged();
-    if (e.kind === 'wire-snapped') {
-      const names = e.wires.flatMap((id) => {
-        const w = d.wires?.find((x) => x.id === id);
-        return w ? [`${wireName(d, w)} of chip ${chipLabel(w.chip)}`] : [];
-      });
-      const one = e.wires.length === 1;
-      this.app.messages.notify(`Wire ${names.join(' and ')} snapped: stretched past ${one ? 'its' : 'their'} length. Nothing passes along ${one ? 'it' : 'them'} until Reset.`);
-      this.app.sfx('snap');
-      for (const chip of new Set(e.wires.flatMap((id) => d.wires?.find((x) => x.id === id)?.chip ?? []))) this.app.graphChanged(chip);
-    } else if (e.kind === 'graph') {
-      this.setGraph(e.graph);
-    } else if (e.kind === 'log') {
-      this.say(e.log.chip, { level: e.log.level, text: e.log.text });
-    } else if (e.kind === 'error') {
-      const err = e.error;
-      this.say(err.chip, ...(err.traceback || err.message).trimEnd().split('\n').map((text) => ({ level: 'error' as const, text })));
-      this.app.programStopped(err);
-      const where = err.line ? ` at line ${err.line}` : err.block ? ' in a block (marked in Edit blocks…)' : '';
-      if (err.stuck) {
-        this.app.session.pause();
-        this.app.messages.notify(`Chip ${chipLabel(err.chip)}'s program stopped: ${err.message}. The run is paused; Reset, then Play, starts the programs again.`, 'error');
-      } else this.app.messages.notify(`Chip ${chipLabel(err.chip)}'s program stopped${where}: ${err.message}. What it drives is cut off.`);
-      this.app.sfx('error');
-    }
+    else if (e.kind === 'wire-snapped') this.wiresSnapped(e.wires);
+    else if (e.kind === 'graph') this.setGraph(e.graph);
+    else if (e.kind === 'log') this.say(e.log.chip, { level: e.log.level, text: e.log.text });
+    else if (e.kind === 'error') this.crashed(e.error);
+  }
+
+  /** Wires snapped: said, heard, and their chips' graphs redrawn. */
+  private wiresSnapped(wires: readonly number[]) {
+    const d = this.app.design;
+    const wire = (id: number) => d.wires?.find((x) => x.id === id);
+    const names = wires.flatMap((id) => (wire(id) ? [`${wireName(d, wire(id)!)} of chip ${chipLabel(wire(id)!.chip)}`] : []));
+    const one = wires.length === 1;
+    this.app.messages.notify(`Wire ${names.join(' and ')} snapped: stretched past ${one ? 'its' : 'their'} length. Nothing passes along ${one ? 'it' : 'them'} until Reset.`);
+    this.app.sfx('snap');
+    for (const chip of new Set(wires.flatMap((id) => wire(id)?.chip ?? []))) this.app.graphChanged(chip);
+  }
+
+  /** A chip's program stopped: its traceback in its console, and said; a stuck one pauses the run. */
+  private crashed(err: ChipError) {
+    this.say(err.chip, ...(err.traceback || err.message).trimEnd().split('\n').map((text) => ({ level: 'error' as const, text })));
+    this.app.programStopped(err);
+    const where = err.line ? ` at line ${err.line}` : err.block ? ' in a block (marked in Edit blocks…)' : '';
+    if (err.stuck) {
+      this.app.session.pause();
+      this.app.messages.notify(`Chip ${chipLabel(err.chip)}'s program stopped: ${err.message}. The run is paused; Reset, then Play, starts the programs again.`, 'error');
+    } else this.app.messages.notify(`Chip ${chipLabel(err.chip)}'s program stopped${where}: ${err.message}. What it drives is cut off.`);
+    this.app.sfx('error');
   }
 }
