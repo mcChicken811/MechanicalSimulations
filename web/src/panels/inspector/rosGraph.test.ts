@@ -45,4 +45,12 @@ describe('a chip’s ROS graph', () => {
     const loop = rosGraphSvg([{ name: 'a', publishes: ['x'], subscribes: ['y'], timers: [] }, { name: 'b', publishes: ['y'], subscribes: ['x'], timers: [] }], [], 200);
     expect(placed(loop).size).toBe(4);
   });
+
+  it('wraps a wide layer to the width, and draws the same graph the same way', () => {
+    const many = Array.from({ length: 6 }, (_, i) => ({ name: `node_${i}`, publishes: [`out_${i}`], subscribes: ['bar_1/state'], timers: i % 2 ? [0.01, 0.1] : [] }));
+    const wrapped = rosGraphSvg(many, topics, 240);
+    expect(new Set([...placed(wrapped).values()].map((v) => v.y)).size).toBeGreaterThan(3); // more rows than layers
+    expect(wrapped).toMatchSnapshot();
+    expect(svg).toMatchSnapshot();
+  });
 });

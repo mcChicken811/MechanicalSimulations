@@ -10,7 +10,7 @@
  *
  * @module
  */
-import { propellerInertia, type Design } from '../mechanics/model';
+import { propellerInertia, type Design, type DGear, type DLink } from '../mechanics/model';
 import type { NumericSystem } from '../mechanics/simulate';
 
 type Vec = [number, number];
@@ -128,114 +128,140 @@ const noNegZero = (s: string) => (/^-0\.?0*$/.test(s) ? s.slice(1) : s);
 const DEG = 180 / Math.PI;
 const NaNv: Vec = [NaN, NaN];
 
+/** A rigid body as measured: its mass, inertia about G, centre of mass G and its velocity, its angle and rate, a 3D rotation energy if it has one, and its angle's symbol. */
+interface Body {
+  m: number;
+  I: (s: StateAt) => number;
+  G: (s: StateAt) => Vec;
+  vG: (s: StateAt) => Vec;
+  th: (s: StateAt) => number;
+  w: (s: StateAt) => number;
+  extraT?: (s: StateAt) => number;
+  turn: string;
+}
+
+/** A joint's quantities: its place and velocity, and with a mass its momentum and energies. */
+function pointMeasures(d: Design, id: number, g: number): Measure[] {
+  const p = d.points.find((x) => x.id === id);
+  if (!p) return [];
+  const m = p.mass;
+  const r = (s: StateAt) => s.point(id) ?? NaNv;
+  const v = (s: StateAt) => s.velocity(id) ?? NaNv;
+  const out: Measure[] = [
+    { key: 'x', sym: 'x', name: 'x position', unit: 'm', value: (s) => r(s)[0] },
+    { key: 'y', sym: 'y', name: 'y position', unit: 'm', value: (s) => r(s)[1] },
+    { key: 'vx', sym: 'ẋ', name: 'x velocity', unit: 'm/s', value: (s) => v(s)[0] },
+    { key: 'vy', sym: 'ẏ', name: 'y velocity', unit: 'm/s', value: (s) => v(s)[1] },
+    { key: 'speed', sym: '|v|', name: 'speed', unit: 'm/s', value: (s) => Math.hypot(...v(s)) },
+  ];
+  if (m > 0)
+    out.push(
+      { key: 'px', sym: 'p<sub>x</sub>', name: 'x momentum', unit: 'N·s', value: (s) => m * v(s)[0] },
+      { key: 'py', sym: 'p<sub>y</sub>', name: 'y momentum', unit: 'N·s', value: (s) => m * v(s)[1] },
+      { key: 'LO', sym: 'L<sub>O</sub>', name: 'angular momentum about the origin', unit: 'N·m·s', value: (s) => m * (r(s)[0] * v(s)[1] - r(s)[1] * v(s)[0]) },
+      { key: 'T', sym: 'T', name: 'kinetic energy', unit: 'J', value: (s) => 0.5 * m * (v(s)[0] ** 2 + v(s)[1] ** 2) },
+      { key: 'V', sym: 'V<sub>g</sub>', name: 'gravitational potential energy', unit: 'J', value: (s) => m * g * r(s)[1] },
+    );
+  return out;
+}
+
+/** A spring's quantities: its length, rate of stretch, extension (a cable's never below 0), force and energy. */
+function springMeasures(d: Design, id: number): Measure[] {
+  const sp = d.springs.find((x) => x.id === id);
+  if (!sp) return [];
+  const len = (s: StateAt) => {
+    const [a, b] = [s.point(sp.a), s.point(sp.b)];
+    return a && b ? Math.hypot(b[0] - a[0], b[1] - a[1]) : NaN;
+  };
+  const ext = (s: StateAt) => {
+    const e = len(s) - sp.rest;
+    return sp.tensionOnly ? Math.max(0, e) : e;
+  };
+  const rate = (s: StateAt) => {
+    const [a, b, va, vb] = [s.point(sp.a), s.point(sp.b), s.velocity(sp.a) ?? [0, 0], s.velocity(sp.b) ?? [0, 0]];
+    if (!a || !b) return NaN;
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    return ((b[0] - a[0]) * (vb[0] - va[0]) + (b[1] - a[1]) * (vb[1] - va[1])) / L;
+  };
+  return [
+    { key: 'len', sym: 'ℓ', name: 'length', unit: 'm', value: len },
+    { key: 'rate', sym: 'ℓ̇', name: 'rate of stretch', unit: 'm/s', value: rate },
+    { key: 'ext', sym: 'ℓ − ℓ<sub>0</sub>', name: sp.tensionOnly ? 'stretch (slack is 0)' : 'extension', unit: 'm', value: ext },
+    { key: 'F', sym: 'F', name: 'tension (+) or push (−)', unit: 'N', value: (s) => sp.k * ext(s) },
+    { key: 'Ve', sym: 'V<sub>e</sub>', name: 'elastic potential energy', unit: 'J', value: (s) => 0.5 * sp.k * ext(s) ** 2 },
+  ];
+}
+
+/** A bar as a rigid body, from its ends. */
+function linkBody(l: DLink): Body {
+  const ends = (s: StateAt) => [s.point(l.a) ?? NaNv, s.point(l.b) ?? NaNv, s.velocity(l.a) ?? NaNv, s.velocity(l.b) ?? NaNv] as const;
+  return {
+    m: l.mass,
+    I: (s) => {
+      const [a, b] = ends(s);
+      return (l.mass * ((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2)) / 12;
+    },
+    G: (s) => {
+      const [a, b] = ends(s);
+      return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    },
+    vG: (s) => {
+      const [, , va, vb] = ends(s);
+      return [(va[0] + vb[0]) / 2, (va[1] + vb[1]) / 2];
+    },
+    th: (s) => {
+      const [a, b] = ends(s);
+      return Math.atan2(b[1] - a[1], b[0] - a[0]);
+    },
+    w: (s) => {
+      // ω = (r_ab × v_ab) / |r_ab|²
+      const [a, b, va, vb] = ends(s);
+      const [dx, dy, dvx, dvy] = [b[0] - a[0], b[1] - a[1], vb[0] - va[0], vb[1] - va[1]];
+      return (dx * dvy - dy * dvx) / (dx * dx + dy * dy || 1);
+    },
+    turn: 'θ',
+  };
+}
+
+/** A gear, wheel or propeller as a rigid body (a propeller's rotation energy in its 3D form). */
+function gearBody(gr: DGear, id: number): Body {
+  const prop = gr.propeller;
+  const inertia = prop ? propellerInertia(gr) : null;
+  return {
+    m: gr.mass,
+    I: () => (inertia ? inertia.I3 : 0.5 * gr.mass * gr.radius * gr.radius),
+    G: (s) => s.point(gr.center) ?? NaNv,
+    vG: (s) => s.velocity(gr.center) ?? NaNv,
+    th: (s) => s.gearAngle(id) + (prop ? prop.angle : 0),
+    w: (s) => s.gearRate(id),
+    turn: prop ? 'θ' : 'φ',
+    // a propeller's rotation energy in its 3D form: ½ (I₁ φ̇² + (I₂ sin²φ + I₃ cos²φ) θ̇²)
+    extraT: inertia
+      ? (s) => {
+          const [phi, phid] = s.spin(id);
+          const w = s.gearRate(id);
+          return 0.5 * (inertia.I1 * phid * phid + (inertia.I2 * Math.sin(phi) ** 2 + inertia.I3 * Math.cos(phi) ** 2) * w * w);
+        }
+      : undefined,
+  };
+}
+
 /** The quantities measured on a part (kind, id), with gravity g (m/s²). */
 export function measuresOf(d: Design, kind: 'point' | 'link' | 'spring' | 'gear', id: number, g: number): Measure[] {
-  if (kind === 'point') {
-    const p = d.points.find((x) => x.id === id);
-    if (!p) return [];
-    const m = p.mass;
-    const r = (s: StateAt) => s.point(id) ?? NaNv;
-    const v = (s: StateAt) => s.velocity(id) ?? NaNv;
-    const out: Measure[] = [
-      { key: 'x', sym: 'x', name: 'x position', unit: 'm', value: (s) => r(s)[0] },
-      { key: 'y', sym: 'y', name: 'y position', unit: 'm', value: (s) => r(s)[1] },
-      { key: 'vx', sym: 'ẋ', name: 'x velocity', unit: 'm/s', value: (s) => v(s)[0] },
-      { key: 'vy', sym: 'ẏ', name: 'y velocity', unit: 'm/s', value: (s) => v(s)[1] },
-      { key: 'speed', sym: '|v|', name: 'speed', unit: 'm/s', value: (s) => Math.hypot(...v(s)) },
-    ];
-    if (m > 0)
-      out.push(
-        { key: 'px', sym: 'p<sub>x</sub>', name: 'x momentum', unit: 'N·s', value: (s) => m * v(s)[0] },
-        { key: 'py', sym: 'p<sub>y</sub>', name: 'y momentum', unit: 'N·s', value: (s) => m * v(s)[1] },
-        { key: 'LO', sym: 'L<sub>O</sub>', name: 'angular momentum about the origin', unit: 'N·m·s', value: (s) => m * (r(s)[0] * v(s)[1] - r(s)[1] * v(s)[0]) },
-        { key: 'T', sym: 'T', name: 'kinetic energy', unit: 'J', value: (s) => 0.5 * m * (v(s)[0] ** 2 + v(s)[1] ** 2) },
-        { key: 'V', sym: 'V<sub>g</sub>', name: 'gravitational potential energy', unit: 'J', value: (s) => m * g * r(s)[1] },
-      );
-    return out;
-  }
-  if (kind === 'spring') {
-    const sp = d.springs.find((x) => x.id === id);
-    if (!sp) return [];
-    const len = (s: StateAt) => {
-      const [a, b] = [s.point(sp.a), s.point(sp.b)];
-      return a && b ? Math.hypot(b[0] - a[0], b[1] - a[1]) : NaN;
-    };
-    const ext = (s: StateAt) => {
-      const e = len(s) - sp.rest;
-      return sp.tensionOnly ? Math.max(0, e) : e;
-    };
-    const rate = (s: StateAt) => {
-      const [a, b, va, vb] = [s.point(sp.a), s.point(sp.b), s.velocity(sp.a) ?? [0, 0], s.velocity(sp.b) ?? [0, 0]];
-      if (!a || !b) return NaN;
-      const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-      return ((b[0] - a[0]) * (vb[0] - va[0]) + (b[1] - a[1]) * (vb[1] - va[1])) / L;
-    };
-    return [
-      { key: 'len', sym: 'ℓ', name: 'length', unit: 'm', value: len },
-      { key: 'rate', sym: 'ℓ̇', name: 'rate of stretch', unit: 'm/s', value: rate },
-      { key: 'ext', sym: 'ℓ − ℓ<sub>0</sub>', name: sp.tensionOnly ? 'stretch (slack is 0)' : 'extension', unit: 'm', value: ext },
-      { key: 'F', sym: 'F', name: 'tension (+) or push (−)', unit: 'N', value: (s) => sp.k * ext(s) },
-      { key: 'Ve', sym: 'V<sub>e</sub>', name: 'elastic potential energy', unit: 'J', value: (s) => 0.5 * sp.k * ext(s) ** 2 },
-    ];
-  }
-  // a rigid body: centre of mass G, its angle, their rates, mass m and inertia about G
-  let body: { m: number; I: (s: StateAt) => number; G: (s: StateAt) => Vec; vG: (s: StateAt) => Vec; th: (s: StateAt) => number; w: (s: StateAt) => number; extraT?: (s: StateAt) => number; turn: string } | null = null;
-  const extra: Measure[] = [];
+  if (kind === 'point') return pointMeasures(d, id, g);
+  if (kind === 'spring') return springMeasures(d, id);
   if (kind === 'link') {
     const l = d.links.find((x) => x.id === id);
-    if (!l) return [];
-    const ends = (s: StateAt) => [s.point(l.a) ?? NaNv, s.point(l.b) ?? NaNv, s.velocity(l.a) ?? NaNv, s.velocity(l.b) ?? NaNv] as const;
-    body = {
-      m: l.mass,
-      I: (s) => {
-        const [a, b] = ends(s);
-        return (l.mass * ((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2)) / 12;
-      },
-      G: (s) => {
-        const [a, b] = ends(s);
-        return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-      },
-      vG: (s) => {
-        const [, , va, vb] = ends(s);
-        return [(va[0] + vb[0]) / 2, (va[1] + vb[1]) / 2];
-      },
-      th: (s) => {
-        const [a, b] = ends(s);
-        return Math.atan2(b[1] - a[1], b[0] - a[0]);
-      },
-      w: (s) => {
-        // ω = (r_ab × v_ab) / |r_ab|²
-        const [a, b, va, vb] = ends(s);
-        const [dx, dy, dvx, dvy] = [b[0] - a[0], b[1] - a[1], vb[0] - va[0], vb[1] - va[1]];
-        return (dx * dvy - dy * dvx) / (dx * dx + dy * dy || 1);
-      },
-      turn: 'θ',
-    };
-  } else {
-    const gr = d.gears.find((x) => x.id === id);
-    if (!gr) return [];
-    const prop = gr.propeller;
-    const inertia = prop ? propellerInertia(gr) : null;
-    body = {
-      m: gr.mass,
-      I: () => (inertia ? inertia.I3 : 0.5 * gr.mass * gr.radius * gr.radius),
-      G: (s) => s.point(gr.center) ?? NaNv,
-      vG: (s) => s.velocity(gr.center) ?? NaNv,
-      th: (s) => s.gearAngle(id) + (prop ? prop.angle : 0),
-      w: (s) => s.gearRate(id),
-      turn: prop ? 'θ' : 'φ',
-      // a propeller's rotation energy in its 3D form: ½ (I₁ φ̇² + (I₂ sin²φ + I₃ cos²φ) θ̇²)
-      extraT: inertia
-        ? (s) => {
-            const [phi, phid] = s.spin(id);
-            const w = s.gearRate(id);
-            return 0.5 * (inertia.I1 * phid * phid + (inertia.I2 * Math.sin(phi) ** 2 + inertia.I3 * Math.cos(phi) ** 2) * w * w);
-          }
-        : undefined,
-    };
-    if (prop) extra.push({ key: 'spin', sym: 'φ̇', name: 'blade spin rate', unit: 'rpm', value: (s) => (s.spin(id)[1] * 60) / (2 * Math.PI) });
+    return l ? bodyMeasures(linkBody(l), 'angle', [], g) : [];
   }
-  const B = body;
+  const gr = d.gears.find((x) => x.id === id);
+  if (!gr) return [];
+  const spin: Measure[] = gr.propeller ? [{ key: 'spin', sym: 'φ̇', name: 'blade spin rate', unit: 'rpm', value: (s) => (s.spin(id)[1] * 60) / (2 * Math.PI) }] : [];
+  return bodyMeasures(gearBody(gr, id), gr.propeller ? 'hub yaw' : 'turn since the drawing', spin, g);
+}
+
+/** A rigid body's quantities: its centre of mass, angle (named `angleName`), their rates, `extra`, momenta and energies. */
+function bodyMeasures(B: Body, angleName: string, extra: Measure[], g: number): Measure[] {
   const T = (s: StateAt) => {
     const v = B.vG(s);
     return 0.5 * B.m * (v[0] ** 2 + v[1] ** 2) + (B.extraT ? B.extraT(s) : 0.5 * B.I(s) * B.w(s) ** 2);
@@ -243,7 +269,7 @@ export function measuresOf(d: Design, kind: 'point' | 'link' | 'spring' | 'gear'
   return [
     { key: 'xG', sym: 'x<sub>G</sub>', name: 'centre of mass, x', unit: 'm', value: (s) => B.G(s)[0] },
     { key: 'yG', sym: 'y<sub>G</sub>', name: 'centre of mass, y', unit: 'm', value: (s) => B.G(s)[1] },
-    { key: 'th', sym: B.turn, name: kind === 'link' ? 'angle' : d.gears.find((x) => x.id === id)?.propeller ? 'hub yaw' : 'turn since the drawing', unit: '°', angle: true, value: (s) => B.th(s) * DEG },
+    { key: 'th', sym: B.turn, name: angleName, unit: '°', angle: true, value: (s) => B.th(s) * DEG },
     { key: 'vx', sym: 'ẋ<sub>G</sub>', name: 'velocity of G, x', unit: 'm/s', value: (s) => B.vG(s)[0] },
     { key: 'vy', sym: 'ẏ<sub>G</sub>', name: 'velocity of G, y', unit: 'm/s', value: (s) => B.vG(s)[1] },
     { key: 'w', sym: `${B.turn}̇`, name: 'angular velocity', unit: '°/s', value: (s) => B.w(s) * DEG },

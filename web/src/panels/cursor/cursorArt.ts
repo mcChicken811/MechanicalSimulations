@@ -97,24 +97,19 @@ export function cursorArt(form: CursorForm, icon: ToolIcon | null, ink: CursorIn
     return { svg: toolSvg(tool, icon, ink), hot: DRAWING.has(tool) ? CROSS_HOT : ARROW_HOT };
   }
   const shape = form as CursorShape;
-  switch (shape) {
-    case 'arrow':
-      return { svg: toolSvg('select', null, ink), hot: ARROW_HOT };
-    case 'copy':
-      return { svg: toolSvg('select', PLUS_ICON, ink, true), hot: ARROW_HOT };
-    case 'move':
-    case 'text':
-    case 'ew-resize':
-    case 'ns-resize':
-    case 'nwse-resize':
-    case 'cross':
-      return { svg: linesSvg(LINES[shape].d, ink), hot: LINES[shape].hot };
-    case 'loading':
-      return { svg: wheelSvg(ink, frame), hot: [16, 16] };
-    default:
-      return { svg: handSvg(shape, ink), hot: HANDS[shape].hot };
-  }
+  const own = SHAPE_ART[shape];
+  if (own) return own(ink, frame);
+  if (shape in LINES) return { svg: linesSvg(LINES[shape as keyof typeof LINES].d, ink), hot: LINES[shape as keyof typeof LINES].hot };
+  const hand = shape as keyof typeof HANDS;
+  return { svg: handSvg(hand, ink), hot: HANDS[hand].hot };
 }
+
+/** The forms drawn their own way: the arrow, the arrow with a plus (a copy), the loading wheel. */
+const SHAPE_ART: Partial<Record<CursorShape, (ink: CursorInk, frame: number) => CursorArt>> = {
+  arrow: (ink) => ({ svg: toolSvg('select', null, ink), hot: ARROW_HOT }),
+  copy: (ink) => ({ svg: toolSvg('select', PLUS_ICON, ink, true), hot: ARROW_HOT }),
+  loading: (ink, frame) => ({ svg: wheelSvg(ink, frame), hot: [16, 16] }),
+};
 
 const svgOf = (inner: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">${inner}</svg>`;
 /** In pencil, a line is gone over twice. */

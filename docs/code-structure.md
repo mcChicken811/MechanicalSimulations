@@ -255,7 +255,7 @@ Sizes are lines of code.
 |---|---:|---|
 | `inspector/Inspector.ts` | 556 | Which section shows; a lever's, PID controller's and propeller's inspector; the measurements while it runs |
 | `inspector/JointSection.ts`, `BarSection.ts`, `SpringSection.ts`, `GearSection.ts`, `GroundSection.ts`, `GroupSection.ts`, `ChipSection.ts`, `WireSection.ts` | 38–223 | A section of the inspector per kind of part (a chip's with its program: new, upload, download, files, parameters, its ROS graph while it runs, console; and its wires; a wire's with its name and length) |
-| `inspector/rosGraph.ts` | 153 | A chip's ROS graph as SVG, as `rqt_graph` draws one: nodes as ovals, topics as boxes, arrows publisher → topic → subscriber; in layers top to bottom (what comes in, each node below what it reads, the commands last; cycles allowed), each layer ordered to cross less and wrapped to the width; each wire's topic with what it comes from or goes to, a snapped one broken, an unused one faint |
+| `inspector/rosGraph.ts` | 173 | A chip's ROS graph as SVG, as `rqt_graph` draws one: nodes as ovals, topics as boxes, arrows publisher → topic → subscriber; in layers top to bottom (what comes in, each node below what it reads, the commands last; cycles allowed), each layer ordered to cross less and wrapped to the width; each wire's topic with what it comes from or goes to, a snapped one broken, an unused one faint |
 | `program/BlockEditorView.ts` | 76 | The block editor (Blockly, `zelos`): the toolbox, the chip's wires in its dropdowns, the page's colours, the failed block marked |
 | `program/ProgramWindows.ts`, `program/ProgramWindow.ts` | 145, 256 | The chips' program windows, one per chip, in the drawing: each window's corner a point of the world, placed every frame as the view moves (its size in pixels), with a pointer to its chip; dragged by its title bar, resized from its corner, collapsed to its program's name (then scaled with the zoom, its normal size under the mouse); edits committed (one undo step) on Ctrl/⌘+S, on leaving it and on closing; the line or block where the program stopped; following undo |
 | `program/ProgramEditor.ts`, `program/CodeEditorView.ts` | 25, 103 | `ProgramEditor`, what a program window holds (named so as not to clash with CodeMirror's `EditorView`); the Python editor (CodeMirror 6): highlighting, Tab taking a suggestion or indenting by four spaces, long lines scrolled sideways, suggestions at once and on the page (not cut off by the window), the chip's topics completed in strings (and its own completions of fields and methods until Jedi is ready), the error's line marked |
@@ -274,7 +274,7 @@ Sizes are lines of code.
 | `cursor/Cursor.ts` | 66 | The drawing's cursor form, set by the code in charge (the input; the chips while Python loads: busy, the wheel page-wide, turned frame by frame); it decides nothing itself |
 | `cursor/cursorSet.ts` | 76 | The cursor set: every form's SVG as a CSS custom property, one block per drawing style, with its hotspot and a system cursor of the same meaning as fallback; installed and decoded at start; `cursorValue(form)`. The whole page names its forms from it (style.css; the graph panel from its code) |
 | `cursor/CursorLayer.ts` | 127 | Words beside the cursor, following the pointer: the tool's name when the tool changes while editing (out 3 s, then back in), what the page is busy with while it is; the toolbar's icons, names and keys |
-| `cursor/cursorArt.ts` | 183 | The cursors' pictures (32 px SVG) with where the click lands: each tool's (arrow or crosshair, its toolbar icon on a plate) and the shapes (arrow, pointing, open and closed hands, move, copy, text bar, two-headed arrows, crosshair, the loading wheel in eight frames), in the page's drawing style (plain, blueprint, pencil) |
+| `cursor/cursorArt.ts` | 178 | The cursors' pictures (32 px SVG) with where the click lands: each tool's (arrow or crosshair, its toolbar icon on a plate) and the shapes (arrow, pointing, open and closed hands, move, copy, text bar, two-headed arrows, crosshair, the loading wheel in eight frames), in the page's drawing style (plain, blueprint, pencil) |
 | `StatusBar.ts` | 164 | The status bar (a replay: which episode, how far through; the chips' real-time factor when their programs hold the run back) |
 | `GalleryController.ts` | 211 | The user's saved projects and the examples, as the gallery shows them |
 | `CommandPalette.ts` | 191 | The right-click list's generic entries, and opening it (on a part: its own entries first) |
@@ -384,7 +384,7 @@ Sizes are lines of code.
 | `panels/training/TrainingPanel.ts` | 278 | The Training panel: the run in brief, its learning curve (growing live on the server), its episodes to replay or check, its checkpoints to load onto the chip; on the server, the runs list, starting a run, Stop, Pause and Resume; the Training block's buttons |
 | `panels/training/SpecEditor.ts` | 295 | The spec editor: observations, commands, reward terms and endings (templates or expressions), episodes, variation, engine, algorithm and network, in forms; started on the server or saved |
 | `panels/training/specForm.ts` | 250 | The spec editor's form: reward terms and endings read from a spec's expressions (templates in order, else custom), each section's HTML (`SpecForm`), and a setter per plain control |
-| `panels/training/LearningCurve.ts` | 97 | The learning curve on a canvas: training returns by step, evaluations as dots |
+| `panels/training/LearningCurve.ts` | 127 | The learning curve on a canvas: training returns by step, evaluations as dots |
 
 ### `headless/`: the app without the page (Node)
 
@@ -405,10 +405,10 @@ Built into `web/dist/headless.mjs` by `npm run build` (`vite.headless.config.ts`
 | Module | Lines | Role |
 |---|---:|---|
 | `ui/presets.ts` | 1,347 | The example mechanisms and their descriptions (two with chips' Python programs, one with a block program) |
-| `ui/measure.ts` | 290 | What can be measured on a part, and values in engineering units |
+| `ui/measure.ts` | 316 | What can be measured on a part, and values in engineering units |
 | `ui/gallery.ts` | 408 | The gallery panel |
 | `ui/palette.ts` | 246 | The right-click search list |
-| `ui/eomPanel.ts`, `ui/eomLatex.ts` | 254, 151 | The equations panel, typeset in slices; a Derivation as LaTeX |
+| `ui/eomPanel.ts`, `ui/eomLatex.ts` | 254, 165 | The equations panel, typeset in slices; a Derivation as LaTeX |
 | `ui/autohide.ts` | 195 | Panels that slide away and come back; reports when the user leaves and truly comes back |
 | `ui/hideTiming.ts` | 198 | When a panel goes: `HideTiming`, fixed or `AdaptiveHideTiming` (rent-or-buy over the user's recent away times, kept by an `AwayStore`) |
 | `ui/messages.ts`, `ui/dialog.ts`, `ui/files.ts` (with folder picking), `ui/scrub.ts`, `ui/dom.ts` | 11–144 | The message bar, dialogs, files, number boxes, DOM helpers |
@@ -477,7 +477,7 @@ Test helpers live in `web/src/testing/` (left out of coverage): `canvas.ts`, a c
 | `headless/headless.test.ts` | 78 | An engine episode against the app's run of the same commands, bit for bit; frames split across chunks; a package from other physics refused |
 | `training/training.test.ts` | 61 | Recorded episodes read back and interpolated; runs from a zip: paths below the run's folder, a metrics line still being written, checkpoints |
 | `programs/python.test.ts`, `programs/programs.test.ts` | 406, 50 | The `rclpy` stand-in on a real Pyodide (in Node): the usual node template unchanged, timers and clocks, errors with their lines, what is refused, wire status, the keyboard (`/keyboard`, and the key blocks), the guide's example programs as written (`docs/chip-programs-guide.md`), the ROS graph reported at the first tick and when it changes, parameters and attached files, repeatable randomness; a Python controller moving the pendulum bit for bit as the same one in TypeScript; both examples' programs; a new program as made; block programs compiled with Blockly in Node and run (the arm's sweep, variables shared between events, loose blocks idle, errors on their blocks, a wire gone); trust, routing, the libraries' versions |
-| `panels/inspector/rosGraph.test.ts` | 48 | The graph's layers (what comes in, then each node below what it reads, the commands last), what the wires' topics connect to, snapped and unused topics, a cycle |
+| `panels/inspector/rosGraph.test.ts` | 56 | The graph's layers (what comes in, then each node below what it reads, the commands last), what the wires' topics connect to, snapped and unused topics, a cycle; a wide layer wrapped; the SVG drawn the same (snapshots) |
 | `app/ChipKeyboard.test.ts` | 23 | Keys named for programs; shortcuts with Option read by the physical key; which programs listen to the keyboard |
 | `programs/language/assist.test.ts` | 131 | Jedi's help on a real Pyodide (in Node; skipped if Jedi cannot be fetched): signatures with the parameter being typed and its description, messages' fields as signatures, hover on fields, variables, functions and modules, doc comments, completions with docs and private names hidden, the stubs matching the messages' modules |
 | `panels/program/program.test.ts` | 24 | Completing a chip's program: its topics in strings, fields and methods after a dot |
@@ -509,6 +509,7 @@ Test helpers live in `web/src/testing/` (left out of coverage): `canvas.ts`, a c
 | `programs/language/AssistWorkerCore.test.ts` | 26 | Jedi started once, a program's packages fetched, requests answered or refused before it starts |
 | `training/TrainingSpec.test.ts` | 46 | Reward shapes, the default spec, the spec's problems in order, parts named as the trainer names them |
 | `e2e/graphs.spec.ts` | 92 | The graph's mouse in the browser: the wheel, drags and double clicks on each axis and the plot, enlarged, phase plots built, turned and taken apart, a bar's diagram, while running; every energy figure on the status bar |
+| `panels/training/LearningCurve.test.ts` | 29 | A training run's curve: no metrics, the returns as a line and evaluations as dots (not a number: none), steps shortened, the legend; a flat curve |
 | `panels/side/validBackground.test.ts` | 118 | A background made safe: scenes, strength and animation checked, good layers kept and bad ones dropped, the drawing style by paper, the earlier single image |
 | `ui/eomPanel.test.ts` | 51 | The equations panel: an error, nothing drawn, progress slice by slice, every section, a long equation shown on demand |
 | `panels/inspector/JointSection.test.ts` | 28 | A rail's stops: each end's side of zero, blank for none, restitution clamped; set from text on a rail only |

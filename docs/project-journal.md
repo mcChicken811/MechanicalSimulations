@@ -372,6 +372,12 @@ Each bug with its symptom, its cause and the fix.
 
 ### Saturday 29 November: chips and training
 
+**18:50 · CRAP under 10 in the ROS graph, the measures, the cursors' pictures, the constraints' LaTeX and the learning curve**
+- `rosGraphSvg` (17): the topics shown, a topic's and a node's item, ranking the layers, laying out rows (wrapped lines, each placed) and the SVG of an item and an arrow, each a function; snapshots of two graphs taken first.
+- `measuresOf` (16): a function per kind (a joint, a spring, a bar's or a gear's body), a rigid body's quantities shared. Checked against the code before: every quantity of every part of every example, its name, unit and value at a state after a short run, identical.
+- `cursorArt` (12): the arrow, the copy and the wheel in a table, then the line forms and the hands by lookup; `constraintLatex` (11): a function per kind of constraint (a loop, gears, a rack), the shared factor and aligned lines apart; `drawLearningCurve` (14): the range, the axes, the curves and the legend. Checked against before: every cursor form in every style (and the wheel's frames), the equations panel of every example, and the curve's canvas calls, identical. `LearningCurve.test.ts` added.
+- Tests: 462 unit, 88 in the browser.
+
 **18:30 · CRAP under 10 in the background block, the side bar and the equations panel**
 - `validBackground` (23, with `okLayer` 14) moved to `panels/side/validBackground.ts`: the animation's settings, a layer's image and place, and the drawing style each checked apart; tested first against the code before (`validBackground.test.ts`). `setBackground` (17) into the animation's rows (a table of each row and what the scene needs for it), the drawing style, the day's length and keeping it.
 - `SideBar.refreshControls` (24): the instruction is the first that applies of an ordered list of what is under way (the background editor, a run, the initial state, a copy, a PID's sensor, a rail, a wire, a join), else the tool's hint; the run strip's state a function. `blockSummaries` (14): the tool's name and the background's words apart.

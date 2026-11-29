@@ -19,6 +19,30 @@ function short(v: number): string {
   return a >= 1e6 ? `${+(v / 1e6).toFixed(1)}M` : a >= 1e3 ? `${+(v / 1e3).toFixed(1)}k` : `${+v.toFixed(2)}`;
 }
 
+/** The plot: its box on the canvas (CSS px), its colours, and the step → x and return → y scales. */
+interface Plot {
+  ctx: CanvasRenderingContext2D;
+  w: number;
+  h: number;
+  ink: string;
+  muted: string;
+  X: (v: number) => number;
+  Y: (v: number) => number;
+  x1: number;
+  y0: number;
+  y1: number;
+}
+
+const [L, R, T, B] = [52, 12, 12, 26];
+
+/** The returns' range, padded (a flat one given room). */
+function returnRange(ys: number[]): [number, number] {
+  let [y0, y1] = [Math.min(...ys), Math.max(...ys)];
+  if (y1 - y0 < 1e-9) [y0, y1] = [y0 - 1, y1 + 1];
+  const pad = 0.06 * (y1 - y0);
+  return [y0 - pad, y1 + pad];
+}
+
 /** Draw the curve on the canvas at its CSS size (sharp on high-density screens). */
 export function drawLearningCurve(canvas: HTMLCanvasElement, rows: readonly MetricRow[]) {
   const dpr = window.devicePixelRatio || 1;
@@ -39,17 +63,18 @@ export function drawLearningCurve(canvas: HTMLCanvasElement, rows: readonly Metr
     ctx.fillText('No metrics yet.', 12, h / 2);
     return;
   }
-  const [l, r, t, b] = [52, 12, 12, 26];
-  const xs = rows.map((m) => m.step);
-  const ys = [...train.map((m) => m.return!), ...evals.map((m) => m.eval_return!)].filter(Number.isFinite);
-  const [x0, x1] = [0, Math.max(...xs, 1)];
-  let [y0, y1] = [Math.min(...ys), Math.max(...ys)];
-  if (y1 - y0 < 1e-9) [y0, y1] = [y0 - 1, y1 + 1];
-  const pad = 0.06 * (y1 - y0);
-  [y0, y1] = [y0 - pad, y1 + pad];
-  const X = (v: number) => l + ((v - x0) / (x1 - x0)) * (w - l - r);
-  const Y = (v: number) => t + (1 - (v - y0) / (y1 - y0)) * (h - t - b);
-  // axes and ticks
+  const x1 = Math.max(...rows.map((m) => m.step), 1);
+  const [y0, y1] = returnRange([...train.map((m) => m.return!), ...evals.map((m) => m.eval_return!)].filter(Number.isFinite));
+  const X = (v: number) => L + ((v - 0) / (x1 - 0)) * (w - L - R);
+  const Y = (v: number) => T + (1 - (v - y0) / (y1 - y0)) * (h - T - B);
+  const p: Plot = { ctx, w, h, ink, muted, X, Y, x1, y0, y1 };
+  axes(p);
+  curves(p, train, evals);
+  legend(p);
+}
+
+/** Gridlines across at round returns, labelled; the steps labelled below. */
+function axes({ ctx, w, h, muted, X, Y, x1, y0, y1 }: Plot) {
   ctx.strokeStyle = muted;
   ctx.fillStyle = muted;
   ctx.lineWidth = 1;
@@ -57,41 +82,46 @@ export function drawLearningCurve(canvas: HTMLCanvasElement, rows: readonly Metr
   const ys0 = niceStep(y1 - y0, 4);
   for (let v = Math.ceil(y0 / ys0) * ys0; v <= y1; v += ys0) {
     ctx.beginPath();
-    ctx.moveTo(l, Y(v));
-    ctx.lineTo(w - r, Y(v));
+    ctx.moveTo(L, Y(v));
+    ctx.lineTo(w - R, Y(v));
     ctx.stroke();
   }
   ctx.globalAlpha = 1;
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
-  for (let v = Math.ceil(y0 / ys0) * ys0; v <= y1; v += ys0) ctx.fillText(short(v), l - 6, Y(v));
+  for (let v = Math.ceil(y0 / ys0) * ys0; v <= y1; v += ys0) ctx.fillText(short(v), L - 6, Y(v));
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
-  const xs0 = niceStep(x1 - x0, 5);
-  for (let v = 0; v <= x1; v += xs0) ctx.fillText(short(v), X(v), h - b + 6);
-  // the training curve, then the evaluations
+  const xs0 = niceStep(x1 - 0, 5);
+  for (let v = 0; v <= x1; v += xs0) ctx.fillText(short(v), X(v), h - B + 6);
+}
+
+/** The training curve, then the evaluations as dots (those that are numbers). */
+function curves({ ctx, ink, X, Y }: Plot, train: readonly MetricRow[], evals: readonly MetricRow[]) {
   ctx.strokeStyle = ink;
   ctx.lineWidth = 1.6;
   ctx.beginPath();
   train.forEach((m, i) => (i ? ctx.lineTo(X(m.step), Y(m.return!)) : ctx.moveTo(X(m.step), Y(m.return!))));
   ctx.stroke();
   ctx.fillStyle = '#e07b39';
-  for (const m of evals) {
-    if (!Number.isFinite(m.eval_return!)) continue;
+  for (const m of evals.filter((e) => Number.isFinite(e.eval_return!))) {
     ctx.beginPath();
     ctx.arc(X(m.step), Y(m.eval_return!), 3.5, 0, Math.PI * 2);
     ctx.fill();
   }
-  // legend
+}
+
+/** What the line and the dots are. */
+function legend({ ctx, ink }: Plot) {
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = ink;
-  ctx.fillRect(l + 8, t + 6, 14, 2);
-  ctx.fillText('return of recent training episodes, by training step', l + 26, t + 7);
+  ctx.fillRect(L + 8, T + 6, 14, 2);
+  ctx.fillText('return of recent training episodes, by training step', L + 26, T + 7);
   ctx.fillStyle = '#e07b39';
   ctx.beginPath();
-  ctx.arc(l + 15, t + 21, 3.5, 0, Math.PI * 2);
+  ctx.arc(L + 15, T + 21, 3.5, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = ink;
-  ctx.fillText('evaluation', l + 26, t + 21);
+  ctx.fillText('evaluation', L + 26, T + 21);
 }
