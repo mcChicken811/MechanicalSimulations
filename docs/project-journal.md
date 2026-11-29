@@ -372,6 +372,11 @@ Each bug with its symptom, its cause and the fix.
 
 ### Saturday 29 November: chips and training
 
+**19:05 · Every function's complexity at 10 or under**
+- The last above 10 by complexity alone: `ProjectFiles.applyControls` (15) and `applyProject` (13), into setting a select or an input as if by hand, a project's beam colouring (`beamColourFrom`) and whether its view can be shown, the first two tested in `ProjectFiles.test.ts`; `GalleryController.confirmReplace` (11), asking apart from going ahead after the answer; `LeverDock.setPosition` (11), the torque set and the position shown apart; a background layer's checks (`goodPlace`, 11) each a function.
+- No function in the app is above 10 by complexity now; the 105 still over 10 are so for want of tests (a run of `npm run crap`: 88 % of statements run).
+- Tests: 464 unit, 88 in the browser.
+
 **18:50 · CRAP under 10 in the ROS graph, the measures, the cursors' pictures, the constraints' LaTeX and the learning curve**
 - `rosGraphSvg` (17): the topics shown, a topic's and a node's item, ranking the layers, laying out rows (wrapped lines, each placed) and the SVG of an item and an arrow, each a function; snapshots of two graphs taken first.
 - `measuresOf` (16): a function per kind (a joint, a spring, a bar's or a gear's body), a rigid body's quantities shared. Checked against the code before: every quantity of every part of every example, its name, unit and value at a state after a short run, identical.

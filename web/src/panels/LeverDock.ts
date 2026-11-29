@@ -93,20 +93,27 @@ export class LeverDock {
     lv.lever.position = Math.abs(p) < 0.04 ? 0 : Math.max(-1, Math.min(1, +p.toFixed(3)));
     if (Math.round(lv.lever.position * 20) !== before) this.app.sfx('tick'); // a ratchet click every 5 %
     if (lv.owner === 'pid') this.app.sim?.tuneController(g.id, { target: pidTarget(m.pid!) }); // a new target for the controller
-    else {
-      const tau = motorTorque(m);
-      this.app.sim?.setMotorTorque(g.id, tau);
-      const prm = this.app.derivation?.params.find((x) => x.sym === `tau${g.id}`);
-      if (prm) prm.value = tau;
-    }
+    else this.torqueSet(g, motorTorque(m));
+    this.showPosition(g, lv.lever.position);
+    this.app.saveSoon();
+  }
+
+  /** A motor's new torque: for the run (its parameter only, so the motion carries on), and in the derivation for the next. */
+  private torqueSet(g: DGear, tau: number) {
+    this.app.sim?.setMotorTorque(g.id, tau);
+    const prm = this.app.derivation?.params.find((x) => x.sym === `tau${g.id}`);
+    if (prm) prm.value = tau;
+  }
+
+  /** A lever's position shown on its card, and in the inspector if it is selected there. */
+  private showPosition(g: DGear, p: number) {
     const card = this.scroll.querySelector<HTMLElement>(`[data-lever="${g.id}"]`);
     if (card) {
-      card.style.setProperty('--p', String(lv.lever.position));
+      card.style.setProperty('--p', String(p));
       card.querySelector('.lever-value')!.textContent = this.torqueText(g);
     }
     const shown = this.app.inspectorEl.querySelector('#i-lpos');
     if (shown && this.app.selection?.kind === 'lever' && this.app.selection.id === g.id) shown.textContent = this.settingText(g);
-    this.app.saveSoon();
   }
 
   /** Fade out whichever ends of the dock are scrolled out of view. */

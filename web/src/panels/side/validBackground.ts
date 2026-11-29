@@ -34,13 +34,17 @@ function validAnim(raw: unknown): Anim {
 /** Whether s is an image as a data URL. */
 const isImage = (s: unknown): s is string => typeof s === 'string' && s.startsWith('data:image/');
 
-/** Whether a layer's numbers can be drawn: its shape, distance (none: in the drawing; else at least 1), the view it was placed in and its place. */
-function goodPlace(l: ImageLayer): boolean {
-  const depth = l.depth === null || (finite(l.depth) && l.depth >= 1);
-  const ref = !!l.ref && [l.ref.cx, l.ref.cy, l.ref.s].every(finite) && l.ref.s > 0;
-  const rect = !!l.rect && [l.rect.x, l.rect.y, l.rect.w].every(finite) && l.rect.w > 0;
-  return finite(l.aspect) && l.aspect >= 0 && depth && ref && rect;
-}
+/** Whether a layer's distance is one: none (in the drawing), or at least 1. */
+const goodDepth = (d: ImageLayer['depth']) => d === null || (finite(d) && d >= 1);
+
+/** Whether the view a layer was placed in is one: its centre, and a positive scale. */
+const goodRef = (r: ImageLayer['ref'] | undefined) => !!r && [r.cx, r.cy, r.s].every(finite) && r.s > 0;
+
+/** Whether a layer's place is one: its corner, and a positive width. */
+const goodRect = (r: ImageLayer['rect'] | undefined) => !!r && [r.x, r.y, r.w].every(finite) && r.w > 0;
+
+/** Whether a layer's numbers can be drawn: its shape, distance, the view it was placed in and its place. */
+const goodPlace = (l: ImageLayer) => finite(l.aspect) && l.aspect >= 0 && goodDepth(l.depth) && goodRef(l.ref) && goodRect(l.rect);
 
 /** Whether a layer is good: an image, where it can be drawn. */
 export const okLayer = (l: ImageLayer | null | undefined): boolean => !!l && isImage(l.image) && goodPlace(l);

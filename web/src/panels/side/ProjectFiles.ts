@@ -54,6 +54,51 @@ export interface ProjectFilesApp {
   readonly viewport: Viewport;
 }
 
+/** A select set to v (an option added if it has none such), as if by hand. */
+function setSelect(el: HTMLSelectElement, v: string) {
+  if (![...el.options].some((o) => o.value === v)) el.append(new Option(v, v)); // a step not in the list
+  if (el.value === v) return;
+  el.value = v;
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+/** An input set to v as if by hand: a box ticked or not (v a boolean), else its value (v a string). */
+function setInput(el: HTMLInputElement, v: boolean | string) {
+  if (el.type === 'checkbox') {
+    if (typeof v !== 'boolean' || el.checked === v) return;
+    el.checked = v;
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    return;
+  }
+  if (typeof v !== 'string' || el.value === v) return;
+  el.value = v;
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+/** Set the side panel's controls (by id) as if by hand, their own handlers applying them; settings kept elsewhere, and controls not on the panel, left alone. */
+export function applyControls(c: Record<string, boolean | string>) {
+  for (const [id, v] of Object.entries(c)) {
+    const el = document.getElementById(id);
+    if (!el?.closest('#toolbar')) continue;
+    if (el instanceof HTMLSelectElement && typeof v === 'string') setSelect(el, v);
+    else if (el instanceof HTMLInputElement && !NOT_SETTINGS.has(id)) setInput(el, v);
+  }
+}
+
+/** The beam colouring as a project gives it: each part it gives that is one, the rest as it is. */
+export function beamColourFrom(bc: Partial<BeamColour>, now: BeamColour): BeamColour {
+  const out = { ...now };
+  if (['off', 'N', 'V', 'M'].includes(bc.q as string)) out.q = bc.q!;
+  if (['max', 'dist'].includes(bc.mode as string)) out.mode = bc.mode!;
+  if (['now', 'run', 'set'].includes(bc.scale as string)) out.scale = bc.scale!;
+  if (bc.fixed && typeof bc.fixed === 'object') out.fixed = { ...bc.fixed };
+  return out;
+}
+
+/** Whether a project's view can be shown: its origin and a positive scale. */
+const goodView = (v: ProjectFile['view'] | undefined): v is NonNullable<ProjectFile['view']> => !!v && [v.ox, v.oy, v.scale].every(Number.isFinite) && v.scale > 0;
+
 /** Saving, loading and importing designs and projects. */
 export class ProjectFiles {
   constructor(private readonly app: ProjectFilesApp) {
@@ -100,28 +145,7 @@ export class ProjectFiles {
 
   /** Set the side panel's controls as if by hand (their own handlers apply them), from captureControls. */
   applyControls(c: Record<string, boolean | string>) {
-    for (const [id, v] of Object.entries(c)) {
-      const el = document.getElementById(id);
-      if (el instanceof HTMLSelectElement && el.closest('#toolbar') && typeof v === 'string') {
-        if (![...el.options].some((o) => o.value === v)) el.append(new Option(v, v)); // a step not in the list
-        if (el.value !== v) {
-          el.value = v;
-          el.dispatchEvent(new Event('change', { bubbles: true }));
-        }
-        continue;
-      }
-      if (!(el instanceof HTMLInputElement) || NOT_SETTINGS.has(id) || !el.closest('#toolbar')) continue;
-      if (el.type === 'checkbox') {
-        if (typeof v !== 'boolean' || el.checked === v) continue;
-        el.checked = v;
-        el.dispatchEvent(new Event('change', { bubbles: true }));
-      } else {
-        if (typeof v !== 'string' || el.value === v) continue;
-        el.value = v;
-        el.dispatchEvent(new Event('input', { bubbles: true }));
-        el.dispatchEvent(new Event('change', { bubbles: true }));
-      }
-    }
+    applyControls(c);
   }
 
   /** Save the drawing as a design file; whether it was (false: cancelled). */
@@ -212,15 +236,12 @@ export class ProjectFiles {
     this.applyControls(project.controls ?? {});
     const bc = project.beamColour as Partial<BeamColour> | undefined;
     if (bc && typeof bc === 'object') {
-      if (['off', 'N', 'V', 'M'].includes(bc.q as string)) this.app.beamAnalysis.colour.q = bc.q!;
-      if (['max', 'dist'].includes(bc.mode as string)) this.app.beamAnalysis.colour.mode = bc.mode!;
-      if (['now', 'run', 'set'].includes(bc.scale as string)) this.app.beamAnalysis.colour.scale = bc.scale!;
-      if (bc.fixed && typeof bc.fixed === 'object') this.app.beamAnalysis.colour.fixed = { ...bc.fixed };
+      Object.assign(this.app.beamAnalysis.colour, beamColourFrom(bc, this.app.beamAnalysis.colour));
       this.app.beamAnalysis.saveColour();
       this.app.beamAnalysis.showColour();
     }
     const v = project.view;
-    if (v && [v.ox, v.oy, v.scale].every(Number.isFinite) && v.scale > 0) Object.assign(this.app.viewport.view, { ox: v.ox, oy: v.oy, scale: v.scale });
+    if (goodView(v)) Object.assign(this.app.viewport.view, { ox: v.ox, oy: v.oy, scale: v.scale });
     else this.app.viewport.fit();
     this.app.bgBlock.setBackground(validBackground(project.background) ?? { ...NO_BACKGROUND }); // a project without one has none
     this.app.sfx('preset');

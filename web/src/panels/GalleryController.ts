@@ -155,24 +155,28 @@ export class GalleryController {
    */
   async confirmReplace(what: string): Promise<boolean> {
     const muted = localStorage.getItem(NO_WARN_KEY) === '1' || sessionStorage.getItem(NO_WARN_KEY) === '1';
-    if (this.app.unsaved && !muted) {
-      const a = await askDialog({
-        title: 'Your design has unsaved changes',
-        body: `Opening “${what}” replaces your drawing, which has changes not saved. Undo can bring it back until you reload the page.`,
-        buttons: [
-          { id: 'gallery', label: 'Save to gallery first' },
-          { id: 'save', label: 'Save to a file first…' },
-          { id: 'open', label: 'Open without saving', primary: true },
-          { id: 'cancel', label: 'Cancel' },
-        ],
-        remember: true,
-      });
-      if (a.remember === 'forever') localStorage.setItem(NO_WARN_KEY, '1');
-      else if (a.remember === 'session') sessionStorage.setItem(NO_WARN_KEY, '1');
-      if (a.choice === 'cancel') return false;
-      if (a.choice === 'save' && !(await this.app.saveProject())) return false; // cancelled the save: stay
-      if (a.choice === 'gallery' && !this.saveCurrent()) return false; // no room: stay
-    }
+    if (!this.app.unsaved || muted) return true;
+    const a = await askDialog({
+      title: 'Your design has unsaved changes',
+      body: `Opening “${what}” replaces your drawing, which has changes not saved. Undo can bring it back until you reload the page.`,
+      buttons: [
+        { id: 'gallery', label: 'Save to gallery first' },
+        { id: 'save', label: 'Save to a file first…' },
+        { id: 'open', label: 'Open without saving', primary: true },
+        { id: 'cancel', label: 'Cancel' },
+      ],
+      remember: true,
+    });
+    if (a.remember === 'forever') localStorage.setItem(NO_WARN_KEY, '1');
+    else if (a.remember === 'session') sessionStorage.setItem(NO_WARN_KEY, '1');
+    return this.goAhead(a.choice);
+  }
+
+  /** Whether to go ahead after the answer: not on Cancel, nor if saving first did not happen (a file's save cancelled; no room in the gallery). */
+  private async goAhead(choice: string): Promise<boolean> {
+    if (choice === 'cancel') return false;
+    if (choice === 'save') return this.app.saveProject();
+    if (choice === 'gallery') return !!this.saveCurrent();
     return true;
   }
 

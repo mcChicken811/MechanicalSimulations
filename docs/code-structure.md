@@ -267,16 +267,16 @@ Sizes are lines of code.
 | `side/RunStrip.ts` | 57 | The run strip: whether the simulation runs (a light and a word), Play / Pause and Reset as icons, at the top left while the side bar is away (shown by the stylesheet, clear of the edge that brings the side bar back and of the message bar) |
 | `side/SimulationBlock.ts` | 129 | Integrator, step, tolerance, drag, pull stiffness, speed, friction, gravity |
 | `side/BackgroundBlock.ts` | 270 | The background, its animation and weather, and the drawing style it gives |
-| `side/validBackground.ts` | 66 | A background read from storage or a project made safe: the animation's settings, the image layers that can be drawn, the drawing style by paper, the earlier single image |
+| `side/validBackground.ts` | 70 | A background read from storage or a project made safe: the animation's settings, the image layers that can be drawn, the drawing style by paper, the earlier single image |
 | `side/ViewBlock.ts`, `side/SoundBlock.ts` | 31, 44 | Labels and following; sound and volume |
-| `side/ProjectFiles.ts` | 261 | Saving, loading and importing designs and projects; exporting a mechanism package for training |
-| `LeverDock.ts` | 196 | The lever dock |
+| `side/ProjectFiles.ts` | 282 | Saving, loading and importing designs and projects; exporting a mechanism package for training |
+| `LeverDock.ts` | 203 | The lever dock |
 | `cursor/Cursor.ts` | 66 | The drawing's cursor form, set by the code in charge (the input; the chips while Python loads: busy, the wheel page-wide, turned frame by frame); it decides nothing itself |
 | `cursor/cursorSet.ts` | 76 | The cursor set: every form's SVG as a CSS custom property, one block per drawing style, with its hotspot and a system cursor of the same meaning as fallback; installed and decoded at start; `cursorValue(form)`. The whole page names its forms from it (style.css; the graph panel from its code) |
 | `cursor/CursorLayer.ts` | 127 | Words beside the cursor, following the pointer: the tool's name when the tool changes while editing (out 3 s, then back in), what the page is busy with while it is; the toolbar's icons, names and keys |
 | `cursor/cursorArt.ts` | 178 | The cursors' pictures (32 px SVG) with where the click lands: each tool's (arrow or crosshair, its toolbar icon on a plate) and the shapes (arrow, pointing, open and closed hands, move, copy, text bar, two-headed arrows, crosshair, the loading wheel in eight frames), in the page's drawing style (plain, blueprint, pencil) |
 | `StatusBar.ts` | 164 | The status bar (a replay: which episode, how far through; the chips' real-time factor when their programs hold the run back) |
-| `GalleryController.ts` | 211 | The user's saved projects and the examples, as the gallery shows them |
+| `GalleryController.ts` | 215 | The user's saved projects and the examples, as the gallery shows them |
 | `CommandPalette.ts` | 191 | The right-click list's generic entries, and opening it (on a part: its own entries first) |
 | `partCommands.ts` | 232 | A part's own entries (`PartCommands`): editing, what the tools do to it and its numbers, by kind of part; running, measuring and graphing it, a bar's internal forces |
 | `CommandRegistry.ts` | 25 | The sources of the right-click list's other entries |
@@ -509,6 +509,7 @@ Test helpers live in `web/src/testing/` (left out of coverage): `canvas.ts`, a c
 | `programs/language/AssistWorkerCore.test.ts` | 26 | Jedi started once, a program's packages fetched, requests answered or refused before it starts |
 | `training/TrainingSpec.test.ts` | 46 | Reward shapes, the default spec, the spec's problems in order, parts named as the trainer names them |
 | `e2e/graphs.spec.ts` | 92 | The graph's mouse in the browser: the wheel, drags and double clicks on each axis and the plot, enlarged, phase plots built, turned and taken apart, a bar's diagram, while running; every energy figure on the status bar |
+| `panels/side/ProjectFiles.test.ts` | 25 | A project's settings put back on the side panel as if by hand (events only for those that change; the wrong kind of value, settings kept elsewhere and controls elsewhere left alone); its beam colouring |
 | `panels/training/LearningCurve.test.ts` | 29 | A training run's curve: no metrics, the returns as a line and evaluations as dots (not a number: none), steps shortened, the legend; a flat curve |
 | `panels/side/validBackground.test.ts` | 118 | A background made safe: scenes, strength and animation checked, good layers kept and bad ones dropped, the drawing style by paper, the earlier single image |
 | `ui/eomPanel.test.ts` | 51 | The equations panel: an error, nothing drawn, progress slice by slice, every section, a long equation shown on demand |
