@@ -531,6 +531,15 @@ A **chip** is a small board fixed on a body, or on the ground, that will run a p
 - **The inspector:** a chip's shows the body it is on, its program rate (100 Hz by default), and its wires, each with what it reaches, its length and, while running, how stretched it is (or that it snapped); **Run a wire…** starts the Wire tool from it. A wire's shows its name, length and how far apart its ends are now.
 - **Editing:** a chip goes wherever its body goes. Copying a body copies the chips on it, with their wires whose far end is copied too. Deleting a body deletes the chips on it and the wires to it. When a bar breaks, a chip on it goes with the piece it sits on. Chips and wires are saved in designs and projects; designs saved before chips existed open with none.
 
+### Training controllers
+
+A chip's controller can be learned instead of written: a neural network trained, outside the app, to drive what the chip is wired to from what it senses. The training runs the app's own physics, so the network meets the mechanism exactly as the app simulates it. The plan, and what is still to come (watching training in the app, replaying episodes, putting a trained network on a chip), is in [training-plan.md](training-plan.md).
+
+- **The example:** *Pendulum to swing up, with a chip for training* (Basics) hangs a pendulum from a motor too weak to lift it straight up: 1 N·m against the 2.6 N·m that holding it out sideways takes. A chip on the ground drives the motor and senses the bar, 50 times a second.
+- **Exporting:** **Export package** (Save & load) writes the design as a mechanism package (`.llpkg`).
+- **Training:** with Python set up (see [introduction.md](introduction.md#commands)), `linkage-lab train SPEC.json PACKAGE.llpkg` trains on it. The spec is a JSON file saying what the network observes (fields of the chip's readings), what it commands (the chip's motor or PID wires, each with its range), the reward and what ends an episode (expressions over any quantity of any part, the energies, contacts, wires' stretch, the time), the episode's length, how the start and the mechanism vary, the algorithm (PPO or SAC) and the network. `python/examples/swing_up.json` is the example's: it learns to swing the pendulum up in under a minute.
+- **The record:** each run is a folder: its spec and package, a metrics line per update, recorded episodes (the app's own record of each frame, with what the network did), and checkpoints of the policy, the best kept as `best`. A policy is saved as NumPy arrays (for a chip), as `policy.json` (what it observes and commands, in the chip's terms) and as ONNX (for other tools).
+
 ### Propellers
 
 A propeller is a 3D rigid body kept to the plane. Its spin axis lies in the plane, so the rotor disk is seen edge-on, and the blades are drawn as their projection onto the page: each blade shows foreshortened as it turns out of the page, and blades behind the page are paler.

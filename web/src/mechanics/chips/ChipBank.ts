@@ -48,6 +48,8 @@ export class ChipBank implements StepGate {
   private loading: Promise<void> | null = null;
   private pending: Promise<void> | null = null;
   private disposed = false;
+  /** Counts restarts: an answer to a tick from before the latest restart is ignored. */
+  private epoch = 0;
 
   constructor(
     private design: Design,
@@ -86,6 +88,8 @@ export class ChipBank implements StepGate {
    * running chip ticking again from the start.
    */
   restart(design: Design, sim: Simulator): void | Promise<void> {
+    this.epoch++;
+    this.pending = null;
     this.wires.snapped.clear();
     this.snappedSince.clear();
     this.rebind(design, sim);
@@ -124,14 +128,18 @@ export class ChipBank implements StepGate {
       this.finish(r, ticked, h);
       return true;
     }
+    const epoch = this.epoch;
+    const current = () => !this.disposed && epoch === this.epoch;
     this.pending = r.then(
       (res) => {
+        if (!current()) return;
         this.pending = null;
-        if (!this.disposed) this.finish(res, ticked, h);
+        this.finish(res, ticked, h);
       },
       (err: unknown) => {
+        if (!current()) return;
         this.pending = null;
-        if (!this.disposed) for (const id of ticked) this.crash({ chip: id, message: String(err instanceof Error ? err.message : err), traceback: '' });
+        for (const id of ticked) this.crash({ chip: id, message: String(err instanceof Error ? err.message : err), traceback: '' });
       },
     );
     return this.pending;

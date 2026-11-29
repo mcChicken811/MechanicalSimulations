@@ -2,8 +2,8 @@
 
 **Linkage Lab** is a browser app for designing planar mechanisms and simulating them. You draw a mechanism from bars, springs, gears, racks, wheels, propellers, motors and controllers. The app derives its equations of motion symbolically with Lagrangian mechanics, integrates them in real time, and analyses the results: joint forces, energies, beam stresses and deflection.
 
-- **Language and tools:** TypeScript, built with Vite into one self-contained HTML file, tested with Vitest.
-- **No server:** the app runs entirely in the browser. Its only runtime dependency is KaTeX, for typesetting the equations.
+- **Language and tools:** TypeScript, built with Vite into one self-contained HTML file, tested with Vitest. Training controllers (optional) is Python, with PyTorch and Stable-Baselines3, tested with pytest.
+- **No server:** the app runs entirely in the browser. Its only runtime dependency is KaTeX, for typesetting the equations. Training runs outside it, on the same computer, only when asked for.
 - **Licence:** MIT ([LICENSE](../LICENSE)).
 
 ## Where things are
@@ -13,6 +13,8 @@
 | `web/` | The web app, the whole of what the browser runs; every `npm` command runs from here. |
 | `web/src/` | All of its source code, one job per class (see [code-structure.md](code-structure.md)). `app/` holds the app's state and lifecycle (the document, the run, the view), `tools/` the input on the drawing, `panels/` the page's panels, `render/` the drawing of the machine, `background/` the backgrounds, `audio/` the sound, `ui/` small widgets and the examples, `mechanics/` the physics, `cas/` the algebra kernel; `main.ts` puts them together. Tests sit beside the code as `*.test.ts`. |
 | `web/dist/index.html` | The built app, one file with everything inside. It is committed, so it runs straight after cloning. |
+| `web/src/headless/` | The app without the page, for Node (`web/dist/headless.mjs`): exporting packages and the training engine. |
+| `python/` | Training controllers (`linkage_lab`): reading packages, the engines, environments, rewards, trainers, run folders, exporting policies; `examples/` training specs, `tests/` its tests. |
 | `docs/` | The documentation listed below. |
 | `docs/api/` | The generated API reference (made by `npm run docs`, not committed). |
 | `web/e2e/` | The browser smoke test (Playwright): every example opens and runs, and the main ways of working with the app, on the built page. |
@@ -32,7 +34,7 @@
 | [refactoring-proposal.md](refactoring-proposal.md) | The plan that split `main.ts` and the other large modules into classes with one job each, and how far it has been carried out. |
 | [gpu-acceleration-design.md](gpu-acceleration-design.md) | The design for simulating large structures with a GPU backend and a GPU acceleration setting: built, then set aside as not worth it (kept on the branch `gpu-acceleration`), with the measurements that decided it. |
 | [programmable-chips-plan.md](programmable-chips-plan.md) | The plan for chips that run programs: a massless part wired to motors, PID controllers and sensors, with wires that snap, running Python against a ROS 2-style API in the browser, then a code editor and a block editor; and the roadmap shared with the training plan. Phases C1 and C2 done. |
-| [training-plan.md](training-plan.md) | The plan for training neural networks to control a mechanism: the browser describes the training and shows it, a local Python server trains, a C++ engine simulates from the equations the browser derived, and the trained network runs on a chip. Phase T1 (mechanism packages) done. |
+| [training-plan.md](training-plan.md) | The plan for training neural networks to control a mechanism: the browser describes the training and shows it, a local Python server trains, a C++ engine simulates from the equations the browser derived, and the trained network runs on a chip. Phases T1 (mechanism packages) and T2 (training on the Node engine) done. |
 | [eom-automation-report.md](eom-automation-report.md) | The research behind the automatic equations of motion: the method, the tools that use it, and how it was validated. |
 | `api/index.html` | The API reference: every module, class, function and type, generated from the code's doc comments. Run `npm run docs` first. |
 
@@ -63,6 +65,20 @@ Run these from `web/`:
 **Running some tests:** Vitest runs from `web/src/`, so name test files relative to it, for example `npx vitest run mechanics/beam`. Use `npx vitest` to rerun tests as files change.
 
 **The smoke test** opens `web/dist/index.html` from disk, so build first (`npm run test:e2e` does). Playwright is pinned to 1.61, whose Chromium is revision 1228; if that browser isn't installed, `npx playwright install chromium` fetches it. `npx playwright test -g "Tower Bridge"` runs the tests whose names match.
+
+**Training controllers** (optional; see [training-plan.md](training-plan.md)) needs Python 3.11 or newer and the built headless app (`npm run build` makes it). Install once, from the repository's top folder:
+
+```bash
+python3 -m venv python/.venv
+python/.venv/bin/pip install -e python
+```
+
+| Command (from `python/`) | What it does |
+|---|---|
+| `.venv/bin/linkage-lab examples` | The app's examples, by name. |
+| `.venv/bin/linkage-lab export --example "Pendulum to swing up" swing.llpkg` | Packages a design for training, as the app's **Export package** does (or give a design or project file). |
+| `.venv/bin/linkage-lab train examples/swing_up.json swing.llpkg --workers 2` | Trains a policy for the package's chip, into a run folder under `runs/`. |
+| `.venv/bin/python -m pytest -m "not slow"` | Runs the Python tests; `-m slow` runs the one that trains for real (a few minutes). |
 
 **Opening the source page directly won't work:** `web/src/index.html` loads TypeScript, which only the dev server or the build can compile. Use `npm run dev`, or build and open `web/dist/index.html`.
 

@@ -1,6 +1,6 @@
 # Code structure
 
-How the web app's source in `web/src/` fits together: which modules exist, what each one is for, and how they depend on each other. It reflects the code as of 28 November 2026, after the refactoring described in [refactoring-proposal.md](refactoring-proposal.md): 118 modules (about 26,300 lines) plus 16 unit-test files and the browser smoke test.
+How the web app's source in `web/src/` fits together: which modules exist, what each one is for, and how they depend on each other. It reflects the code as of 28 November 2026, after the refactoring described in [refactoring-proposal.md](refactoring-proposal.md): 126 modules (about 27,500 lines) plus 18 unit-test files and the browser smoke test; and the Python package in `python/`.
 
 The diagrams are written in Mermaid, which GitHub renders. In VS Code they need a Mermaid preview extension.
 
@@ -79,6 +79,7 @@ Imports flow one way, from the top of this list to the bottom:
 | Layer | Folders | Knows about | Never imports |
 |---|---|---|---|
 | Composition root | `main.ts` | everything | (nothing imports it) |
+| Node composition root | `headless/` | `mechanics/`, `programs/`, `app/DesignDocument` (normalising), `ui/presets`, `ui/files` | the DOM, `panels/`, `tools/`, `render/` |
 | Input and the page | `tools/`, `panels/` | `app/`, `render/`, `ui/`, `mechanics/` | `main.ts` |
 | State and lifecycle | `app/` | `mechanics/`, `render/` (types), `audio/` (types), `ui/` | `tools/`, `panels/` (except types of what it is given) |
 | Drawing and sound | `render/`, `background/`, `audio/` | `mechanics/` (mostly types) | `app/`, `tools/`, `panels/` |
@@ -321,6 +322,19 @@ Sizes are lines of code.
 |---|---:|---|
 | `FakeRuntime.ts` | 59 | A runtime of TypeScript functions, answering at once or by promise, for tests |
 
+### `headless/`: the app without the page (Node)
+
+Built into `web/dist/headless.mjs` by `npm run build` (`vite.headless.config.ts`), so the training tools run the very physics the app runs.
+
+| Module | Lines | Role |
+|---|---:|---|
+| `main.ts` | 79 | The command line: `examples`, `export` (a design, project or example to a `.llpkg`), `serve` (the engine) |
+| `EngineServer.ts` | 218 | The training engine over a byte stream: frames, OPEN (checking the package's fingerprint by deriving again), RESET, STEP, STATE, CLOSE |
+| `HeadlessEnv.ts` | 134 | One training environment: a `RunCore` and its `ChipBank`, one chip driven by an agent; reset to the chip's first tick, step to its next |
+| `AgentRuntime.ts` | 46 | The chip's runtime whose program is an agent's actions: each tick waits on a promise the next action settles |
+| `probes.ts` | 73 | Values beyond what the chip senses, for rewards: any part's quantity, energies, contacts, a wire's stretch, the time |
+| `node.d.ts` | 19 | The few Node APIs used, declared without @types/node (whose globals would change the browser code's types) |
+
 ### `ui/` and `cas/`
 
 | Module | Lines | Role |
@@ -336,6 +350,25 @@ Sizes are lines of code.
 | `cas/poly.ts`, `cas/codegen.ts`, `cas/latex.ts` | 393, 121, 139 | Symbolic polynomials; compiling them to JavaScript; typesetting them |
 
 `npm run docs` lists every module with its members.
+
+## python/: training controllers
+
+`linkage_lab`, installed with `pip install -e python`. It reads packages, opens environments on an engine, evaluates the spec's rewards, trains, and writes run folders (see [training-plan.md](training-plan.md)).
+
+| Module | Lines | Role |
+|---|---:|---|
+| `package.py` | 128 | Reading a package's header: the chips' manifests, parameters, coordinates, parts by name |
+| `spec.py` | 177 | `TrainingSpec`: the JSON spec, checked alone and against a package |
+| `reward.py` | 203 | `RewardModel`: rewards and endings as expression trees, compiled to NumPy over all environments; the probes they need |
+| `engines/base.py`, `engines/node.py` | 72, 167 | The `Engine` interface; `NodeEngine`, the headless app in Node processes (environments shared out, stepped in parallel) |
+| `env.py` | 189 | `LinkageVecEnv`, a Stable-Baselines3 vectorised environment: observations and scaled actions from the spec, rewards and endings, episodes recorded |
+| `trainers/sb3.py` | 56 | `Sb3Trainer`: PPO or SAC on normalised observations and rewards; the policy as arrays |
+| `train.py` | 172 | `TrainingRun`: environments, trainer, run folder, evaluations with checkpoints, the best kept |
+| `recorder.py` | 140 | `RunStore`: `run.json`, `metrics.jsonl`, episodes as `.npz`, checkpoints |
+| `policy.py` | 133 | Exporting policies (NumPy form, `policy.json`, ONNX) and evaluating the NumPy form |
+| `cli.py` | 69 | `linkage-lab train`, `export`, `examples` |
+
+Its tests (`python/tests/`, pytest) cover the package header, specs and rewards, the engine (the same results split over one or several processes; parameters and rates at reset; its errors), the environment (scaling, endings, recording), policies (the NumPy form against ONNX), a short run of PPO and SAC writing its folder, and (marked slow) PPO learning to swing the pendulum up.
 
 ## main.ts
 
@@ -360,6 +393,7 @@ Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.
 | `mechanics/chips/chips.test.ts` | 138 | Anchors, wires snapping, names, pruning, normalising, copying and breaking with chips |
 | `mechanics/chips/bank.test.ts` | 172 | The manifest; ticks at the chip's rate with commands held and clamped; readings against the simulator; the same run twice and with a runtime answering by promise; snapping and crashes cutting a motor off; rebuilds and restarts; RunCore's reset and varied parameters |
 | `mechanics/run/package.test.ts` | 79 | Tables against the compiled functions, bit for bit, for every example; packages read back exactly; starting where the app starts; a changed file refused |
+| `headless/headless.test.ts` | 78 | An engine episode against the app's run of the same commands, bit for bit; frames split across chunks; a package from other physics refused |
 | `mechanics/integrators.test.ts` | 75 | Each integrator's order and energy behaviour |
 | `cas/poly.test.ts` | 57 | Symbolic algebra |
 | `background/weather.test.ts` | 159 | Weather spells, triggers, snow |

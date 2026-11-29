@@ -1,10 +1,22 @@
 # Training controllers: plan
 
-*Plan, 28 November 2026. **Phase T1 (the package) done 29 November**, with the chips plan's C1 and C2 before it; the rest not started. It builds on the [programmable chips plan](programmable-chips-plan.md); the two share one [roadmap](programmable-chips-plan.md#roadmap-chips-then-training), and this plan's phases (T1–T8) come after the chips' (C0–C5).*
+*Plan, 28 November 2026. **Phases T1 (the package) and T2 (training on the Node engine) done 29 November**, with the chips plan's C1 and C2 before them; the rest not started. [As built](#as-built-so-far) lists where the building differs from the plan. It builds on the [programmable chips plan](programmable-chips-plan.md); the two share one [roadmap](programmable-chips-plan.md#roadmap-chips-then-training), and this plan's phases (T1–T8) come after the chips' (C0–C5).*
 
 How to train neural networks to control a mechanism, and run the trained network on a chip. The **browser** defines the training (what the controller sees and drives, the reward, the network, the algorithm) and shows it as it runs. A **Python program** on the same computer trains, serving the browser through a local server. A **C++ engine** runs the simulation, from equations the browser derived, so it moves the mechanism exactly as the browser does. The trained network then runs on a chip in the browser, as a program of its own kind.
 
 Contents: [What the user gets](#what-the-user-gets) · [Scope](#scope) · [Principles](#principles) · [Overview](#overview) · [The mechanism package](#the-mechanism-package) · [The training spec](#the-training-spec) · [Run folders](#run-folders) · [The engines](#the-engines) · [The Python package](#the-python-package) · [The local server](#the-local-server) · [In the browser](#in-the-browser) · [Policy programs on the chip](#policy-programs-on-the-chip) · [Modules](#modules) · [Interfaces](#interfaces) · [Testing](#testing) · [Phases](#phases) · [Risks](#risks) · [Decisions needed](#decisions-needed)
+
+## As built so far
+
+What phases T1 and T2 built differently from the text below, and why:
+
+- **Episodes recorded:** every evaluation's episodes (deterministic policy, on an environment of their own), and every Nth training episode of environment 0 (`record.episodes.every`, 0 for none). Choosing the *best* episodes in advance cannot be done, so the best *policy* is kept instead (`checkpoints/best.*`), with its evaluation episodes. Evaluations come every `evaluation.every` steps, with `evaluation.episodes` episodes each.
+- **Episode files** are named `eval-00003.npz` or `train-00004.npz` (in the order stored), and carry `obs` (the chip's full readings) as well as what History records.
+- **The engine's OPEN** takes the package's path (or bytes) and lists the probes, the parameters RESET may vary and the coordinates whose initial rates it may set; the engine derives the design again and refuses the package if its fingerprint differs, so a package from an older version of the physics is never run silently.
+- **Recurrent networks** are not supported yet (a spec asking for one is refused): they need sb3-contrib, and the NumPy form would need the recurrent cell.
+- **ONNX** is exported in one file (weights inside); its outputs are checked against the NumPy form with ONNX's reference evaluator.
+- **Speed, measured** (Apple M2, the swing-up example: 1 coordinate, 50 Hz chip, 1 ms steps): the Node engine runs about 17,000 environment steps a second in one process with 8 environments (each step 20 integration steps); PPO with 8 environments on 2 processes trains 300,000 steps in under a minute, and the policy swings the pendulum up (evaluation return from −300 hanging to +74 after 300,000 steps).
+- **The example** is in the app's gallery: *Pendulum to swing up, with a chip for training* (Basics); its spec is `python/examples/swing_up.json`.
 
 ## What the user gets
 

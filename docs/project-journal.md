@@ -27,6 +27,10 @@ Contents: [At a glance](#at-a-glance) · [Key findings](#key-findings) · [Bugs 
 
 Research conclusions, measurements, and things learned about the physics or the platform that shaped the design.
 
+**29 Nov · Training on the app's own physics is fast enough for small mechanisms**
+- The Node engine (the TypeScript simulator, headless) runs about 17,000 environment steps a second in one process with 8 environments of the swing-up pendulum (each step a 20 ms chip tick, 20 RK4 steps of 1 ms). PPO with 8 environments on 2 processes trains 300,000 steps in under a minute; the evaluation return went from −300 (hanging) to +74 (6 s episodes, reward the bar centre's height in units of its highest).
+- Exporting ONNX with PyTorch's new exporter costs seconds a checkpoint, more than the training between checkpoints for a small network; its weights must be kept inside the file (`external_data=False`), or copying a checkpoint leaves them behind.
+
 **28 Nov · Neither the GPU nor threads speed up the rigid simulator**
 - *GPU, one mechanism:* the whole RK4 step in one WebGPU workgroup (sines and cosines, the polynomial terms, the KKT matrix and its Gaussian elimination in workgroup memory, 200 steps a dispatch, no readback between): 109 µs a step for the Strandbeest leg against the CPU's 12, 1,029 against 546 for a 40-link ring, 2,621 against 1,190 for a 20-cell ladder. Many copies at once: 1.0, 28 and 137 µs per mechanism-step with 512 (12×, 20× and 8.7× the CPU).
 - *32-bit:* the state rounded to 32-bit after each 1 ms step: energy drift over 10 s 5 × 10⁻¹³ → 4 × 10⁻⁶ (simple pendulum), 2 × 10⁻⁹ → 10⁻⁴ (double pendulum), 6 × 10⁻¹⁰ → 6 × 10⁻⁶ (Strandbeest leg); constraint error 10⁻¹² → 10⁻⁷. The motion still looks right; the energy and integrator readouts would not.
@@ -265,6 +269,13 @@ Each bug with its symptom, its cause and the fix.
 ## Change log
 
 ### Saturday 29 November: chips and training
+
+**00:55 · Training on the Node engine (training plan, phase T2)** → [docs/training-plan.md](training-plan.md#as-built-so-far), [docs/introduction.md](introduction.md#commands)
+- The app without the page: `web/src/headless/` built into `web/dist/headless.mjs`, with `examples`, `export` (a design, project or example to a package) and `serve`, the training engine over standard input and output. An engine environment is a `RunCore` and its `ChipBank` with one chip driven by an agent, through a runtime whose tick waits on a promise the agent's next action settles (`AgentRuntime`): the same waiting the app will use for Python. Opening a package derives it again and refuses it if the fingerprint differs.
+- `python/linkage_lab`: packages, specs, rewards and endings as expression trees (compiled to NumPy over all environments; nothing from a spec is run as code), the `Engine` interface and `NodeEngine` (environments shared over processes, stepped in parallel), `LinkageVecEnv` for Stable-Baselines3, `Sb3Trainer` (PPO or SAC, normalised observations and rewards), `TrainingRun` (evaluations recorded and checkpointed, the best kept), run folders, and policies exported as a NumPy form, `policy.json` and ONNX. `linkage-lab train` on the command line.
+- A training example in the gallery: *Pendulum to swing up, with a chip for training* (a 1 N·m motor against 2.6 N·m of gravity: it must pump the swing up), with its spec `python/examples/swing_up.json`.
+- Also: `ChipBank.restart` now drops a tick still waiting on its runtime (an epoch counter), which a new episode needs; `buildPackage` takes a derivation already made.
+- Tests: 245 unit (2 new: an engine episode against the app's run of the same commands bit for bit, frames split across chunks, a package from other physics refused), 51 in the browser (the new example opens and runs); 14 Python (package, specs and rewards, the engine split over 1 or 3 processes giving the same results, parameters and rates at reset, the environment's endings and recording, the NumPy form against ONNX, short PPO and SAC runs writing their folders, and PPO learning the swing-up, marked slow).
 
 **00:39 · Mechanism packages (training plan, phase T1)** → [docs/training-plan.md](training-plan.md#the-mechanism-package)
 - **Export package** in Save & load writes a `.llpkg`: the design, the Simulation block's settings, the derived equations as tables, what the force elements and PID controllers need, the initial state (through `RunCore`, so it starts where the app does) and each chip's manifest and wiring, with a 64-bit FNV-1a fingerprint over all of it. The container is an uncompressed zip of a JSON header and `.npy` arrays (`mechanics/io/npz.ts`, which also reads what `np.savez` writes, compressed or not).

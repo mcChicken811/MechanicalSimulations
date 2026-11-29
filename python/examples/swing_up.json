@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "chip": 0,
+  "observations": [{ "topic": "bar_1/state", "fields": ["x", "y", "omega"] }],
+  "actions": [{ "topic": "motor_g1/command", "low": -1.0, "high": 1.0 }],
+  "reward": [
+    { "weight": 1.0, "expr": ["div", ["obs", "bar_1/state", "y"], 0.3] },
+    { "weight": -0.05, "expr": ["square", ["action", 0]] }
+  ],
+  "termination": [],
+  "episode": { "seconds": 6, "start": { "rates": { "th0": [-1.0, 1.0] } } },
+  "randomise": { "mp1": [0.15, 0.25] },
+  "algorithm": { "name": "ppo", "steps": 300000, "settings": { "n_steps": 512, "batch_size": 256, "learning_rate": 0.0003, "gamma": 0.98, "gae_lambda": 0.95 } },
+  "network": { "layers": [64, 64], "activation": "tanh" },
+  "envs": 8,
+  "seed": 1,
+  "record": { "episodes": { "every": 0 }, "frameStride": 1, "precision": "float32" },
+  "evaluation": { "every": 50000, "episodes": 2 }
+}

@@ -59,6 +59,19 @@ Open the address it prints (usually http://localhost:5173). The page reloads whe
 | `npm run preview` | Serves the built `web/dist/` folder locally. |
 | `npm run docs` | Generates the API reference from the code's doc comments (TypeDoc) into `docs/api/`; open `docs/api/index.html`. |
 
+## Training controllers (optional)
+
+The app can be the start of training a neural network to control a mechanism: **Export package** (in Save & load) writes the design for a Python trainer that runs the app's own physics. You need Python 3.11 or newer and the built app (`npm run build` in `web/`):
+
+```bash
+python3 -m venv python/.venv && python/.venv/bin/pip install -e python
+cd python
+.venv/bin/linkage-lab export --example "Pendulum to swing up" swing.llpkg
+.venv/bin/linkage-lab train examples/swing_up.json swing.llpkg --workers 2
+```
+
+The run is written to a folder under `python/runs/`: its metrics, recorded episodes and the trained policies. See the [training plan](docs/training-plan.md).
+
 ## Documentation
 
 - **[Introduction](docs/introduction.md):** start here: what the project is, where everything is, every documentation file, the commands, and the rule that every code change comes with a journal entry and a documentation update.
@@ -87,7 +100,8 @@ web/              the web app (TypeScript): everything the browser runs
     mechanics/    design model, equation derivation, simulator (force elements, integrators), beam analysis, tests
     cas/          small computer-algebra kernel: trig polynomials, LaTeX, code generation
   e2e/            the browser smoke test (Playwright)
-  dist/           the built app: one self-contained index.html
+  dist/           the built app: one self-contained index.html, and headless.mjs (the app without the page, for Node)
+python/           training controllers (Python): linkage_lab, example specs, tests
 docs/             introduction, project description, code structure, journal, plans, reports
 ```
 

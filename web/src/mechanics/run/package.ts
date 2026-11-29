@@ -10,6 +10,7 @@
 import { Poly } from '../../cas/poly';
 import { type Anchor, chipAnchor, wireEndAnchor } from '../chips/anchors';
 import { type ChipManifest, manifestOf } from '../chips/topics';
+import type { Derivation } from '../derive';
 import { fnv1a64, type NumArray, readNpz, writeNpz } from '../io/npz';
 import type { Design } from '../model';
 import type { ControllerSpec, FrictionSettings, Integrator } from '../simulate';
@@ -78,9 +79,12 @@ function withoutPolys(x: unknown): unknown {
   return x;
 }
 
-/** Package a design with its settings: derived as the app derives it, started as the app starts it. */
-export function buildPackage(design: Design, settings: PackageSettings): MechanismPackage {
-  const core = RunCore.derive(design, settings);
+/**
+ * Package a design with its settings: derived as the app derives it (or from a derivation of it
+ * already made, with the same gravity), started as the app starts it.
+ */
+export function buildPackage(design: Design, settings: PackageSettings, derivation?: Derivation): MechanismPackage {
+  const core = derivation ? new RunCore(design, derivation, settings) : RunCore.derive(design, settings);
   const d = core.derivation;
   const chips = (design.chips ?? []).map((c): PackagedChip => ({
     manifest: manifestOf(design, c),

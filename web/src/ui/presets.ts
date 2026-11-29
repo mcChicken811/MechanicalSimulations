@@ -634,6 +634,29 @@ export function pidArm(): Design {
 }
 
 /**
+ * A pendulum to swing up and balance, made for training a controller: a 0.6 m bar with a load at
+ * its tip hangs from a motor on the ground, joined to the motor's gear. The motor gives at most
+ * 1 N·m, under half what holding the bar out sideways takes (about 2.6 N·m), so it has to pump the
+ * swing up. A chip on the ground drives the motor and senses the bar, 50 times a second: its
+ * manifest is what a trained policy observes and commands.
+ */
+export function swingUpPendulum(): Design {
+  return {
+    points: [pt(0, 0, 0, 'fixed'), pt(1, 0, -0.6, 'free', 0.2)],
+    links: barsM([[0, 1, 0.5]]),
+    springs: [],
+    gears: [{ ...gear(0, 0, 0.08, 0.1), motor: { torque: 1, noLoadRpm: 0, mass: 0.2, mounted: true } }],
+    meshes: [], rackMeshes: [],
+    joins: [{ id: 0, a: { kind: 'gear', id: 0 }, b: { kind: 'link', id: 0 } }],
+    chips: [{ id: 0, on: null, at: [0.45, 0.25], rateHz: 50, program: null }],
+    wires: [
+      { id: 0, chip: 0, to: { kind: 'motor', gear: 0 }, length: 5 },
+      { id: 1, chip: 0, to: { kind: 'sensor', body: { kind: 'link', id: 0 }, at: [0.3, 0] }, length: 5 },
+    ],
+  };
+}
+
+/**
  * Tower Bridge, London (1894), at about 1:25: its two bascules open for a ship. Each leaf is a
  * deck welded to a tail that carries a counterweight below the road, turning on a trunnion at the
  * pier; a motor on the trunnion, its PID controller holding the leaf's angle at what its lever
@@ -1126,6 +1149,7 @@ export const presets: Preset[] = [
   { name: 'Motor car on wheels over hills', group: 'Basics', build: () => motorCar(), follow: true },
   { name: 'Twin-rotor drone with a lever per motor', group: 'Basics', build: () => twinRotor(), follow: true },
   { name: 'Robot-arm joint held by a PID controller', group: 'Basics', build: () => pidArm() },
+  { name: 'Pendulum to swing up, with a chip for training', group: 'Basics', build: () => swingUpPendulum() },
   { name: 'Motor car with cruise control (PID on its speed)', group: 'Basics', build: () => cruiseCar(), follow: true },
   {
     name: 'Pendulum on a vertical rail',
@@ -1136,6 +1160,7 @@ export const presets: Preset[] = [
 
 /** What each example is (the gallery's description), by name. */
 const DESCRIPTIONS: Record<string, string> = {
+  'Pendulum to swing up, with a chip for training': "A pendulum hanging from a motor too weak to lift it straight up (1 N·m against the 2.6 N·m holding it out takes): it has to be swung up. A chip on the ground drives the motor and senses the bar 50 times a second. Made for training a controller (docs/training-plan.md): export it with Export package and train with linkage-lab train.",
   "Strandbeest leg (Jansen linkage)": "Theo Jansen's eleven-bar leg: one crank turning drives the foot along a flat-bottomed path, the walking motion of his wind-driven beach creatures. Unpowered here: give the crank a pull and watch the foot's path.",
   "Strandbeest leg driven by a crank motor": "The Jansen leg with a motor on its crank, so it walks on its own. Select the foot joint to trace its path: long and flat at the bottom, where it would push on the ground.",
   "Strandbeest with four legs, gear-coupled and motor-driven": "Four Jansen legs on cranks coupled by gears and driven by one motor, phased so some feet are always on the ground, as in Jansen's beach walkers.",

@@ -1,0 +1,79 @@
+/**
+ * Linkage Lab without the page, in Node: built into `dist/headless.mjs` (`npm run build`).
+ *
+ * - `node dist/headless.mjs examples`: the examples' names.
+ * - `node dist/headless.mjs export <design or project .json | --example NAME> <out.llpkg> [--gravity m/s²] [--damping 1/s] [--step s] [--integrator NAME]`:
+ *   package a design for training, as the app's Export package does.
+ * - `node dist/headless.mjs serve`: the training engine, over standard input and output (EngineServer.ts).
+ *
+ * @module
+ */
+import { readFile, writeFile } from 'node:fs/promises';
+import process from 'node:process';
+import { normaliseDesign } from '../app/DesignDocument';
+import { buildPackage, packPackage } from '../mechanics/run/package';
+import { defaultFriction, type Integrator, INTEGRATORS } from '../mechanics/simulate';
+import { readFile as readDesignFile } from '../ui/files';
+import { presets } from '../ui/presets';
+import { serveFrames } from './EngineServer';
+
+/** The value after a flag, if given. */
+function flag(args: string[], name: string): string | undefined {
+  const i = args.indexOf(name);
+  return i >= 0 ? args[i + 1] : undefined;
+}
+
+async function exportPackage(args: string[]) {
+  const example = flag(args, '--example');
+  const positional = args.filter((a, i) => !a.startsWith('--') && !args[i - 1]?.startsWith('--'));
+  let design;
+  let out: string | undefined;
+  if (example !== undefined) {
+    const p = presets.find((x) => x.name === example) ?? presets.find((x) => x.name.toLowerCase().includes(example.toLowerCase()));
+    if (!p) throw new Error(`no example named ${example} (see: examples)`);
+    design = p.build();
+    out = positional[0];
+  } else {
+    const [file, o] = positional;
+    if (!file) throw new Error('export: give a design or project file, or --example NAME');
+    const read = readDesignFile(JSON.parse(await readFile(file, 'utf8')));
+    design = read && normaliseDesign(read.design);
+    if (!design) throw new Error(`${file} is not a Linkage Lab design or project`);
+    out = o;
+  }
+  if (!out) throw new Error('export: give the package file to write (…/name.llpkg)');
+  const integrator = (flag(args, '--integrator') ?? 'rk4') as Integrator;
+  if (!(integrator in INTEGRATORS)) throw new Error(`no integrator ${integrator} (${Object.keys(INTEGRATORS).join(', ')})`);
+  const pkg = buildPackage(design, {
+    gravity: Number(flag(args, '--gravity') ?? 9.81),
+    damping: Number(flag(args, '--damping') ?? 0),
+    friction: defaultFriction(),
+    integrator,
+    step: Number(flag(args, '--step') ?? 0.001),
+    tolerance: 1e-6,
+  });
+  const bytes = packPackage(pkg);
+  await writeFile(out, bytes);
+  process.stderr.write(`wrote ${out}: ${(bytes.length / 1024).toFixed(0)} KB, fingerprint ${pkg.fingerprint}, chips ${pkg.chips.length}\n`);
+}
+
+async function main() {
+  const [cmd, ...args] = process.argv.slice(2);
+  if (cmd === 'examples') {
+    for (const p of presets) process.stdout.write(`${p.name}\n`);
+  } else if (cmd === 'export') {
+    await exportPackage(args);
+  } else if (cmd === 'serve') {
+    // standard output carries the protocol: anything logged goes to standard error
+    console.log = console.info = console.warn = (...a: unknown[]) => process.stderr.write(`${a.join(' ')}\n`);
+    await serveFrames(process.stdin, (b) => process.stdout.write(b));
+  } else {
+    process.stderr.write('usage: headless.mjs examples | export (<file.json> | --example NAME) <out.llpkg> [--gravity g] [--damping c] [--step h] [--integrator name] | serve\n');
+    process.exitCode = 2;
+  }
+}
+
+main().catch((e: unknown) => {
+  process.stderr.write(`${e instanceof Error ? e.message : String(e)}\n`);
+  process.exitCode = 1;
+});
