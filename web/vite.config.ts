@@ -1,4 +1,5 @@
 import { cpSync, mkdirSync } from 'node:fs';
+import { resolve } from 'node:path';
 import type { Plugin } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 import { defineConfig } from 'vitest/config';
@@ -33,7 +34,7 @@ function vendorFiles(): Plugin {
     name: 'vendor-files',
     apply: 'build',
     configResolved(config) {
-      outDir = config.build.outDir; // dist/, or the build tools/crap-e2e.mjs asks for
+      outDir = resolve(config.root, config.build.outDir); // dist/, or the build tools/crap-e2e.mjs asks for
     },
     closeBundle() {
       for (const [lib, names] of Object.entries(files))

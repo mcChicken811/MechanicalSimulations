@@ -366,6 +366,9 @@ Each bug with its symptom, its cause and the fix.
 
 ### Saturday 29 November: chips and training
 
+**15:40 · Blockly beside the built page again** 
+- Found by the browser tests (two block-program tests failing): since 14:30 the build copied `vendor/` relative to `web/` rather than to the build's root (`src/`), so `npm run build` put Pyodide and Blockly in a `dist/vendor/` above `web/`, and a page opened from disk found no Blockly beside it. The coverage build passed because it names its output folder in full. The copy now resolves the output folder against the build's root; the stray folder was removed.
+
 **15:30 · CRAP under 10 in `cas/` and `training/`; the headless app's commands testable (work paused here)** → [docs/introduction.md](introduction.md#test-coverage-and-crap-scores)
 - `cas/`: the trig simplifier's pass is a `TrigPass` class (Pythagoras, then angle addition through one `combine`), `shiftMono` by slicing, `polyLatex`'s factoring in two functions; every example's derivation checked again against the reference, value for value. `training/`: reward shapes and the spec's checks as tables (the problems in the same order), the server call split; tests for both, the server answered by a stubbed `fetch`.
 - `headless/main.ts` ran on import, so nothing could test it: its commands moved to `headless/commands.ts` (`runCommand` with what it reads and writes passed in, commands in a table, `packageSettings` split), `main.ts` only the entry. Same usage, output and exit codes.
