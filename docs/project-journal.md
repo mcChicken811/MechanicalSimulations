@@ -294,6 +294,10 @@ Each bug with its symptom, its cause and the fix.
 
 ### Saturday 29 November: chips and training
 
+**03:25 · The code editor: Tab takes a suggestion**
+- With a suggestion showing, Tab now takes it (as Enter does) rather than indenting; with none, it indents as before. (CodeMirror ignores taking a suggestion within 75 ms of its showing, so a keystroke already on its way does not; the browser test waits past that.) Checked in WebKit as well.
+- Tests: 274 unit, 61 in the browser (the editor test takes a topic's suggestion with Tab).
+
 **03:18 · The code editor: Tab indents, long lines scroll sideways**
 - Tab in the Python editor went to the browser (in Safari, to its search field): CodeMirror leaves Tab alone unless asked, so that the keyboard can always leave an editor. It now indents and Shift+Tab unindents, by four spaces as Python is written (`indentWithTab`; Esc, then Tab, still moves on). Checked in WebKit as well as Chromium.
 - Long lines scroll sideways instead of wrapping, so the code's layout is as written.

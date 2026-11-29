@@ -251,7 +251,10 @@ test('the code editor: editing and saving a program, undo, completion, and an er
   await page.keyboard.insertText("\nx = 'mot");
   await page.keyboard.press('Control+Space');
   await expect(page.locator('.cm-tooltip-autocomplete')).toContainText('motor_g1/command');
-  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150); // (CodeMirror ignores taking a suggestion within 75 ms of it showing)
+  await page.keyboard.press('Tab'); // (takes the suggestion, rather than indenting)
+  await expect(page.locator('.cm-tooltip-autocomplete')).toHaveCount(0);
+  expect(await panel.locator('.cm-line').last().textContent()).toBe("x = 'motor_g1/command");
   // an error: Play runs what was saved, and the line it stopped at is marked
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.insertText('import rclpy\n\nraise RuntimeError("no driver today")\n');
