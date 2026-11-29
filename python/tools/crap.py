@@ -4,7 +4,7 @@ change, from how complex it is and how much of it the tests run.
     CRAP = c² · (1 − cov)³ + c
 
 with c the function's cyclomatic complexity and cov the fraction of its statements the tests ran.
-A fully tested function scores its complexity; an untested one c² + c. Above 30 (crap4j's limit) a
+A fully tested function scores its complexity; an untested one c² + c. The project's limit is 10: above it a
 function is too complex for its tests: test it more or split it. The same measure as the web app's
 `npm run crap` (web/tools/crap.mjs).
 
@@ -16,7 +16,7 @@ by module, and writes every function to python/coverage/crap.json:
 
 --top N        how many of the worst to list (25)
 --only TEXT    only files whose path contains TEXT, e.g. `engines/`
---threshold S  the score counted as too high in the summary (30)
+--threshold S  the score counted as too high in the summary (10)
 --max S        exit with 1 if any function listed scores above S (for checks)
 --no-run       use the coverage of the last run instead of running the tests
 --slow         run the slow tests too (they train for real: minutes)
@@ -175,7 +175,7 @@ def main() -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument("--top", type=int, default=25)
     p.add_argument("--only", default="")
-    p.add_argument("--threshold", type=float, default=30)
+    p.add_argument("--threshold", type=float, default=10)
     p.add_argument("--max", type=float)
     p.add_argument("--no-run", action="store_true")
     p.add_argument("--slow", action="store_true")

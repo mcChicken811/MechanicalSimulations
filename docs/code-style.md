@@ -23,3 +23,14 @@ const k = 2000;
 // Prefer: short, with the facts the code can't show
 const k = 2000; // N/m: resting parts sink about 5 mm at 1 kg
 ```
+
+## 2. Every function scores 10 or less on CRAP
+
+*Added 29 November 2026.*
+
+A function's CRAP score, c² · (1 − cov)³ + c, weighs its cyclomatic complexity c against the fraction cov of its statements the tests run (see [introduction.md](introduction.md#test-coverage-and-crap-scores)). Keep every function at 10 or less, in the app and in the Python: `npm run crap` and `python/tools/crap.py` list any above.
+
+- **Split before you test:** a function of complexity above 10 cannot pass however well tested. Give each step, case or part its own function or method, or turn a long `if`/`switch` over kinds into a table or into methods of the kinds' own classes.
+- **Then test what is left:** complexity 5 needs 42 % of its statements run, 8 needs 69 %, 10 all of them. A browser test counts as much as a unit test.
+- **Exceptions** are listed, with the reason, in [crap-exceptions.md](crap-exceptions.md): only where splitting the function alone would hide a problem in the structure around it.
+

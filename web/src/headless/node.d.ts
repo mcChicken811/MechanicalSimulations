@@ -5,11 +5,21 @@ declare module 'node:fs/promises' {
   export function readFile(path: string): Promise<Uint8Array>;
   export function readFile(path: string, encoding: 'utf8'): Promise<string>;
   export function writeFile(path: string, data: Uint8Array | string): Promise<void>;
+  export function mkdir(path: string, options?: { recursive?: boolean }): Promise<string | undefined>;
+}
+
+declare module 'node:path' {
+  export function resolve(...paths: string[]): string;
+}
+
+declare module 'node:url' {
+  export function pathToFileURL(path: string): URL;
 }
 
 declare module 'node:process' {
   const process: {
     argv: string[];
+    env: Record<string, string | undefined>;
     stdin: AsyncIterable<Uint8Array>;
     stdout: { write(chunk: Uint8Array | string): boolean };
     stderr: { write(chunk: string): boolean };

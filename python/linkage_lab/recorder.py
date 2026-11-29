@@ -56,6 +56,9 @@ def write_npz(path: Path, arrays: dict[str, np.ndarray], json_entries: dict[str,
     tmp.replace(path)
 
 
+FRAME_ARRAYS = ("q", "qd", "qdd", "e", "w", "wm", "wa", "phi")  # each frame's, stored at the recording's precision
+
+
 class RunStore:
     """A run's folder, written as it trains."""
 
@@ -107,14 +110,7 @@ class RunStore:
         fr = ep.frames
         arrays = {
             "t": np.array([f["t"] for f in fr], dtype=np.float64),
-            "q": np.array([f["q"] for f in fr], dtype=dtype),
-            "qd": np.array([f["qd"] for f in fr], dtype=dtype),
-            "qdd": np.array([f["qdd"] for f in fr], dtype=dtype),
-            "e": np.array([f["e"] for f in fr], dtype=dtype),
-            "w": np.array([f["w"] for f in fr], dtype=dtype),
-            "wm": np.array([f["wm"] for f in fr], dtype=dtype),
-            "wa": np.array([f["wa"] for f in fr], dtype=dtype),
-            "phi": np.array([f["phi"] for f in fr], dtype=dtype),
+            **{k: np.array([f[k] for f in fr], dtype=dtype) for k in FRAME_ARRAYS},
             "obs": np.array(ep.obs, dtype=dtype),
             "actions": np.array(ep.actions, dtype=dtype),
             "rewards": np.array(ep.rewards, dtype=dtype),

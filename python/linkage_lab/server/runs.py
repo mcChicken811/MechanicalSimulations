@@ -50,6 +50,13 @@ class Job:
     listeners: list[Listener] = field(default_factory=list)
 
 
+def _status(job: Job | None, meta: dict[str, Any]) -> str:
+    """A run's status: queued or paused as the server holds it, else as its run.json says."""
+    if job and job.status in ("queued", "paused"):
+        return job.status
+    return meta.get("status", job.status if job else "unknown")
+
+
 class RunManager:
     """Runs in folders under `root`; at most one training at a time."""
 
@@ -76,14 +83,13 @@ class RunManager:
     def summary(self, run_id: str) -> dict[str, Any] | None:
         folder = self.folder(run_id)
         job = self.jobs.get(run_id)
-        meta: dict[str, Any] = {}
-        if (folder / "run.json").exists():
-            meta = json.loads((folder / "run.json").read_text())
-        elif not job:
+        has_meta = (folder / "run.json").exists()
+        if not has_meta and not job:
             return None
-        status = job.status if job and job.status in ("queued", "paused") else meta.get("status", job.status if job else "unknown")
+        meta: dict[str, Any] = json.loads((folder / "run.json").read_text()) if has_meta else {}
         spec = meta.get("spec") or (job.spec if job else {})
-        return {"id": run_id, "status": status, "created": meta.get("created"), "chip": spec.get("chip", 0), "algorithm": spec.get("algorithm", {}).get("name"), "steps": spec.get("algorithm", {}).get("steps"), "best": meta.get("best"), "error": meta.get("error") or (job.error if job else None)}
+        algo = spec.get("algorithm", {})
+        return {"id": run_id, "status": _status(job, meta), "created": meta.get("created"), "chip": spec.get("chip", 0), "algorithm": algo.get("name"), "steps": algo.get("steps"), "best": meta.get("best"), "error": meta.get("error") or (job.error if job else None)}
 
     def folder(self, run_id: str) -> Path:
         if not re.fullmatch(r"[A-Za-z0-9._-]+", run_id) or run_id.startswith("."):
@@ -177,32 +183,41 @@ class RunManager:
     def _pass_events(self) -> None:
         """Move events from the training processes to the listeners; start the next run when one ends."""
         while self._running:
-            busy = False
-            for job in list(self.jobs.values()):
-                if job.events is None:
-                    continue
-                try:
-                    while True:
-                        kind, data = job.events.get_nowait()
-                        busy = True
-                        if kind == "exit":
-                            job.process.join(timeout=5)
-                            job.events = None
-                            meta = job.folder / "run.json"
-                            job.status = json.loads(meta.read_text()).get("status", "failed") if meta.exists() else "failed"
-                            self._tell(job, "status", {"status": job.status})
-                            job.package.unlink(missing_ok=True)
-                            self._next()
-                            break
-                        if kind == "error":
-                            job.error = data["message"]
-                        if kind == "status" and job.status != "paused":
-                            job.status = data["status"]
-                        self._tell(job, kind, data)
-                except (queue.Empty, OSError, EOFError):
-                    pass
-            if not busy:
+            busy = [self._drain(job) for job in list(self.jobs.values()) if job.events is not None]
+            if not any(busy):
                 threading.Event().wait(0.05)
+
+    def _drain(self, job: Job) -> bool:
+        """Passes on the events a run's process has sent so far; whether there were any."""
+        busy = False
+        try:
+            while job.events is not None:
+                kind, data = job.events.get_nowait()
+                busy = True
+                self._event(job, kind, data)
+        except (queue.Empty, OSError, EOFError):
+            pass
+        return busy
+
+    def _event(self, job: Job, kind: str, data: dict[str, Any]) -> None:
+        if kind == "exit":
+            self._ended(job)
+            return
+        if kind == "error":
+            job.error = data["message"]
+        if kind == "status" and job.status != "paused":
+            job.status = data["status"]
+        self._tell(job, kind, data)
+
+    def _ended(self, job: Job) -> None:
+        """A run's process has exited: its status as its run.json has it (failed without one), and the next run."""
+        job.process.join(timeout=5)
+        job.events = None
+        meta = job.folder / "run.json"
+        job.status = json.loads(meta.read_text()).get("status", "failed") if meta.exists() else "failed"
+        self._tell(job, "status", {"status": job.status})
+        job.package.unlink(missing_ok=True)
+        self._next()
 
     def close(self) -> None:
         self._running = False

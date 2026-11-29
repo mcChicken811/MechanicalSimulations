@@ -21,12 +21,22 @@ def _node(args: list[str]) -> int:
     return subprocess.call([node_binary(), str(headless_path()), *args])
 
 
+def _announce(server, runs: Path, url: str, browser: bool) -> None:
+    """Once the server listens: its address (with its token), and the app opened at it."""
+    import time
+    import webbrowser
+
+    while not server.started:
+        time.sleep(0.05)
+    print(f"Linkage Lab training server, runs in {runs.resolve()}\nopen: {url}", flush=True)
+    if browser:
+        webbrowser.open(url)
+
+
 def _serve(port: int, runs: Path, workers: int, browser: bool) -> int:
     import secrets
     import socket
     import threading
-    import time
-    import webbrowser
 
     import uvicorn
 
@@ -42,15 +52,7 @@ def _serve(port: int, runs: Path, workers: int, browser: bool) -> int:
     url = f"http://127.0.0.1:{port}/?token={token}"
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
 
-    def announce() -> None:
-        # once it is listening: the address (with its token), and the app opened at it
-        while not server.started:
-            time.sleep(0.05)
-        print(f"Linkage Lab training server, runs in {runs.resolve()}\nopen: {url}", flush=True)
-        if browser:
-            webbrowser.open(url)
-
-    threading.Thread(target=announce, daemon=True).start()
+    threading.Thread(target=_announce, args=(server, runs, url, browser), daemon=True).start()
     try:
         server.run()
     finally:
@@ -58,11 +60,7 @@ def _serve(port: int, runs: Path, workers: int, browser: bool) -> int:
     return 0
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = sys.argv[1:] if argv is None else list(argv)
-    if args[:1] == ["export"] and not {"-h", "--help"} & set(args[1:2]):
-        # its options are the headless app's, passed on as they are (argparse cannot pass on a remainder that starts with an option, as --example does)
-        return _node(args)
+def _parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="linkage-lab", description="Train controllers for Linkage Lab mechanisms (docs/training-plan.md).")
     sub = ap.add_subparsers(dest="cmd", required=True)
     t = sub.add_parser("train", help="train a policy for a chip, into a run folder")
@@ -81,15 +79,19 @@ def main(argv: list[str] | None = None) -> int:
     sv.add_argument("--runs", default="runs", help="the folder runs are kept in (default runs/)")
     sv.add_argument("--workers", type=int, default=1, help="Node processes per run")
     sv.add_argument("--no-browser", action="store_true", help="don't open the app in the browser")
-    a = ap.parse_args(args)
+    return ap
 
-    if a.cmd == "examples":
-        return _node(["examples"])
-    if a.cmd == "export":
-        return _node(["export", *a.rest])
-    if a.cmd == "serve":
-        return _serve(a.port, Path(a.runs), a.workers, not a.no_browser)
 
+def _show(kind: str, data: dict) -> None:
+    """A training event as a line of the terminal: metrics with a return, and checkpoints."""
+    if kind == "metric" and "return" in data:
+        ev = f"  eval {data['eval_return']:.2f}" if "eval_return" in data else ""
+        print(f"step {data['step']:>9,}  episodes {data['episodes']:>6}  return {data['return']:9.2f}  length {data['length']:6.0f}{ev}", flush=True)
+    elif kind == "checkpoint":
+        print(f"checkpoint {data['name']}: evaluation return {data['return']:.2f} (best {data['best']:.2f})", flush=True)
+
+
+def _train(a: argparse.Namespace) -> int:
     from .package import read_package
     from .spec import SpecError, TrainingSpec
     from .train import train
@@ -105,17 +107,24 @@ def main(argv: list[str] | None = None) -> int:
         print(f"linkage-lab: {err}", file=sys.stderr)
         return 2
     out = Path(a.out) if a.out else Path("runs") / f"{Path(a.package).stem}-{datetime.now():%Y%m%d-%H%M%S}"
-
-    def show(kind: str, data: dict) -> None:
-        if kind == "metric" and "return" in data:
-            ev = f"  eval {data['eval_return']:.2f}" if "eval_return" in data else ""
-            print(f"step {data['step']:>9,}  episodes {data['episodes']:>6}  return {data['return']:9.2f}  length {data['length']:6.0f}{ev}", flush=True)
-        elif kind == "checkpoint":
-            print(f"checkpoint {data['name']}: evaluation return {data['return']:.2f} (best {data['best']:.2f})", flush=True)
-
-    store = train(spec, pkg, out, steps=a.steps, envs=a.envs, workers=a.workers, on_event=show)
+    store = train(spec, pkg, out, steps=a.steps, envs=a.envs, workers=a.workers, on_event=_show)
     print(f"run written to {store.folder} ({store.run['status']})")
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else list(argv)
+    if args[:1] == ["export"] and not {"-h", "--help"} & set(args[1:2]):
+        # its options are the headless app's, passed on as they are (argparse cannot pass on a remainder that starts with an option, as --example does)
+        return _node(args)
+    a = _parser().parse_args(args)
+    commands = {
+        "examples": lambda: _node(["examples"]),
+        "export": lambda: _node(["export", *a.rest]),
+        "serve": lambda: _serve(a.port, Path(a.runs), a.workers, not a.no_browser),
+        "train": lambda: _train(a),
+    }
+    return commands[a.cmd]()
 
 
 if __name__ == "__main__":

@@ -1,28 +1,32 @@
 #!/usr/bin/env node
 /**
  * CRAP scores (Change Risk Anti-Patterns) of the app's functions: how risky each one is to change,
- * from how complex it is and how much of it the unit tests run.
+ * from how complex it is and how much of it the tests run.
  *
  *     CRAP = c² · (1 − cov)³ + c
  *
  * with c the function's cyclomatic complexity and cov the fraction of its statements the tests ran.
- * A fully tested function scores its complexity; an untested one c² + c. Above 30 (crap4j's limit)
- * a function is too complex for its tests: test it more or split it.
+ * A fully tested function scores its complexity; an untested one c² + c. The project's limit is
+ * 10: above it a function is too complex for its tests (test it more or split it).
  *
  * Reads the statement coverage Vitest wrote (`coverage/coverage-final.json`, from
- * `vitest run --coverage`), parses each file with oxc to find its functions and their complexity,
- * prints the worst and a summary by folder, and writes every function to `coverage/crap.json`.
+ * `vitest run --coverage`) and, where `tools/crap-e2e.mjs` has run them, the browser tests'
+ * (`coverage-e2e/`): a statement counts as run if either ran it. Parses each file with oxc to find
+ * its functions and their complexity, prints the worst and a summary by folder, and writes every
+ * function to `coverage/crap.json`.
  *
- *     node tools/crap.mjs [--top N] [--only TEXT] [--threshold S] [--max S]
+ *     node tools/crap.mjs [--top N] [--only TEXT] [--threshold S] [--max S] [--unit]
  *
  * --top N        how many of the worst to list (25)
  * --only TEXT    only files whose path contains TEXT, e.g. `mechanics/`
- * --threshold S  the score counted as too high in the summary (30)
+ * --threshold S  the score counted as too high in the summary (10)
  * --max S        exit with 1 if any function listed scores above S (for checks)
+ * --unit         the unit tests' coverage alone
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { parseSync } from 'oxc-parser';
+import { e2eRan } from './e2eCoverage.mjs';
 
 const web = resolve(import.meta.dirname, '..');
 const src = resolve(web, 'src');
@@ -33,7 +37,7 @@ const opt = (name, fallback) => {
 };
 const top = Number(opt('--top', 25));
 const only = opt('--only', '');
-const threshold = Number(opt('--threshold', 30));
+const threshold = Number(opt('--threshold', 10));
 const max = opt('--max', undefined);
 
 /** McCabe's decision points, as ESLint's `complexity` counts them. */
@@ -146,22 +150,35 @@ try {
   process.exit(2);
 }
 
+// the browser tests' coverage too, where tools/crap-e2e.mjs has run them (--unit: the unit tests' alone)
+const files = Object.entries(coverage).filter(([path]) => !only || relative(src, path).includes(only));
+const queries = files.flatMap(([path, data]) => [
+  ...Object.values(data.statementMap).map((loc) => ({ path, ...loc.start })),
+  ...Object.values(data.fnMap).map((entry) => ({ path, ...entry.loc.start })),
+]);
+const e2e = args.includes('--unit') ? null : e2eRan(resolve(web, 'coverage-e2e'), queries);
+let q = 0;
+const inBrowser = () => (e2e ? e2e.ran[q++] === 1 : (q++, false));
+
 const all = [];
-for (const [path, data] of Object.entries(coverage)) {
+for (const [path, data] of files) {
   const file = relative(src, path);
-  if (only && !file.includes(only)) continue;
   const text = readFileSync(path, 'utf8');
   const at = positions(text);
   const fns = functionsOf(path, text).map((f) => ({ ...f, from: at(f.start), to: at(f.end), statements: 0, covered: 0, calls: 0 }));
   for (const [id, loc] of Object.entries(data.statementMap)) {
+    const b = inBrowser(); // (called for every statement, to keep in step with the queries)
+    const ran = data.s[id] > 0 || b;
     const f = innermost(fns, loc.start);
     if (!f) continue;
     f.statements++;
-    if (data.s[id] > 0) f.covered++;
+    if (ran) f.covered++;
   }
   for (const [id, entry] of Object.entries(data.fnMap)) {
+    const b = inBrowser();
+    const called = data.f[id] > 0 || b;
     const f = innermost(fns, entry.loc.start);
-    if (f) f.calls = Math.max(f.calls, data.f[id]);
+    if (f && called) f.calls = 1;
   }
   for (const f of fns) {
     // a function with no statement of its own (`(x) => x * 2` inside another's line) counts as run if it was called
@@ -177,7 +194,8 @@ const high = all.filter((f) => f.crap > threshold);
 const statements = all.reduce((s, f) => s + f.statements, 0);
 const covered = all.reduce((s, f) => s + f.coverage * f.statements, 0);
 
-console.log(`\nCRAP: ${all.length} functions in ${new Set(all.map((f) => f.file)).size} files${only ? ` matching "${only}"` : ''}, statement coverage from the unit tests`);
+console.log(`\nCRAP: ${all.length} functions in ${new Set(all.map((f) => f.file)).size} files${only ? ` matching "${only}"` : ''}, statement coverage from ${e2e ? `the unit tests and ${e2e.tests} browser tests` : 'the unit tests'}`);
+if (e2e?.stale.length) console.log(`  changed since the browser tests ran, so counted from the unit tests alone: ${e2e.stale.length} files (rerun tools/crap-e2e.mjs)`);
 console.log(`  ${high.length} score above ${threshold} (${pct(high.length / (all.length || 1))}); statements run: ${pct(covered / (statements || 1))}\n`);
 console.log(`${pad('CRAP', 8)} ${pad('complexity', 10)} ${pad('covered', 7)}  function`);
 for (const f of all.slice(0, top)) console.log(`${pad(f.crap.toFixed(0), 8)} ${pad(f.complexity, 10)} ${pad(pct(f.coverage), 7)}  ${f.name}  src/${f.file}:${f.line}`);

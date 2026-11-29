@@ -91,19 +91,32 @@ class MechanismPackage:
             raise ValueError(f'"{ref}" is not a part (try "joint A", "bar 1" or "gear g1")')
         kind, letters, digits = m.groups()
         if kind == "joint":
-            label = (letters + digits).upper()
-            pid = ord(label) - 65 if len(label) == 1 and label.isalpha() else int(label[1:]) if label.startswith("P") else None
-            if pid is None or not any(p["id"] == pid for p in self.design["points"]):
-                raise ValueError(f'the design has no joint {label}')
-            return {"kind": "point", "id": pid}
+            return self._joint((letters + digits).upper())
         n = int(digits or "0") - 1
-        if kind in ("bar", "rack"):
-            if not any(link["id"] == n for link in self.design["links"]):
-                raise ValueError(f"the design has no {kind} {n + 1}")
-            return {"kind": "link", "id": n}
-        if not any(g["id"] == n for g in self.design["gears"]):
-            raise ValueError(f"the design has no {kind} {letters}{n + 1}")
-        return {"kind": "gear", "id": n}
+        body, items = PART_KINDS[kind]
+        if not _has(self.design[items], n):
+            raise ValueError(f"the design has no {kind} {'' if body == 'link' else letters}{n + 1}")
+        return {"kind": body, "id": n}
+
+    def _joint(self, label: str) -> dict[str, Any]:
+        """A joint by its label: A to Z, or P26 and on."""
+        pid = _joint_id(label)
+        if pid is None or not _has(self.design["points"], pid):
+            raise ValueError(f"the design has no joint {label}")
+        return {"kind": "point", "id": pid}
+
+
+PART_KINDS = {"bar": ("link", "links"), "rack": ("link", "links"), "gear": ("gear", "gears"), "wheel": ("gear", "gears"), "propeller": ("gear", "gears")}
+
+
+def _has(items: list[dict[str, Any]], pid: int) -> bool:
+    return any(x["id"] == pid for x in items)
+
+
+def _joint_id(label: str) -> int | None:
+    if len(label) == 1 and label.isalpha():
+        return ord(label) - 65
+    return int(label[1:]) if label.startswith("P") else None
 
 
 def read_package(path: str | Path) -> MechanismPackage:

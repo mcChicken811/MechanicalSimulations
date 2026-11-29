@@ -84,3 +84,21 @@ def test_sac_learns_to_swing_the_pendulum_up_and_hold_it(swing_pkg, tmp_path):
         t, y = z["t"], z["obs"][:, 4]  # bar_1/state y: −0.3 m hanging, +0.3 m upright
         assert t[np.argmax(y > 0.27)] < 3.0 and (y > 0.27).any()
         assert abs(y[t >= t[-1] - 2].mean() - 0.3) < 0.01
+
+
+def test_a_paused_run_waits_until_resumed_or_stopped(monkeypatch):
+    from types import SimpleNamespace
+
+    import linkage_lab.train as train_module
+
+    answers = iter([True, True, False])  # paused for two looks, then resumed
+    events = []
+    run = SimpleNamespace(pause=lambda: next(answers), stop=None, _emit=lambda kind, data: events.append(data["status"]))
+    monkeypatch.setattr(train_module.time, "sleep", lambda s: None)
+    progress = train_module._Progress.__new__(train_module._Progress)
+    progress.run = run
+    progress._hold_while_paused()
+    assert events == ["paused", "running"]
+    run.pause, run.stop = (lambda: True), (lambda: True)  # stopped while paused: no more waiting
+    progress._hold_while_paused()
+    assert events == ["paused", "running", "paused", "running"]

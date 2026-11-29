@@ -75,6 +75,30 @@ class _Process:
             self.proc.wait(timeout=5)
 
 
+def _slices(envs: int, k: int) -> list[range]:
+    """`envs` environments over `k` processes, as evenly as they go (the first ones one more)."""
+    sizes = [envs // k + (1 if i < envs % k else 0) for i in range(k)]
+    starts = [sum(sizes[:i]) for i in range(k)]
+    return [range(a, a + n) for a, n in zip(starts, sizes)]
+
+
+def _info(r: dict[str, Any]) -> EngineInfo:
+    """What the headless app opened, from its reply."""
+    return EngineInfo(
+        fingerprint=r["fingerprint"],
+        read_size=r["readSize"],
+        write_size=r["writeSize"],
+        probe_size=r["probeSize"],
+        reads=[(x["topic"], x["field"]) for x in r["reads"]],
+        writes=list(r["writes"]),
+        params={x["sym"]: x["value"] for x in r["params"]},
+        coords=list(r["coords"]),
+        step=r["step"],
+        period=r["period"],
+        manifest=r["manifest"],
+    )
+
+
 class NodeEngine:
     """Environments in Node processes: `workers` processes share `envs` environments as evenly as they can."""
 
@@ -91,32 +115,13 @@ class NodeEngine:
         self.close()
         self.envs = envs
         self.params, self.rates = list(params or []), list(rates or [])
-        k = min(self.workers, envs)
-        sizes = [envs // k + (1 if i < envs % k else 0) for i in range(k)]
-        start = 0
-        self.slices = []
-        for s in sizes:
-            self.slices.append(range(start, start + s))
-            start += s
-        self.procs = [_Process() for _ in range(k)]
+        self.slices = _slices(envs, min(self.workers, envs))
+        self.procs = [_Process() for _ in self.slices]
         for p, sl in zip(self.procs, self.slices):
             req = {"package": str(Path(package).resolve()), "chip": chip, "envs": len(sl), "seed": seed + sl.start, "probes": probes or [], "params": self.params, "rates": self.rates}
             p.send(OPEN, json.dumps(req).encode())
         replies = [json.loads(p.receive()) for p in self.procs]
-        r = replies[0]
-        self.info = EngineInfo(
-            fingerprint=r["fingerprint"],
-            read_size=r["readSize"],
-            write_size=r["writeSize"],
-            probe_size=r["probeSize"],
-            reads=[(x["topic"], x["field"]) for x in r["reads"]],
-            writes=list(r["writes"]),
-            params={x["sym"]: x["value"] for x in r["params"]},
-            coords=list(r["coords"]),
-            step=r["step"],
-            period=r["period"],
-            manifest=r["manifest"],
-        )
+        self.info = _info(replies[0])
         return self.info
 
     def _owner(self, env: int) -> tuple[int, int]:

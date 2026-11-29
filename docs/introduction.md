@@ -20,7 +20,7 @@
 | `docs/api/` | The generated API reference (made by `npm run docs`, not committed). |
 | `web/e2e/` | The browser smoke test (Playwright): every example opens and runs, and the main ways of working with the app, on the built page. |
 | `web/tools/docs/` | The TypeDoc package used by `npm run docs` (kept apart because it needs TypeScript 6). |
-| `web/tools/crap.mjs`, `python/tools/crap.py` | The CRAP reports, from the tests' coverage (see [below](#test-coverage-and-crap-scores)); they write `web/coverage/` and `python/coverage/` (not committed). |
+| `web/tools/crap.mjs`, `crap-e2e.mjs`, `e2eCoverage.mjs`, `python/tools/crap.py` | The CRAP reports, from the tests' coverage (see [below](#test-coverage-and-crap-scores)); they write `web/coverage/`, `web/coverage-e2e/` and `python/coverage/` (not committed). |
 | `web/package.json`, `tsconfig.json`, `vite.config.ts`, `playwright.config.ts`, `typedoc.json` | Scripts and dependencies; compiler, build and test settings; smoke test settings; API reference settings. |
 
 ## Documentation
@@ -34,6 +34,7 @@
 | [training-guide.md](training-guide.md) | How to train a controller and put it on a chip: setting up, preparing the mechanism, training from the app (`linkage-lab serve`) or the command line, describing the training (observations, actions, reward, episodes, the algorithm), following and replaying a run, putting the policy on the chip and checking it, what to try when it does not learn, and the spec, reward expressions and run folder for reference. |
 | [code-structure.md](code-structure.md) | How the code is organised: block diagrams of the modules and how they connect, the physics pipeline, the frame loop, and a reference of every module. |
 | [code-style.md](code-style.md) | The coding style rules to follow in new and changed code. |
+| [crap-exceptions.md](crap-exceptions.md) | The functions allowed a CRAP score above 10, and why: the larger change each one waits for, with its object-oriented analysis. |
 | [project-journal.md](project-journal.md) | The project's history, newest first: key findings, bugs resolved with their causes, and every change by date. |
 | [refactoring-proposal.md](refactoring-proposal.md) | The plan that split `main.ts` and the other large modules into classes with one job each, and how far it has been carried out. |
 | [gpu-acceleration-design.md](gpu-acceleration-design.md) | The design for simulating large structures with a GPU backend and a GPU acceleration setting: built, then set aside as not worth it (kept on the branch `gpu-acceleration`), with the measurements that decided it. |
@@ -102,16 +103,17 @@ CRAP = c² · (1 − cov)³ + c
 - **c** is its cyclomatic complexity: 1, plus 1 for each `if`, `?:`, loop, `case`, `catch`, `&&`, `||` and `??` (`and`/`or`, comprehension and `except` in Python). A callback has its own; a Python lambda counts in its function.
 - **cov** is the fraction of its statements the tests ran.
 
-A fully tested function scores just its complexity; an untested one c² + c, so complexity costs more the less it is tested. Above **30** (the limit of crap4j, the tool that introduced the measure) a function is too complex for its tests: test it more, or split it.
+A fully tested function scores just its complexity; an untested one c² + c, so complexity costs more the less it is tested. **This project's limit is 10** (crap4j, the tool that introduced the measure, used 30): a function above it is too complex for its tests, so test it more or split it ([code-style.md](code-style.md) rule 2). A function of complexity 5 needs 42 % of its statements run, one of 8 needs 69 %, one of 10 all of them, and one above 10 must be split.
 
 | Command | What it does |
 |---|---|
-| `npm run crap` (from `web/`) | Runs the unit tests with coverage (Vitest, V8), then prints the 25 worst functions and a summary per folder of `src/`: the functions, how many score above 30, the statements run, the worst. Every function goes to `web/coverage/crap.json`; `web/coverage/index.html` shows the coverage line by line. |
+| `npm run crap` (from `web/`) | Runs the unit tests with coverage (Vitest, V8), then the browser tests on a build of the page with a source map (`tools/crap-e2e.mjs`, about 3 minutes), then prints the 25 worst functions and a summary per folder of `src/`: the functions, how many score above 10, the statements run, the worst. A statement counts as run if either kind of test ran it. Every function goes to `web/coverage/crap.json`; `web/coverage/index.html` shows the unit tests' coverage line by line. |
+| `npm run crap:unit` | The same from the unit tests alone (20 seconds). |
 | `python/.venv/bin/python python/tools/crap.py` | The same for `linkage_lab`, per module, after running its tests (not the slow ones) under coverage.py; into `python/coverage/` (`crap.json`, `html/index.html`). |
 
-Both take `--top N` (how many to list), `--only TEXT` (files whose path contains it, such as `mechanics/`), `--threshold S` (the score counted as too high, 30) and `--max S` (exit with 1 if a function scores above S, for a check before committing); `npm run crap -- --only mechanics/` passes them on. The Python one also takes `--no-run` (reuse the last coverage) and `--slow` (run the slow tests too).
+Both take `--top N` (how many to list), `--only TEXT` (files whose path contains it, such as `mechanics/`), `--threshold S` (the score counted as too high, 10) and `--max S` (exit with 1 if a function scores above S, for a check before committing); `npm run crap -- --only mechanics/` passes them on. The Python one also takes `--no-run` (reuse the last coverage) and `--slow` (run the slow tests too).
 
-**What it does not see:** only the unit tests count, not the browser smoke test (`npm run test:e2e`). Much of `panels/` and `tools/` is tested only there, so it scores as untested; the C++ engine is not measured.
+**How the browser tests are measured:** `tools/crap-e2e.mjs` builds the page unminified with a source map into `web/coverage-e2e/build/` and runs the smoke test on it with `E2E_PAGE` and `E2E_COVERAGE` set; each test then saves Chromium's V8 coverage of the page's script into `web/coverage-e2e/raw/`. `tools/e2eCoverage.mjs` maps each statement of the source to the built script and counts it as run if the innermost range V8 reports around it ran. A file changed since that run counts from the unit tests alone (the report says how many), until the browser tests run again. Code in workers (Python, the chips' runtime) and the C++ engine are not measured.
 
 ## Keeping the documentation current
 

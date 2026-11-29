@@ -23,6 +23,11 @@ from .trainers.sb3 import Sb3Trainer
 Event = Callable[[str, dict[str, Any]], None]
 
 
+def _asked(signal: Callable[[], bool] | None) -> bool:
+    """Whether a run's pause or stop signal, if it has one, says so now."""
+    return bool(signal and signal())
+
+
 class _Progress(BaseCallback):
     """Metrics at each update, evaluations at intervals, stopping when asked."""
 
@@ -34,12 +39,8 @@ class _Progress(BaseCallback):
 
     def _on_step(self) -> bool:
         r = self.run
-        if r.pause and r.pause():
-            r._emit("status", {"status": "paused"})
-            while r.pause() and not (r.stop and r.stop()):
-                time.sleep(0.1)
-            r._emit("status", {"status": "running"})
-        if r.stop and r.stop():
+        self._hold_while_paused()
+        if _asked(r.stop):
             r.stopped = True
             return False
         if self.num_timesteps >= self.next_eval:
@@ -49,6 +50,16 @@ class _Progress(BaseCallback):
             self.next_metric += 1000
             r.metric(self.num_timesteps)
         return True
+
+    def _hold_while_paused(self) -> None:
+        """Waits while the run is paused (or until it is stopped), saying so."""
+        r = self.run
+        if not _asked(r.pause):
+            return
+        r._emit("status", {"status": "paused"})
+        while _asked(r.pause) and not _asked(r.stop):
+            time.sleep(0.1)
+        r._emit("status", {"status": "running"})
 
     def _on_rollout_end(self) -> None:
         self.run.metric(self.num_timesteps)

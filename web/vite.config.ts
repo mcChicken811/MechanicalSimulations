@@ -19,22 +19,26 @@ function katexWoff2Only(): Plugin {
 }
 
 /**
- * Copies of the libraries chips load when they need them (programs/assets.ts), beside the page in
- * dist/vendor/: Pyodide's core (Python) and Blockly's scripts (block programs). Used when the page is
- * served; a page opened from disk loads them from the CDN. Not in git (about 13 MB).
+ * Copies of the libraries chips load when they need them (programs/assets.ts), in vendor/ beside the
+ * built page (dist/vendor/): Pyodide's core (Python) and Blockly's scripts (block programs). Used
+ * when the page is served; a page opened from disk loads them from the CDN. Not in git (about 13 MB).
  */
 function vendorFiles(): Plugin {
   const files: Record<string, string[]> = {
     pyodide: ['pyodide.mjs', 'pyodide.asm.mjs', 'pyodide.asm.wasm', 'python_stdlib.zip', 'pyodide-lock.json'],
     blockly: ['blockly_compressed.js', 'blocks_compressed.js', 'python_compressed.js', 'msg/en.js', 'media'],
   };
+  let outDir = '';
   return {
     name: 'vendor-files',
     apply: 'build',
+    configResolved(config) {
+      outDir = config.build.outDir; // dist/, or the build tools/crap-e2e.mjs asks for
+    },
     closeBundle() {
       for (const [lib, names] of Object.entries(files))
         for (const n of names) {
-          const to = `dist/vendor/${lib}/${n}`;
+          const to = `${outDir}/vendor/${lib}/${n}`;
           mkdirSync(to.slice(0, to.lastIndexOf('/')), { recursive: true });
           cpSync(`node_modules/${lib}/${n}`, to, { recursive: true });
         }

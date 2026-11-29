@@ -73,3 +73,72 @@ def test_the_command_line_exports_an_example_by_name(tmp_path):
 
     assert main(["export", "--example", "Pendulum to swing up", str(tmp_path / "s.llpkg"), "--friction", "on"]) == 0
     assert read_package(tmp_path / "s.llpkg").settings["friction"]["enabled"]
+
+
+def test_every_spec_mistake_is_named(swing_pkg, swing_spec):
+    pkg = read_package(swing_pkg)
+    alone = [
+        (dict(swing_spec, version=99), "spec version 99"),
+        ({k: v for k, v in swing_spec.items() if k != "actions"}, 'needs "actions"'),
+        (dict(swing_spec, engine="gpu"), "engine gpu: choose one of"),
+        (dict(swing_spec, algorithm={"name": "dqn"}), "algorithm dqn"),
+        (dict(swing_spec, network={"activation": "gelu"}), "activation gelu"),
+        (dict(swing_spec, observations=[]), "observes nothing"),
+        (dict(swing_spec, actions=[]), "drives nothing"),
+        (dict(swing_spec, episode={"seconds": 0}), "more than 0"),
+        (dict(swing_spec, actions=[{"topic": "motor_g1/command", "low": 1, "high": 1}]), "high must be more than low"),
+        (dict(swing_spec, reward=[{"on": "exploded"}]), "reward event exploded"),
+        (dict(swing_spec, termination=[{}]), "either a condition"),
+        (dict(swing_spec, termination=[{"on": "exploded"}]), "ending event exploded"),
+        (dict(swing_spec, record={"precision": "float16"}), "float32 or float64"),
+        (dict(swing_spec, envs=0), "at least 1"),
+    ]
+    for spec, msg in alone:
+        with pytest.raises(SpecError, match=msg):
+            TrainingSpec.from_dict(spec)
+    against = [
+        (dict(swing_spec, package="0123"), "written for package 0123"),
+        (dict(swing_spec, observations=[{"topic": "nowhere", "fields": ["x"]}]), "reads no topic nowhere"),
+        (dict(swing_spec, episode={"seconds": 1, "start": {"rates": {"zz": [0, 1]}}}), "no coordinate zz"),
+    ]
+    for spec, msg in against:
+        with pytest.raises(SpecError, match=msg):
+            TrainingSpec.from_dict(spec).check(pkg)
+
+
+def test_every_value_and_operator_compiles(swing_pkg, swing_spec):
+    pkg = read_package(swing_pkg)
+    good = [["energy", "E"], ["contacts"], ["stretch", "bar_1"], ["t"], ["action", 0], ["add", 1, 2, True], ["sub", 3, 1], ["div", 1, 0], ["neg", 1], ["sqrt", -4], ["exp", 1000]]
+    swing_spec["reward"] = [{"weight": 1, "expr": e} for e in good]
+    model = RewardModel(TrainingSpec.from_dict(swing_spec), pkg)
+    assert [p["kind"] for p in model.probes] == ["energy", "contacts", "stretch"]
+    c = Context(t=np.array([1.5]), obs=np.zeros((1, 9)), probes=np.array([[4.0, 2.0, 0.5]]), actions=np.array([[0.25]]))
+    values = [float(fn(c)[0]) for _, fn, _ in model.terms]
+    assert values[:8] == [4.0, 2.0, 0.5, 1.5, 0.25, 4.0, 2.0, 1 / np.finfo(np.float64).tiny]
+    assert values[8:10] == [-1.0, 0.0] and np.isfinite(values[10])
+    bad = [
+        ("text", "is not an expression"),
+        (["energy", "Q"], 'energy is "T", "V" or "E"'),
+        (["q", "bar 9", "x"], "no bar 9"),
+        (["obs", "bar_1/state", "heat"], "reads no bar_1/state field heat"),
+        (["action", "elsewhere"], "no action elsewhere"),
+        (["action", 5], "no action 5"),
+        (["add"], "add takes at least one operand"),
+        (["clamp", 1, 2], "clamp takes 3 operands, not 2"),
+    ]
+    for expr, msg in bad:
+        swing_spec["reward"] = [{"weight": 1, "expr": expr}]
+        with pytest.raises(SpecError, match=msg):
+            RewardModel(TrainingSpec.from_dict(swing_spec), pkg)
+
+
+def test_parts_by_name_or_reference(swing_pkg):
+    pkg = read_package(swing_pkg)
+    assert pkg.part({"kind": "link", "id": "0"}) == {"kind": "link", "id": 0}
+    assert pkg.part("joint A") == {"kind": "point", "id": 0}
+    assert pkg.part(" bar 1 ") == {"kind": "link", "id": 0}
+    gear = next(g["id"] for g in pkg.design["gears"])
+    assert pkg.part(f"gear g{gear + 1}") == {"kind": "gear", "id": gear}
+    for ref, msg in [("joint P99", "no joint P99"), ("joint AB", "no joint AB"), ("rack 7", "no rack 7"), ("wheel w9", "no wheel w9"), ("spring 1", "is not a part")]:
+        with pytest.raises(ValueError, match=msg):
+            pkg.part(ref)

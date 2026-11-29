@@ -101,3 +101,32 @@ def test_the_libraries_beside_the_page_are_served_but_nothing_outside_them(serve
     assert client.get("/vendor/%2e%2e/secret.txt").status_code == 404
     assert client.get("/vendor/pyodide/missing.js").status_code == 404
     assert client.get("/vendor/pyodide/pyodide.asm.wasm", headers={"Host": "attacker.example"}).status_code == 403
+
+
+def test_pausing_and_stopping_a_run_the_server_holds(tmp_path):
+    import threading
+
+    from linkage_lab.server.runs import Job
+
+    runs = RunManager(tmp_path / "runs")
+    try:
+        job = Job("r", tmp_path / "runs" / "r", {"algorithm": {"name": "sac", "steps": 9}}, tmp_path / "r.llpkg", status="running", pause=threading.Event(), stop=threading.Event())
+        runs.jobs["r"] = job
+        runs.pause("r", True)
+        assert job.pause.is_set() and job.status == "paused"
+        assert runs.summary("r")["status"] == "paused"  # as the server holds it, whatever run.json says
+        runs.pause("r", False)
+        assert not job.pause.is_set() and job.status == "running"
+        with pytest.raises(KeyError):
+            runs.pause("missing", True)
+        told = []
+        queued = Job("q", tmp_path / "runs" / "q", {}, tmp_path / "q.llpkg")
+        runs.jobs["q"] = queued
+        runs.listen("q", lambda kind, data: told.append((kind, data)))
+        runs.stop("q")  # never started: stopped at once
+        runs.stop("r")
+        assert queued.status == "stopped" and told == [("status", {"status": "stopped"})] and job.stop.is_set()
+        with pytest.raises(KeyError):
+            runs.stop("missing")
+    finally:
+        runs.close()

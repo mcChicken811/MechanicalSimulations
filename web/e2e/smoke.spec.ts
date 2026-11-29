@@ -1,9 +1,23 @@
 import { expect, test, type Page } from '@playwright/test';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import process from 'node:process';
+import { pathToFileURL } from 'node:url';
 import { presets } from '../src/ui/presets';
 
-/** The built page, opened from disk as a user would. */
-const PAGE = new URL('../dist/index.html', import.meta.url).href;
+/** The built page, opened from disk as a user would; `npm run crap` gives its own build, with a source map. */
+const PAGE = process.env.E2E_PAGE ? pathToFileURL(resolve(process.env.E2E_PAGE)).href : new URL('../dist/index.html', import.meta.url).href;
+
+// `npm run crap`: each test's V8 coverage of the page's script (the one with a source map), for tools/crap.mjs
+const coverageDir = process.env.E2E_COVERAGE;
+if (coverageDir) {
+  test.beforeEach(async ({ page }) => page.coverage.startJSCoverage({ resetOnNavigation: false }));
+  test.afterEach(async ({ page }, info) => {
+    const scripts = (await page.coverage.stopJSCoverage()).filter((e) => e.source?.includes('sourceMappingURL=index-'));
+    await mkdir(coverageDir, { recursive: true });
+    await writeFile(resolve(coverageDir, `${info.testId}.json`), JSON.stringify(scripts.map((e) => ({ length: e.source!.length, functions: e.functions }))));
+  });
+}
 
 type Lab = {
   design: {

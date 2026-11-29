@@ -52,6 +52,22 @@ class Ending:
     on: str | None = None
 
 
+def _require(ok: bool, message: str) -> None:
+    if not ok:
+        raise SpecError(message)
+
+
+def _one_of(what: str, value: str, choices: Any) -> None:
+    _require(value in choices, f"{what} {value}: choose one of {', '.join(choices)}")
+
+
+def _either(expr: Any, on: str | None, message: str, what: str) -> None:
+    """A reward term or ending has an expression or an event (one of EVENTS), not both."""
+    _require((expr is None) != (on is None), message)
+    if on is not None:
+        _one_of(what, on, EVENTS)
+
+
 @dataclass
 class TrainingSpec:
     chip: int
@@ -127,61 +143,46 @@ class TrainingSpec:
         return spec
 
     def _check_alone(self) -> None:
-        if self.engine not in ENGINES:
-            raise SpecError(f"engine {self.engine}: choose one of {', '.join(ENGINES)}")
-        if self.algorithm not in ALGORITHMS:
-            raise SpecError(f"algorithm {self.algorithm}: choose one of {', '.join(ALGORITHMS)}")
-        if self.activation not in ACTIVATIONS:
-            raise SpecError(f"activation {self.activation}: choose one of {', '.join(ACTIVATIONS)}")
-        if not self.observations:
-            raise SpecError("the spec observes nothing: list at least one topic and field")
-        if not self.actions:
-            raise SpecError("the spec drives nothing: list at least one action")
-        if self.seconds <= 0:
-            raise SpecError("episode.seconds must be more than 0")
+        _one_of("engine", self.engine, ENGINES)
+        _one_of("algorithm", self.algorithm, ALGORITHMS)
+        _one_of("activation", self.activation, ACTIVATIONS)
+        _require(bool(self.observations), "the spec observes nothing: list at least one topic and field")
+        _require(bool(self.actions), "the spec drives nothing: list at least one action")
+        _require(self.seconds > 0, "episode.seconds must be more than 0")
         for a in self.actions:
-            if not a.high > a.low:
-                raise SpecError(f"action {a.topic}: high must be more than low")
+            _require(a.high > a.low, f"action {a.topic}: high must be more than low")
         for t in self.reward:
-            if (t.expr is None) == (t.on is None):
-                raise SpecError("each reward term has either an expression (expr) or an event (on)")
-            if t.on is not None and t.on not in EVENTS:
-                raise SpecError(f"reward event {t.on}: choose one of {', '.join(EVENTS)}")
+            _either(t.expr, t.on, "each reward term has either an expression (expr) or an event (on)", "reward event")
         for e in self.endings:
-            if (e.when is None) == (e.on is None):
-                raise SpecError("each ending has either a condition (when) or an event (on)")
-            if e.on is not None and e.on not in EVENTS:
-                raise SpecError(f"ending event {e.on}: choose one of {', '.join(EVENTS)}")
-        if self.precision not in ("float32", "float64"):
-            raise SpecError("record.precision is float32 or float64")
-        if self.envs < 1 or self.steps < 1:
-            raise SpecError("envs and algorithm.steps must be at least 1")
+            _either(e.when, e.on, "each ending has either a condition (when) or an event (on)", "ending event")
+        _require(self.precision in ("float32", "float64"), "record.precision is float32 or float64")
+        _require(self.envs >= 1 and self.steps >= 1, "envs and algorithm.steps must be at least 1")
 
     def check(self, pkg: MechanismPackage) -> None:
         """Check the spec against a package: its chip, topics, fields, parameters and coordinates."""
         if self.package and self.package != pkg.fingerprint:
             raise SpecError(f"the spec was written for package {self.package}, not {pkg.fingerprint}")
-        m = pkg.manifest(self.chip)
-        topics = {t.name: t for t in m.topics}
+        topics = {t.name: t for t in pkg.manifest(self.chip).topics}
         for o in self.observations:
-            t = topics.get(o.topic)
-            if not t or t.dir != "in":
-                raise SpecError(f"chip C{self.chip + 1} reads no topic {o.topic} (it reads: {', '.join(n for n, x in topics.items() if x.dir == 'in')})")
+            t = self._topic(topics, o.topic, "in")
             for f in o.fields:
-                if f not in t.fields:
-                    raise SpecError(f"{o.topic} has no field {f} (it has: {', '.join(t.fields)})")
+                _require(f in t.fields, f"{o.topic} has no field {f} (it has: {', '.join(t.fields)})")
         for a in self.actions:
-            t = topics.get(a.topic)
-            if not t or t.dir != "out":
-                raise SpecError(f"chip C{self.chip + 1} publishes no topic {a.topic} (it publishes: {', '.join(n for n, x in topics.items() if x.dir == 'out')})")
+            self._topic(topics, a.topic, "out")
         for sym in self.randomise:
-            if sym not in pkg.params:
-                raise SpecError(f"the mechanism has no parameter {sym} to vary (it has: {', '.join(pkg.params)})")
+            _require(sym in pkg.params, f"the mechanism has no parameter {sym} to vary (it has: {', '.join(pkg.params)})")
         for sym in self.start_rates:
-            if sym not in pkg.coords:
-                raise SpecError(f"the mechanism has no coordinate {sym} (it has: {', '.join(pkg.coords)})")
+            _require(sym in pkg.coords, f"the mechanism has no coordinate {sym} (it has: {', '.join(pkg.coords)})")
         if self.engine == "cpp":
             self._check_cpp(pkg)
+
+    def _topic(self, topics: dict[str, Any], name: str, direction: str) -> Any:
+        """The chip's topic `name`, which must go `direction` ("in": the chip reads it; "out": publishes it)."""
+        t = topics.get(name)
+        if not t or t.dir != direction:
+            verb = "reads" if direction == "in" else "publishes"
+            raise SpecError(f"chip C{self.chip + 1} {verb} no topic {name} (it {verb}: {', '.join(n for n, x in topics.items() if x.dir == direction)})")
+        return t
 
     def _check_cpp(self, pkg: MechanismPackage) -> None:
         """That the C++ engine is built and runs this package."""
