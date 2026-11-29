@@ -27,6 +27,11 @@ Contents: [At a glance](#at-a-glance) · [Key findings](#key-findings) · [Bugs 
 
 Research conclusions, measurements, and things learned about the physics or the platform that shaped the design.
 
+**29 Nov · The C++ engine against V8: whose arithmetic, to the last bit**
+- Compared with V8 on 20,000 to 300,000 random inputs: the C library's `hypot` rounds 38 % of them differently (V8 scales by the largest and sums with Kahan compensation; written so in C++, it matches every one), `sin` and `cos` about 3 % (V8 uses fdlibm's), `exp` 5 % (used only for joint temperatures), `pow` none.
+- With the fixed-step integrators those last bits stay last bits: every example agrees within 10⁻¹² for 0.1 s and 10⁻⁹ over 2 s, ground contact, rims, peaks, propellers, end stops and friction included (the two chaotic ones over 0.5 s). With RK45 they do not: it takes a sub-step when its error estimate is at most 1, and where the estimate is that close to 1 a last bit decides, so one engine takes one sub-step and the other two. The runs then part by about the tolerance, 10⁻⁶: the rimless wheel is identical to 4 × 10⁻¹⁶ until 0.8 s, then 8 × 10⁻⁷. Bit-for-bit runs with RK45 would need V8's own sine and cosine in C++.
+- The human hand with friction on blows up at 3 ms on both engines alike (light finger bones, stiff joint friction, the 1 ms RK4 step): physics, not the port.
+
 **29 Nov · Keyboard input in robotics: a teleop node and a topic**
 - In ROS, the controller never reads the keyboard. A teleop node does (`teleop_twist_keyboard` reads its own terminal; `joy` reads a gamepad and publishes `sensor_msgs/Joy`) and publishes on a topic; any node may subscribe, and a mux often chooses between a person's commands and the autonomous ones, stopping the robot if they go quiet. Reading the keyboard is local to one node; what it publishes is global.
 - A terminal gives no key releases (teleop nodes lean on the keyboard's repeats); the browser does, so the page can give each press and release, and the keys held.
@@ -152,6 +157,11 @@ Research conclusions, measurements, and things learned about the physics or the 
 ## Bugs resolved
 
 Each bug with its symptom, its cause and the fix.
+
+**29 Nov · The command line packaged a project without its settings**
+- *Symptom:* `linkage-lab export` of a saved project wrote a package with friction off, RK4, a 1 ms step and no air drag, whatever the project's Simulation block said; the app's own Export package used them.
+- *Cause:* the headless export took only `--gravity`, `--damping`, `--step` and `--integrator`, each defaulting to the app's default, and never read the project's saved controls.
+- *Fix:* a project is packaged with its Simulation block's settings (gravity, air drag, integrator, step, tolerance, friction and its coefficients); each flag given (now also `--tolerance` and `--friction on|off`) overrides its setting.
 
 **29 Nov · The chip's inspector not showing a removed program**
 - *Symptom:* pressing Remove on a chip's program took the program off the chip, but the inspector still showed it (its Edit, Download and Files buttons, its console) until something else redrew it. Uploading a program, attaching or removing a file, and deleting a wire with its × did the same.
@@ -316,6 +326,13 @@ Each bug with its symptom, its cause and the fix.
 ## Change log
 
 ### Saturday 29 November: chips and training
+
+**10:20 · Training simulates everything the app does: the C++ engine complete** → [docs/training-plan.md](training-plan.md#as-built-so-far), [docs/code-structure.md](code-structure.md#cpp-the-c-training-engine)
+- Asked whether training supports every physics setting of the project, and to make it so. Audited: the Node engine runs the app's own physics, so it did already (bars breaking aside, an app setting training leaves off on purpose); the C++ engine refused ground contact, slider end stops, propellers, friction and RK45; and the command line packaged a project without its Simulation block settings (see Bugs resolved).
+- Ported the rest of the physics to C++ (`cpp/src/forces.cpp`, in the TypeScript's order of operations): ground contact on joints, gear and wheel rims and bars resting across the terrain's peaks, with static friction and sliding; slider end stops; propellers (thrust, rotor drag, air torque, the spin sensor); friction in pins, rails and gear teeth, with its heat; the step split near the ground or a stop; Dormand–Prince RK45. The probes' energy includes what contacts store, and the contact count is counted; a recorded frame carries its contact, air and stop loads, heat and air work, as the Node engine's does. `Math.hypot` as V8 computes it. Nothing is refused any more.
+- Agreement: every example within 10⁻¹² for 0.1 s and 10⁻⁹ over 2 s with RK4, friction included; with RK45 over 0.5 s (see Key findings for why not further). Speed: 1.1 to 1.8 times Node per thread on the car, box, drone and bead, 3 to 6 times with four threads.
+- Not done: bit-for-bit RK45 needs V8's own sine and cosine (fdlibm) in the C++ engine. Building V8's source for the comparison was stopped by a permission check, so it waits for a decision.
+- Tests: 291 unit, 63 in the browser; Python 105 (the C++ engine against Node on every example as drawn and with friction and RK45, frames and loads included; a project packaged with its own settings).
 
 **10:00 · A guide to training a controller and putting it on a chip** → [docs/training-guide.md](training-guide.md)
 - Asked for a guide to training a model in Linkage Lab, and deploying it to the app. It goes from a wired chip to a trained policy driving it, on the swing-up example. It covers how training works, setting up (Python, Node, the C++ engine), preparing the mechanism, training from the app (`linkage-lab serve`) or the command line, each section of the spec editor with advice, following and replaying a run, putting a policy on its chip (from the Training panel or **Load policy files…**, the chip having to fit, the rate) and **Check in browser**, a table of what to try when it does not learn, and the spec, reward expressions and run folder for reference.

@@ -124,6 +124,45 @@ Config config(nb::dict d) {
   }
   c.paramIndex = get<std::vector<int>>(d, "paramIndex");
   c.rateIndex = get<std::vector<int>>(d, "rateIndex");
+  c.tolerance = get<double>(d, "tolerance");
+  c.pointIds = get<std::vector<int>>(d, "pointIds");
+  nb::dict g = d["ground"];
+  c.ground.on = get<bool>(g, "on");
+  if (c.ground.on) {
+    c.ground.restitution = get<double>(g, "restitution");
+    c.ground.friction = get<double>(g, "friction");
+    c.ground.zeta = dampingRatio(c.ground.restitution);
+    c.ground.terrain.build(get<std::vector<double>>(g, "xs"), get<std::vector<double>>(g, "ys"));
+  }
+  nb::dict fr = d["friction"];
+  c.friction = {get<bool>(fr, "on"), get<double>(fr, "pin"), get<double>(fr, "rail"), get<double>(fr, "mesh")};
+  for (nb::handle h : nb::cast<nb::list>(d["joints"])) {
+    nb::dict j = nb::cast<nb::dict>(h);
+    JointBodies jb{get<int>(j, "point"), {}, get<std::vector<int>>(j, "gears"), get<bool>(j, "ground"), get<bool>(j, "hasRail"), get<double>(j, "rail")};
+    for (nb::handle bh : nb::cast<nb::list>(j["bars"])) {
+      nb::tuple bt = nb::cast<nb::tuple>(bh);
+      jb.bars.emplace_back(nb::cast<int>(bt[0]), nb::cast<int>(bt[1]));
+    }
+    c.joints.push_back(jb);
+  }
+  c.meshes = get<int>(d, "meshes");
+  for (nb::handle h : nb::cast<nb::list>(d["stops"])) {
+    nb::dict st = nb::cast<nb::dict>(h);
+    double e = get<double>(st, "restitution");
+    c.stops.push_back({get<int>(st, "joint"), get<bool>(st, "hasMin"), get<bool>(st, "hasMax"), get<double>(st, "min"), get<double>(st, "max"), e, dampingRatio(e)});
+  }
+  for (nb::handle h : nb::cast<nb::list>(d["propellers"])) {
+    nb::dict pr = nb::cast<nb::dict>(h);
+    c.propellers.push_back({get<int>(pr, "id"), get<int>(pr, "center"), get<int>(pr, "spin"), get<int>(pr, "hub"), get<double>(pr, "radius"), get<double>(pr, "angle0"), get<double>(pr, "rho"), get<double>(pr, "ct"), get<double>(pr, "cq"), get<double>(pr, "j0"), get<double>(pr, "ch"), get<double>(pr, "hand")});
+  }
+  for (nb::handle h : nb::cast<nb::list>(d["disks"])) {
+    nb::dict dk = nb::cast<nb::dict>(h);
+    c.disks.push_back({get<int>(dk, "gear"), get<int>(dk, "point"), get<int>(dk, "phi"), get<double>(dk, "radius")});
+  }
+  for (nb::handle h : nb::cast<nb::list>(d["bars"])) {
+    nb::dict b = nb::cast<nb::dict>(h);
+    c.bars.push_back({get<int>(b, "ia"), get<int>(b, "ib"), get<int>(b, "link")});
+  }
   return c;
 }
 
@@ -176,7 +215,31 @@ NB_MODULE(linkage_engine, m) {
           [](Batch& b, int env) {
             Simulator& s = b.envs.at(env)->sim;
             std::vector<double> qdd(s.n, 0);
+            // Simulator.snapshot: q̈ and every load applied, captured as accelerations runs
+            s.capture = true;
+            s.captured.clear();
+            s.capturedStops.clear();
             if (!s.accelerations(s.q.data(), s.qd.data(), qdd.data(), -1)) std::fill(qdd.begin(), qdd.end(), std::nan(""));
+            s.capture = false;
+            nb::list points, stops;
+            static const char* TYPE[] = {"contact", "air"};
+            static const char* ON[] = {"node", "link", "gear"};
+            for (auto& pl : s.captured) {
+              nb::dict on, pt;
+              on["kind"] = ON[pl.onKind];
+              on["id"] = pl.onId;
+              pt["type"] = TYPE[pl.type];
+              pt["at"] = std::vector<double>{pl.x, pl.y};
+              pt["on"] = on;
+              pt["F"] = std::vector<double>{pl.fx, pl.fy};
+              points.append(pt);
+            }
+            for (auto& st : s.capturedStops) {
+              nb::dict sd;
+              sd["joint"] = st.first;
+              sd["along"] = st.second;
+              stops.append(sd);
+            }
             nb::list motors;
             for (size_t k = 0; k < b.cfg.motors.size(); k++) {
               nb::dict mo;
@@ -185,11 +248,12 @@ NB_MODULE(linkage_engine, m) {
               motors.append(mo);
             }
             nb::dict loads;
-            loads["points"] = nb::list();
-            loads["stops"] = nb::list();
+            loads["points"] = points;
+            loads["stops"] = stops;
             loads["motors"] = motors;
             double T, V;
             s.sys.energy(s.q.data(), s.qd.data(), T, V);
+            V = V + s.contactEnergy();
             nb::dict d;
             d["t"] = s.t;
             d["q"] = s.q;
@@ -197,9 +261,9 @@ NB_MODULE(linkage_engine, m) {
             d["qdd"] = qdd;
             d["loads"] = loads;
             d["e"] = T + V;
-            d["w"] = 0.0;
+            d["w"] = s.dissipated;
             d["wm"] = s.motorWork;
-            d["wa"] = 0.0;
+            d["wa"] = s.airWork;
             d["phi"] = s.constraintError();
             return d;
           },

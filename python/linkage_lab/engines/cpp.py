@@ -2,9 +2,10 @@
 equations as tables, with the same results as the Node engine (the conformance tests check how
 closely). Python reads the package and gives the engine plain arrays and numbers: the chips'
 bindings, sensors and wires are worked out here as the app's TypeScript works them out
-(chips/ChipIO.ts, run/controllerSpecs.ts, chips/anchors.ts).
-
-Not covered yet, and refused: ground contact, slider end stops, propellers, friction, RK45.
+(chips/ChipIO.ts, run/controllerSpecs.ts, chips/anchors.ts), and the derivation's joints, stops,
+propellers and rims as point indices and coordinates (mechanics/simulate.ts NumericSystem).
+Everything the app simulates runs here (bars breaking, a setting of the app's, is left off in
+training on either engine).
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ from .base import Blocks, EngineInfo
 
 QUANTITY = {"x": 0, "y": 1, "angle": 2, "vx": 3, "vy": 4, "omega": 5, "spin": 6}
 FIELD_QUANTITY = {"x": "x", "y": "y", "theta": "angle", "vx": "vx", "vy": "vy", "omega": "omega", "spin": "spin"}
-INTEGRATOR = {"euler": 0, "midpoint": 1, "heun": 2, "rk3": 3, "rk4": 4, "symplectic-euler": 5, "verlet": 6}
+INTEGRATOR = {"euler": 0, "midpoint": 1, "heun": 2, "rk3": 3, "rk4": 4, "symplectic-euler": 5, "verlet": 6, "rk45": 7}
 ANCHOR = {"bar": 0, "gear": 1, "housing": 2, "point": 3, "world": 4}
 
 
@@ -78,19 +79,8 @@ def build_config(package: str | Path, chip: int, probes: list[dict[str, Any]], p
             "sets": {s: {k: np.ascontiguousarray(arr(f"sets.{s}.{k}")) for k in ("outStart", "termCoef", "factorStart", "factorAtom", "factorPow")} for s in head["sets"]},
         }
     design, der, settings = head["design"], head["derivation"], head["settings"]
-    why = []
-    if settings.get("friction", {}).get("enabled"):
-        why.append("friction")
-    if design.get("ground"):
-        why.append("ground contact")
-    if der.get("sliderStops"):
-        why.append("slider end stops")
-    if der.get("propellers"):
-        why.append("propellers")
-    if settings.get("integrator") == "rk45":
-        why.append("the adaptive integrator (RK45)")
-    if why:
-        raise UnsupportedPackage(f"the C++ engine does not run {', '.join(why)} yet: train this package on the Node engine")
+    if settings.get("integrator") not in INTEGRATOR:
+        raise UnsupportedPackage(f"the C++ engine does not know the integrator {settings.get('integrator')}")
     coords = der["coords"]
     syms = [c["sym"] for c in coords]
     psyms = [p["sym"] for p in der["params"]]
@@ -177,8 +167,85 @@ def build_config(package: str | Path, chip: int, probes: list[dict[str, Any]], p
         "probes": probe_cfg,
         "paramIndex": [pidx[s] for s in params],
         "rateIndex": [syms.index(s) for s in rates],
+        "tolerance": float(settings.get("tolerance", 1e-6)),
+        **_forces(design, der, settings, gear_ids, gear_coord),
     }
     return cfg, head
+
+
+def _forces(design: dict[str, Any], der: dict[str, Any], settings: dict[str, Any], gear_ids: list[int], gear_coord: dict[int, int]) -> dict[str, Any]:
+    """What the simulator adds to the equations' forces: the ground, friction, the joints' bodies,
+    slider stops, propellers, rims and bars, as the engine takes them (point indices, coordinates)."""
+    point = {pid: i for i, pid in enumerate(der["activePoints"])}
+
+    def idx(pid: int) -> int:
+        if pid not in point:
+            raise UnsupportedPackage(f"joint {pid} is not in the mechanism the engine runs")
+        return point[pid]
+
+    def coord_of(gid: int) -> int:  # NumericSystem.gearCoord: −1 for a gear that does not turn
+        return int(gear_coord.get(gid, -1)) if gid in gear_ids else -1
+
+    g = design.get("ground")
+    ground = {"on": False}
+    if g:
+        pts = [(float(p[0]), float(p[1])) for p in g["points"]]
+        ground = {"on": True, "restitution": float(g["restitution"]), "friction": float(g["friction"]), "xs": [p[0] for p in pts], "ys": [p[1] for p in pts]}
+    fr = settings.get("friction") or {}
+    joints = [
+        {
+            "point": idx(j["id"]),
+            "bars": [(idx(b["a"]), idx(b["b"])) for b in j["bars"]],
+            "gears": [coord_of(gid) for gid in j["gears"]],
+            "ground": bool(j["ground"]),
+            "hasRail": j.get("rail") is not None,
+            "rail": float(j["rail"]) if j.get("rail") is not None else 0.0,
+        }
+        for j in der.get("joints", [])
+    ]
+    stops = [
+        {
+            "joint": int(st["joint"]),
+            "hasMin": st.get("min") is not None,
+            "hasMax": st.get("max") is not None,
+            "min": float(st["min"]) if st.get("min") is not None else 0.0,
+            "max": float(st["max"]) if st.get("max") is not None else 0.0,
+            "restitution": float(st["restitution"]),
+        }
+        for st in der.get("sliderStops", [])
+    ]
+    props = [
+        {
+            "id": int(pr["id"]),
+            "center": point.get(pr["center"], -1),
+            "spin": int(pr["spin"]),
+            "hub": gear_ids.index(pr["id"]) if pr["id"] in gear_ids else -1,
+            "radius": float(pr["radius"]),
+            "angle0": float(pr["angle0"]),
+            **{k: float(pr["aero"][k]) for k in ("rho", "ct", "cq", "j0", "ch", "hand")},
+        }
+        for pr in der.get("propellers", [])
+    ]
+    disks = [{"gear": int(d["id"]), "point": idx(d["center"]), "phi": coord_of(d["id"]), "radius": float(d["radius"])} for d in der.get("gearDisks", [])]
+    seen: set[int] = set()
+    bars = []
+    for j in der.get("joints", []):  # GroundContact.bars: each bar once, in the joints' order
+        for b in j["bars"]:
+            if b["link"] in seen:
+                continue
+            seen.add(b["link"])
+            bars.append({"ia": idx(b["a"]), "ib": idx(b["b"]), "link": int(b["link"])})
+    return {
+        "pointIds": list(der["activePoints"]),
+        "ground": ground,
+        "friction": {"on": bool(fr.get("enabled")), "pin": float(fr.get("pin", 0)), "rail": float(fr.get("rail", 0)), "mesh": float(fr.get("mesh", 0))},
+        "joints": joints,
+        "meshes": len(der.get("meshes", [])),
+        "stops": stops,
+        "propellers": props,
+        "disks": disks,
+        "bars": bars,
+    }
 
 
 class CppEngine:

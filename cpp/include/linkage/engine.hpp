@@ -4,8 +4,10 @@
 // the same order as the TypeScript, and the build keeps the compiler from fusing multiplies and
 // adds, so the results agree with the Node engine (the conformance tests say how closely).
 //
-// Not covered yet (a package using them is refused, to train on the Node engine instead): ground
-// contact, slider end stops, propellers, friction and heat, the adaptive integrator (RK45).
+// Everything the app simulates is covered: ground contact (joints, rims, bars across peaks), slider
+// end stops, propellers, friction (and the heat it makes), the fixed-step integrators and RK45
+// (forces.cpp). Not here: bars breaking (the app's setting, which training leaves off), the pull of
+// the mouse, sound.
 #pragma once
 
 #include <cstdint>
@@ -77,6 +79,42 @@ struct WriteTarget { int kind; int wire; int gear; double max; };               
 
 struct Probe { int kind; SensorSpec spec; int wire = -1; };  // 0 quantity, 1 T, 2 V, 3 E, 4 contacts, 5 stretch, 6 time
 
+// The ground's terrain (mechanics/simulate.ts Terrain): waypoints sorted by x, level beyond the ends.
+struct Segment { double x0, y0, x1, y1, tx, ty, nx, ny, L, s; };
+struct Terrain {
+  std::vector<double> xs, ys, s0;
+  std::vector<Segment> segs;                    // the level run in, the segments, the level run out
+  std::vector<std::pair<double, double>> peaks; // convex corners (GroundContact.terrainPeaks)
+  void build(const std::vector<double>& x, const std::vector<double>& y);
+  // the segment under x: its start, direction t, normal n and arc length at its start
+  void at(double x, double& x0, double& y0, double& tx, double& ty, double& nx, double& ny, double& s) const;
+};
+
+struct Ground { bool on = false; double restitution = 0, friction = 0, zeta = 0; Terrain terrain; };
+
+// A joint's bodies, for friction (mechanics/derive.ts JointBodies), as point indices and coordinates.
+struct JointBodies {
+  int point;
+  std::vector<std::pair<int, int>> bars;  // each bar's two ends
+  std::vector<int> gears;                  // each turning gear's coordinate (−1: none)
+  bool ground;
+  bool hasRail;
+  double rail;
+};
+
+struct SliderStop { int joint; bool hasMin, hasMax; double min, max, restitution, zeta; };
+
+struct Propeller { int id, center, spin, hub; double radius, angle0, rho, ct, cq, j0, ch, hand; };  // center: point index (−1 none); hub: index in gearIds
+
+struct Disk { int gear, point, phi; double radius; };  // a gear or wheel rim that touches the ground
+
+struct PeakBar { int ia, ib, link; };  // a bar's two ends (point indices), for the terrain's peaks
+
+struct Friction { bool on = false; double pin = 0, rail = 0, mesh = 0; };
+
+// A force captured for the record of a frame (mechanics/simulate.ts PointLoad).
+struct PointLoad { int type; double x, y; int onKind, onId; double fx, fy; };  // type 0 contact, 1 air; onKind 0 node, 1 link, 2 gear
+
 struct Config {
   int n = 0, nc = 0;
   std::vector<double> params, coordInitial, designRates;
@@ -86,8 +124,17 @@ struct Config {
   std::vector<Motor> motors;
   std::vector<int> gearIds, gearCoord, motorAngleIds, activePoints;
   std::map<int, std::pair<double, double>> drawn;  // every joint as drawn (for joints the run does not move)
-  double damping = 0, step = 0.001;
-  int integrator = 4;  // 0 euler, 1 midpoint, 2 heun, 3 rk3, 4 rk4, 5 symplectic Euler, 6 Verlet
+  double damping = 0, step = 0.001, tolerance = 1e-6;
+  int integrator = 4;  // 0 euler, 1 midpoint, 2 heun, 3 rk3, 4 rk4, 5 symplectic Euler, 6 Verlet, 7 RK45
+  std::vector<int> pointIds;  // joint id by point index
+  Ground ground;
+  Friction friction;
+  std::vector<JointBodies> joints;
+  int meshes = 0;
+  std::vector<SliderStop> stops;
+  std::vector<Propeller> propellers;
+  std::vector<Disk> disks;
+  std::vector<PeakBar> bars;
   std::vector<ControllerSpec> controllers;
   double rateHz = 100;
   std::vector<Wire> wires;
@@ -106,6 +153,12 @@ struct Controller : ControllerSpec {
   bool hasPrevY = false, hasLastAngle = false;
   double prevY = 0, lastAngle = 0;
 };
+
+// The damping ratio whose clamped contact has restitution e (mechanics/simulate.ts dampingRatio).
+double dampingRatio(double e);
+
+// Math.hypot as V8 computes it (scaled, with Kahan summation): the C library's differs in the last bit.
+double jsHypot(double a, double b);
 
 // The equations evaluated from the tables, with this environment's own parameters.
 class System {
@@ -131,7 +184,7 @@ class Simulator {
   System sys;
   int n, nc;
   std::vector<double> q, qd;
-  double t = 0, motorWork = 0;
+  double t = 0, motorWork = 0, airWork = 0, dissipated = 0;
   std::vector<Controller> controllers;
   std::vector<double> motorStiff;
   int motorCheck = 0;
@@ -142,6 +195,14 @@ class Simulator {
 
   bool step(double h);
   bool accelerations(const double* q, const double* qd, double* out, int stage);
+  // back to a new simulator's state (RunCore.fresh), keeping the buffers
+  void clear();
+  double contactEnergy();
+  int contactCount() const;
+  // the forces of the last accelerations(…, −1) with capture on (Simulator.snapshot)
+  bool capture = false;
+  std::vector<PointLoad> captured;
+  std::vector<std::pair<int, double>> capturedStops;  // (joint, push along the rail)
   void project();
   double response(const double* q, const double* g, const double* row);
   double motorTorque(int k, const double* qd) const;
@@ -161,6 +222,44 @@ class Simulator {
   bool solveKKT(const double* q, const double* qd, double eps);
   void limitMotorDamping(double h);
   bool finishStep(double h, const std::vector<double>& w);
+  // the integrators (mechanics/simulate/Stepper.ts)
+  double adaptiveDt = 0;
+  bool rkStep(double h);
+  bool tableauStep(const std::vector<std::vector<double>>& a, const std::vector<double>& b, double h);
+  bool adaptiveStep(double h);
+  // gᵀ A g with M as accelerations last filled it (Simulator.mobility)
+  double mobility(const double* q, const double* g);
+  // friction (simulate/FrictionHeat.ts)
+  std::vector<double> power, meshBuf;
+  std::vector<std::vector<double>> stagePower, bodyGrad;
+  void applyFriction(const double* q, const double* qd, double* f, double* power);
+  void updateHeat(double h, const std::vector<double>& w);
+  // propellers (simulate/Propellers.ts)
+  std::vector<double> stageAirPower, propGears;
+  void applyPropellers(const double* q, const double* qd, double* f, int stage);
+  // ground contact (simulate/GroundContact.ts)
+  struct Contact { bool on = false; double mn = 0, mt = 0; bool hasAnchor = false; double anchor = 0; bool fresh = false; };
+  struct Feature { long long key; double gap, nx, ny, along; };
+  std::vector<Contact> contacts;
+  std::map<long long, Contact> diskContacts;
+  std::map<long long, double> peakContacts;
+  std::vector<double> Jn, Jt, stageContactPower;
+  std::vector<Feature> features;
+  double contactGeometry(int point, double& along, double& nx, double& ny, double& tx, double& ty);
+  void diskFeatures(int k, double margin, std::vector<Feature>& out);
+  void diskJacobians(int k, double nx, double ny);
+  void contactForce(const Contact& st, double delta, double vn, double vt, double along, bool rolling, double& Fn, double& Ft, double& loss) const;
+  void applyContacts(const double* q, const double* qd, double* f, int stage);
+  double applyPeaks(const double* q, const double* qd, double* f);
+  template <class F> void peakDepths(F each);
+  void updateContacts(double h, const std::vector<double>& w);
+  bool nearGround(double h);
+  // slider end stops (simulate/SliderStops.ts)
+  std::vector<double> stopBuf, stopMass, stopGrad;
+  std::vector<char> stopHas, stopFresh;
+  void stopDepths(int k, double* delta, double* push) const;
+  void applyStops(const double* q, const double* qd, double* f, int stage);
+  bool updateStops(double h);
   double pointRow(int pid, int axis, double w, std::vector<double>& row);
   void applyDirection(Controller& c);
 };

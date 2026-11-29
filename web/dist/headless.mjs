@@ -8674,8 +8674,10 @@ var PolicyNetwork = class PolicyNetwork {
 *
 * - `node dist/headless.mjs examples`: the examples' names.
 * - `node dist/headless.mjs design NAME`: an example's design, as JSON (to build packages from in tests).
-* - `node dist/headless.mjs export <design or project .json | --example NAME> <out.llpkg> [--gravity m/s²] [--damping 1/s] [--step s] [--integrator NAME]`:
-*   package a design for training, as the app's Export package does.
+* - `node dist/headless.mjs export <design or project .json | --example NAME> <out.llpkg> [--gravity m/s²] [--damping 1/s] [--step s] [--integrator NAME] [--tolerance x] [--friction on|off]`:
+*   package a design for training, as the app's Export package does: a project with the Simulation
+*   block's settings it was saved with (gravity, air drag, integrator, step, tolerance, friction),
+*   each flag given overriding its setting; a design or an example with the app's defaults.
 * - `node dist/headless.mjs serve`: the training engine, over standard input and output (EngineServer.ts).
 * - `node dist/headless.mjs policy NAME.json NAME.npz '[[obs…], …]'`: a policy's commands for observations, as a chip computes
 *   them (JSON on standard output), to check the app's evaluation against Python's.
@@ -8687,10 +8689,42 @@ function flag(args, name) {
 	const i = args.indexOf(name);
 	return i >= 0 ? args[i + 1] : void 0;
 }
+/**
+* The settings a run is packaged with: a project's Simulation block as saved (its controls, by id),
+* else the app's defaults; a flag given overrides each.
+*/
+function packageSettings(project, args) {
+	const c = project?.controls ?? {};
+	const num = (id, fallback) => {
+		const v = Number(c[id]);
+		return typeof c[id] === "string" && Number.isFinite(v) ? v : fallback;
+	};
+	const friction = {
+		...defaultFriction(),
+		enabled: c.friction === true,
+		pin: num("fpin", .02),
+		mesh: num("fmesh", .5),
+		rail: num("frail", .5),
+		coolingTime: num("fcool", 4)
+	};
+	const f = flag(args, "--friction");
+	if (f !== void 0) friction.enabled = f === "on";
+	const integrator = flag(args, "--integrator") ?? (typeof c.integrator === "string" ? c.integrator : "rk4");
+	if (!(integrator in INTEGRATORS)) throw new Error(`no integrator ${integrator} (${Object.keys(INTEGRATORS).join(", ")})`);
+	return {
+		gravity: Number(flag(args, "--gravity") ?? (c.gravity === false ? 0 : 9.81)),
+		damping: Number(flag(args, "--damping") ?? num("damping", 0)),
+		friction,
+		integrator,
+		step: Number(flag(args, "--step") ?? num("step-size", .001)),
+		tolerance: Number(flag(args, "--tolerance") ?? num("tolerance", 1e-6))
+	};
+}
 async function exportPackage(args) {
 	const example = flag(args, "--example");
 	const positional = args.filter((a, i) => !a.startsWith("--") && !args[i - 1]?.startsWith("--"));
 	let design;
+	let project = null;
 	let out;
 	if (example !== void 0) {
 		const p = presets.find((x) => x.name === example) ?? presets.find((x) => x.name.toLowerCase().includes(example.toLowerCase()));
@@ -8702,20 +8736,12 @@ async function exportPackage(args) {
 		if (!file) throw new Error("export: give a design or project file, or --example NAME");
 		const read = readFile$1(JSON.parse(await readFile(file, "utf8")));
 		design = read && normaliseDesign(read.design);
+		project = read?.project ?? null;
 		if (!design) throw new Error(`${file} is not a Linkage Lab design or project`);
 		out = o;
 	}
 	if (!out) throw new Error("export: give the package file to write (…/name.llpkg)");
-	const integrator = flag(args, "--integrator") ?? "rk4";
-	if (!(integrator in INTEGRATORS)) throw new Error(`no integrator ${integrator} (${Object.keys(INTEGRATORS).join(", ")})`);
-	const pkg = buildPackage(design, {
-		gravity: Number(flag(args, "--gravity") ?? 9.81),
-		damping: Number(flag(args, "--damping") ?? 0),
-		friction: defaultFriction(),
-		integrator,
-		step: Number(flag(args, "--step") ?? .001),
-		tolerance: 1e-6
-	});
+	const pkg = buildPackage(design, packageSettings(project, args));
 	const bytes = packPackage(pkg);
 	await writeFile(out, bytes);
 	process.stderr.write(`wrote ${out}: ${(bytes.length / 1024).toFixed(0)} KB, fingerprint ${pkg.fingerprint}, chips ${pkg.chips.length}\n`);
@@ -8741,7 +8767,7 @@ async function main() {
 		console.log = console.info = console.warn = (...a) => process.stderr.write(`${a.join(" ")}\n`);
 		await serveFrames(process.stdin, (b) => process.stdout.write(b));
 	} else {
-		process.stderr.write("usage: headless.mjs examples | export (<file.json> | --example NAME) <out.llpkg> [--gravity g] [--damping c] [--step h] [--integrator name] | serve\n");
+		process.stderr.write("usage: headless.mjs examples | export (<file.json> | --example NAME) <out.llpkg> [--gravity g] [--damping c] [--step h] [--integrator name] [--tolerance x] [--friction on|off] | serve\n");
 		process.exitCode = 2;
 	}
 }
@@ -8749,4 +8775,4 @@ main().catch((e) => {
 	process.stderr.write(`${e instanceof Error ? e.message : String(e)}\n`);
 	process.exitCode = 1;
 });
-export {};
+export { packageSettings };

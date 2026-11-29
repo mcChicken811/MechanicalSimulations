@@ -364,7 +364,7 @@ Built into `web/dist/headless.mjs` by `npm run build` (`vite.headless.config.ts`
 
 | Module | Lines | Role |
 |---|---:|---|
-| `main.ts` | 97 | The command line: `examples`, `design` (an example's design as JSON), `export` (a design, project or example to a `.llpkg`), `serve` (the engine), `policy` (a policy's commands, to check against Python) |
+| `main.ts` | 118 | The command line: `examples`, `design` (an example's design as JSON), `export` (a design, project or example to a `.llpkg`; a project with its own Simulation block settings, flags over them), `serve` (the engine), `policy` (a policy's commands, to check against Python) |
 | `EngineServer.ts` | 218 | The training engine over a byte stream: frames, OPEN (checking the package's fingerprint by deriving again), RESET, STEP, STATE, CLOSE |
 | `HeadlessEnv.ts` | 134 | One training environment: a `RunCore` and its `ChipBank`, one chip driven by an agent; reset to the chip's first tick, step to its next |
 | `AgentRuntime.ts` | 46 | The chip's runtime whose program is an agent's actions: each tick waits on a promise the next action settles |
@@ -397,7 +397,7 @@ Built into `web/dist/headless.mjs` by `npm run build` (`vite.headless.config.ts`
 | `spec.py` | 197 | `TrainingSpec`: the JSON spec, checked alone and against a package (and, for the C++ engine, that it runs the package) |
 | `reward.py` | 203 | `RewardModel`: rewards and endings as expression trees, compiled to NumPy over all environments; the probes they need |
 | `engines/base.py`, `engines/node.py` | 72, 167 | The `Engine` interface; `NodeEngine`, the headless app in Node processes (environments shared out, stepped in parallel) |
-| `engines/cpp.py` | 240 | `CppEngine`, the C++ engine in threads; `build_config`, the package as the engine's plain arrays (the chips' bindings, sensors and wires worked out as the app's TypeScript does), refusing what it does not run yet |
+| `engines/cpp.py` | 307 | `CppEngine`, the C++ engine in threads; `build_config`, the package as the engine's plain arrays (the chips' bindings, sensors and wires worked out as the app's TypeScript does; the ground, friction, the joints' bodies, slider stops, propellers, rims and bars as point indices and coordinates) |
 | `env.py` | 204 | `LinkageVecEnv`, a Stable-Baselines3 vectorised environment: observations and scaled actions from the spec, rewards and endings, episodes recorded |
 | `trainers/sb3.py` | 56 | `Sb3Trainer`: PPO or SAC on normalised observations and rewards; the policy as arrays |
 | `train.py` | 178 | `TrainingRun`: environments, trainer, run folder, evaluations with checkpoints, the best kept |
@@ -406,7 +406,7 @@ Built into `web/dist/headless.mjs` by `npm run build` (`vite.headless.config.ts`
 | `server/app.py`, `server/runs.py` | 171, 214 | The local server (FastAPI): the app's page, the API (token, `Host` and `Origin` checked; specs and packages, never code), a run's files, the live WebSocket; `RunManager`, runs trained one at a time each in a process of its own |
 | `cli.py` | 118 | `linkage-lab train` (with `--engine`), `export`, `examples`, `serve` |
 
-Its tests (`python/tests/`, pytest) cover the package header, specs and rewards, the engine (the same results split over one or several processes; parameters and rates at reset; its errors), the environment (scaling, endings, recording), policies (the NumPy form against ONNX, and against the app's own evaluation), a short run of PPO and SAC writing its folder, the C++ engine against the Node engine on every example it runs (skipped if it is not built) and a short run on it, the server (its guards, a run started and followed live to its end, its files kept in its folder, a bad spec refused, a run stopped), and (marked slow) PPO learning to swing the pendulum up.
+Its tests (`python/tests/`, pytest) cover the package header, specs and rewards, the engine (the same results split over one or several processes; parameters and rates at reset; its errors), the environment (scaling, endings, recording), policies (the NumPy form against ONNX, and against the app's own evaluation), a short run of PPO and SAC writing its folder, the C++ engine against the Node engine on every example, as drawn and again with friction and RK45, the frames recorded too (skipped if it is not built), a project packaged with its own settings, and a short run on it, the server (its guards, a run started and followed live to its end, its files kept in its folder, a bad spec refused, a run stopped), and (marked slow) PPO learning to swing the pendulum up.
 
 ## cpp/: the C++ training engine
 
@@ -414,9 +414,10 @@ Its tests (`python/tests/`, pytest) cover the package header, specs and rewards,
 
 | File | Lines | Role |
 |---|---:|---|
-| `include/linkage/engine.hpp` | 218 | The configuration (tables, springs, motors, controllers, anchors, wires, reads, writes, probes) and the classes: `System` (the equations from their tables), `Simulator`, `Env`, `Batch` |
-| `src/engine.cpp` | 893 | Table evaluation, mass and force, the KKT solve, projection, the fixed-step integrators, motors, PID controllers, sensors, wires, chip ticks and probes (ported from `simulate.ts`, `Stepper.ts`, `Controllers.ts`, `Sensors.ts`, `ChipIO.ts`, `WireMonitor.ts`, `HeadlessEnv.ts`, `probes.ts`, in their order of operations); `Batch` steps environments in threads |
-| `src/bindings.cpp` | 207 | `Batch(config, envs, threads)`: `reset`, `step` (the global lock released), `state` |
+| `include/linkage/engine.hpp` | 317 | The configuration (tables, springs, motors, controllers, anchors, wires, reads, writes, probes, the terrain, friction, joints' bodies, stops, propellers, rims) and the classes: `System` (the equations from their tables), `Simulator`, `Env`, `Batch` |
+| `src/engine.cpp` | 964 | Table evaluation, mass and force, the KKT solve, projection, the fixed-step integrators, motors, PID controllers, sensors, wires, chip ticks and probes (ported from `simulate.ts`, `Stepper.ts`, `Controllers.ts`, `Sensors.ts`, `ChipIO.ts`, `WireMonitor.ts`, `HeadlessEnv.ts`, `probes.ts`, in their order of operations); `Batch` steps environments in threads; the step split near the ground or a stop |
+| `src/forces.cpp` | 779 | What the simulator adds to the equations' forces, and RK45: friction and its heat, propellers, ground contact (joints, rims, bars across peaks; the terrain; impacts and sliding), slider end stops, Dormand–Prince sub-steps (ported from `FrictionHeat.ts`, `Propellers.ts`, `GroundContact.ts`, `SliderStops.ts`, `Stepper.ts`); `jsHypot`, V8's `Math.hypot` |
+| `src/bindings.cpp` | 271 | `Batch(config, envs, threads)`: `reset`, `step` (the global lock released), `state` (a frame as `History` records it, with its loads: contacts, air, stops) |
 | `CMakeLists.txt`, `pyproject.toml` | | The build |
 
 ## main.ts

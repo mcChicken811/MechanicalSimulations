@@ -11,7 +11,7 @@ find_package(Python 3.11 COMPONENTS Interpreter Development.Module REQUIRED)
 execute_process(COMMAND "${Python_EXECUTABLE}" -m nanobind --cmake_dir OUTPUT_STRIP_TRAILING_WHITESPACE OUTPUT_VARIABLE nanobind_ROOT)
 find_package(nanobind CONFIG REQUIRED)
 
-nanobind_add_module(linkage_engine NB_STATIC src/engine.cpp src/bindings.cpp)
+nanobind_add_module(linkage_engine NB_STATIC src/engine.cpp src/forces.cpp src/bindings.cpp)
 target_include_directories(linkage_engine PRIVATE include)
 # The same arithmetic as the TypeScript engine: no fused multiply-adds, no fast-math reassociation.
 if(MSVC)

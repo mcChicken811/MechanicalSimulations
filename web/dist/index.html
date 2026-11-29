@@ -1692,7 +1692,7 @@ def _param_doc(doc, name):
       ${t.algorithm.name===`ppo`?`${d(`n_steps`,`Steps per update (each environment)`,512,`1`)}${d(`batch_size`,`Batch`,256,`1`)}`:`${d(`learning_starts`,`Steps before learning`,1e3,`1`)}${d(`batch_size`,`Batch`,256,`1`)}`}
       <label class="field">Network layers<input type="text" data-k="layers" value="${t.network.layers.join(`, `)}" title="Units in each hidden layer, separated by commas"></label>
       <label class="field">Activation<select data-k="activation">${c(`tanh`,`tanh`,t.network.activation===`tanh`)}${c(`relu`,`ReLU`,t.network.activation===`relu`)}</select></label>
-      <label class="field">Engine<select data-k="engine" title="What simulates: the app's own physics in Node, or the C++ engine (faster; not yet with ground contact, slider stops, propellers, friction or RK45)">${c(`node`,`Node (the app’s own)`,(t.engine??`node`)===`node`)}${c(`cpp`,`C++`,t.engine===`cpp`)}</select></label>
+      <label class="field">Engine<select data-k="engine" title="What simulates: the app's own physics in Node, or the C++ engine (the same physics ported: faster per thread, and run in threads)">${c(`node`,`Node (the app’s own)`,(t.engine??`node`)===`node`)}${c(`cpp`,`C++`,t.engine===`cpp`)}</select></label>
       <label class="field">Environments${s(`envs`,t.envs,`min="1" step="1"`)}</label>
       <label class="field">Seed${s(`seed`,t.seed,`step="1"`)}</label>
       <label class="field">Evaluate every (steps)${s(`evalEvery`,t.evaluation?.every??2e4,`min="1" step="1000"`)}</label>

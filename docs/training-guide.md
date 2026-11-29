@@ -43,7 +43,7 @@ python/.venv/bin/pip install nanobind scikit-build-core
 python/.venv/bin/pip install --no-build-isolation -e cpp
 ```
 
-It runs about 1.8 times as fast as the Node engine per thread, and runs environments in threads. It does not yet run ground contact, slider end stops, propellers, friction or the RK45 integrator. A run that asks for it on a design using any of these is refused before it starts, saying which.
+It runs everything the app simulates (ground contact, slider end stops, propellers, friction, every integrator), 1.1 to 1.8 times as fast as the Node engine per thread, and runs environments in threads: 3 to 6 times as fast with four.
 
 ## Preparing the mechanism
 
@@ -137,11 +137,12 @@ Tick parameters (masses, lengths, stiffnesses, gravity) to draw each episode's v
 
 Without the server, or on another computer:
 
-1. **Export the mechanism:** in the app, **Save & load → Export package** writes the design and its settings as a `.llpkg` file. Or export an example by name:
+1. **Export the mechanism:** in the app, **Save & load → Export package** writes the design and its settings as a `.llpkg` file. Or from the command line: a saved project is packaged with the Simulation block's settings it was saved with (gravity, air drag, integrator, step, tolerance, friction), and a design or example with the app's defaults. `--integrator`, `--step`, `--tolerance`, `--damping`, `--gravity` and `--friction on|off` override them:
    ```bash
    cd python
    .venv/bin/linkage-lab examples                      # the examples' names
    .venv/bin/linkage-lab export --example "Pendulum to swing up" swing.llpkg
+   .venv/bin/linkage-lab export my-project.json mine.llpkg --friction on
    ```
 2. **Save the spec:** describe it in the spec editor (**New training…** in the Training block) and press **Save spec…**, or write the JSON yourself (see [The spec file](#the-spec-file)).
 3. **Train:**
@@ -200,7 +201,7 @@ The policy runs in the app itself, at the chip's rate, with no download and no P
 | It shakes the motor back and forth | Add or raise the effort cost (a command squared, with a negative weight). |
 | It works in training but not from other starts | Start episodes moving over a wider range, and vary the mechanism. |
 | It is slow | More environments with more `--workers`; the C++ engine; a shorter episode; fewer observations. |
-| The run is refused | The message says what is wrong in the spec or the package. A C++ run on a design with ground contact, stops, propellers, friction or RK45 needs the Node engine. |
+| The run is refused | The message says what is wrong in the spec or the package. |
 | The policy will not go on a chip | The chip's wires differ from those it was trained with: the message names the topic or field missing. Wire the chip as it was, or train again for the new wiring. |
 
 ## Reference

@@ -193,6 +193,40 @@ Simulator::Simulator(const Config& c) : cfg(c), sys(c), n(c.n), nc(c.nc) {
   stageMotorPower.assign(7, 0);
   sensorRow.assign(n, 0);
   motorStiff.assign(c.motors.size(), 1);
+  size_t ne = c.joints.size() + c.meshes;
+  power.assign(ne, 0);
+  stagePower.assign(7, std::vector<double>(ne, 0));
+  size_t maxBodies = 1;
+  for (auto& j : c.joints) maxBodies = std::max(maxBodies, j.bars.size() + j.gears.size() + 1);
+  bodyGrad.assign(maxBodies, std::vector<double>(n, 0));
+  meshBuf.assign(c.meshes * n, 0);
+  stageAirPower.assign(7, 0);
+  propGears.assign(c.gearIds.size(), 0);
+  contacts.assign(c.activePoints.size(), Contact{});
+  Jn.assign(n, 0);
+  Jt.assign(n, 0);
+  stageContactPower.assign(7, 0);
+  stopBuf.assign(c.stops.size() * (n + 1), 0);
+  stopMass.assign(2 * c.stops.size(), 0);
+  stopHas.assign(2 * c.stops.size(), 0);
+  stopFresh.assign(2 * c.stops.size(), 0);
+  stopGrad.assign(n, 0);
+}
+
+// RunCore.fresh: a new simulator's state (the buffers kept)
+void Simulator::clear() {
+  q = cfg.coordInitial;
+  std::fill(qd.begin(), qd.end(), 0.0);
+  t = motorWork = airWork = dissipated = 0;
+  std::fill(motorStiff.begin(), motorStiff.end(), 1.0);
+  motorCheck = 0;
+  adaptiveDt = 0;
+  std::fill(power.begin(), power.end(), 0.0);
+  std::fill(contacts.begin(), contacts.end(), Contact{});
+  diskContacts.clear();
+  peakContacts.clear();
+  std::fill(stopHas.begin(), stopHas.end(), 0);
+  std::fill(stopFresh.begin(), stopFresh.end(), 0);
 }
 
 int Simulator::gearSlot(int id) const {
@@ -231,6 +265,7 @@ void Simulator::setMotorTorque(int gear, double tau) {
 bool Simulator::accelerations(const double* x, const double* v, double* out, int stage) {
   sys.mass(x, M.data());
   sys.force(x, v, f.data());
+  if (cfg.friction.on) applyFriction(x, v, f.data(), stage >= 0 ? stagePower[stage].data() : power.data());
   for (int i = 0; i < n; i++) {
     double s = 0;
     for (int j = 0; j < n; j++) s += M[i * n + j] * v[j];
@@ -244,6 +279,9 @@ bool Simulator::accelerations(const double* x, const double* v, double* out, int
     double d = motorTorque((int)k, v) - (sys.params[m.tau] - (m.b >= 0 ? sys.params[m.b] * w : 0));
     for (auto& t : m.terms) f[t.first] += t.second * d;
   }
+  applyPropellers(x, v, f.data(), stage);
+  applyContacts(x, v, f.data(), stage);
+  applyStops(x, v, f.data(), stage);
   if (stage >= 0) {
     double P = 0;
     for (size_t k = 0; k < cfg.motors.size(); k++) {
@@ -332,11 +370,29 @@ void Simulator::limitMotorDamping(double h) {
   }
 }
 
-// Simulator.step and Stepper.rkStep (fixed-step integrators)
+// Simulator.step: near the ground or a stop, in four parts (eight for very dead impacts)
 bool Simulator::step(double h) {
   limitMotorDamping(h);
   if (!controllers.empty()) runControllers(h);
+  bool ground = cfg.ground.on && nearGround(h);
+  bool atStops = updateStops(h);
+  if (ground || atStops) {
+    bool deadStop = false;
+    for (auto& st : cfg.stops)
+      if (st.zeta > 1) deadStop = true;
+    bool dead = (ground && cfg.ground.zeta > 1) || (atStops && deadStop);
+    int parts = dead ? 8 : 4;
+    for (int k = 0; k < parts; k++)
+      if (!rkStep(h / parts)) return false;
+    return true;
+  }
+  return rkStep(h);
+}
+
+// Stepper.rkStep: the fixed-step integrators (the adaptive one in forces.cpp)
+bool Simulator::rkStep(double h) {
   if (n == 0) return true;
+  if (cfg.integrator == 7) return adaptiveStep(h);
   q0 = q;
   v0 = qd;
   std::vector<double> weights;
@@ -359,42 +415,54 @@ bool Simulator::step(double h) {
     }
   } else {
     const Tableau& T = tableau(cfg.integrator);
-    for (size_t s = 0; s < T.b.size(); s++) {
-      tq = q0;
-      tv = v0;
-      const auto& row = T.a[s];
-      for (size_t k = 0; k < row.size(); k++) {
-        double w = row[k];
-        if (!w) continue;
-        for (int i = 0; i < n; i++) {
-          tq[i] += h * w * stageV[k][i];
-          tv[i] += h * w * stageA[k][i];
-        }
-      }
-      stageV[s] = tv;
-      if (!accelerations(tq.data(), tv.data(), stageA[s].data(), (int)s)) return false;
-    }
-    for (int i = 0; i < n; i++) {
-      double dq = 0, dv = 0;
-      for (size_t s = 0; s < T.b.size(); s++) {
-        dq += T.b[s] * stageV[s][i];
-        dv += T.b[s] * stageA[s][i];
-      }
-      q[i] = q0[i] + h * dq;
-      qd[i] = v0[i] + h * dv;
-    }
+    if (!tableauStep(T.a, T.b, h)) return false;
     weights = T.b;
   }
   return finishStep(h, weights);
 }
 
-// Simulator.finishStep (no friction, contacts or stops here)
+// Stepper.tableauStep: an explicit Runge–Kutta step from (q0, v0) into q, q̇
+bool Simulator::tableauStep(const std::vector<std::vector<double>>& a, const std::vector<double>& b, double h) {
+  for (size_t s = 0; s < b.size(); s++) {
+    tq = q0;
+    tv = v0;
+    const auto& row = a[s];
+    for (size_t k = 0; k < row.size(); k++) {
+      double w = row[k];
+      if (!w) continue;
+      for (int i = 0; i < n; i++) {
+        tq[i] += h * w * stageV[k][i];
+        tv[i] += h * w * stageA[k][i];
+      }
+    }
+    stageV[s] = tv;
+    if (!accelerations(tq.data(), tv.data(), stageA[s].data(), (int)s)) return false;
+  }
+  for (int i = 0; i < n; i++) {
+    double dq = 0, dv = 0;
+    for (size_t s = 0; s < b.size(); s++) {
+      dq += b[s] * stageV[s][i];
+      dv += b[s] * stageA[s][i];
+    }
+    q[i] = q0[i] + h * dq;
+    qd[i] = v0[i] + h * dv;
+  }
+  return true;
+}
+
+// Simulator.finishStep: time, work and heat, then projection, contacts and stops
 bool Simulator::finishStep(double h, const std::vector<double>& w) {
   t += h;
   double avg = 0;
   for (size_t k = 0; k < w.size(); k++) avg = avg + w[k] * stageMotorPower[k];
   motorWork += avg * h;
+  double air = 0;
+  for (size_t k = 0; k < w.size(); k++) air = air + w[k] * stageAirPower[k];
+  airWork += air * h;
+  updateHeat(h, w);
   project();
+  updateContacts(h, w);
+  updateStops(h);
   for (int i = 0; i < n; i++)
     if (!std::isfinite(q[i]) || !std::isfinite(qd[i])) return false;
   return true;
@@ -465,7 +533,14 @@ Simulator::Reading Simulator::read(const SensorSpec& s, const double* v, bool& h
   int qn = s.quantity;
   int axis = qn == X || qn == VX ? 0 : 1;
   double value;
-  if (qn == SPIN) return none;  // (propellers: not in this engine)
+  if (qn == SPIN) {
+    const Propeller* pr = nullptr;
+    for (auto& p : cfg.propellers)
+      if (p.id == s.gear) pr = &p;
+    if (!pr || pr->spin < 0) return none;
+    row[pr->spin] = 1;
+    return {v[pr->spin], false, 0, true};
+  }
   if (qn == ANGLE || qn == OMEGA) {
     if (s.a >= 0 && s.b >= 0) {
       auto ia = pointIdx.find(s.a), ib = pointIdx.find(s.b);
@@ -592,12 +667,7 @@ void Env::reset(const double* params, const double* rates) {
   sim.sys.params = cfg.params;
   for (size_t i = 0; i < cfg.paramIndex.size(); i++)
     if (!std::isnan(params[i])) sim.sys.params[cfg.paramIndex[i]] = params[i];
-  sim.q = cfg.coordInitial;
-  std::fill(sim.qd.begin(), sim.qd.end(), 0.0);
-  sim.t = 0;
-  sim.motorWork = 0;
-  std::fill(sim.motorStiff.begin(), sim.motorStiff.end(), 1.0);
-  sim.motorCheck = 0;
+  sim.clear();
   if (cfg.hasDesignRates) {
     sim.qd = cfg.designRates;
     sim.project();
@@ -688,7 +758,7 @@ void Env::place(const Anchor& a, double* out) const {
     case 0: {
       double ax = coord(a.a, 0), ay = coord(a.a, 1);
       double dx = coord(a.b, 0) - ax, dy = coord(a.b, 1) - ay;
-      double L = std::hypot(dx, dy);
+      double L = jsHypot(dx, dy);
       if (L == 0) L = 1;
       dx = dx / L;
       dy = dy / L;
@@ -726,7 +796,7 @@ void Env::checkWires() {
     }
     place(w.chip, &anchorXY[0]);
     place(w.end, &anchorXY[2]);
-    double r = std::hypot(anchorXY[2] - anchorXY[0], anchorXY[3] - anchorXY[1]) / std::max(w.length, 1e-9);
+    double r = jsHypot(anchorXY[2] - anchorXY[0], anchorXY[3] - anchorXY[1]) / std::max(w.length, 1e-9);
     ratio[i] = r;
     if (r > 1) {
       snapped[i] = 1;
@@ -821,12 +891,13 @@ void Env::readProbes() {
       case 3:
         if (!haveEnergy) {
           sim.sys.energy(sim.q.data(), sim.qd.data(), T, V);
+          V = V + sim.contactEnergy();  // (Simulator.energy: V with what the contacts store)
           haveEnergy = true;
         }
         probe[i] = p.kind == 1 ? T : p.kind == 2 ? V : T + V;
         break;
       case 4:
-        probe[i] = 0;
+        probe[i] = sim.contactCount();
         break;
       case 5: {
         double r = 0;
