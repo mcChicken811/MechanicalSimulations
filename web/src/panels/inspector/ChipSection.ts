@@ -53,7 +53,7 @@ export class ChipSection {
     const p = c.program;
     const py = p?.kind === 'python';
     return [
-      py ? '' : '<button id="i-newprog" title="A new Python program for this chip: a ROS 2 node with its topics, to fill in">New Python program</button>',
+      py ? '<button id="i-editprog" title="Write the program in the program panel">Edit program…</button>' : '<button id="i-newprog" title="A new Python program for this chip: a ROS 2 node with its topics, to fill in">New Python program</button>',
       '<button id="i-uploadprog" title="Put a Python program (.py) from a file on this chip">Upload .py…</button>',
       py ? '<button id="i-downloadprog" title="Save this program as a .py file">Download .py</button>' : '',
       '<button id="i-loadpolicy" title="Put a trained policy on this chip: choose its .json and .npz (a checkpoint of a training run)">Load policy files…</button>',
@@ -132,7 +132,11 @@ export class ChipSection {
     el.querySelector('#i-wire')?.addEventListener('click', () => this.app.startWiring(id));
     el.querySelector('#i-loadpolicy')?.addEventListener('click', () => void this.app.loadPolicyFiles(id));
     el.querySelector('#i-noprogram')?.addEventListener('click', () => this.setProgram(c, null));
-    el.querySelector('#i-newprog')?.addEventListener('click', () => this.setProgram(c, { kind: 'python', source: pythonTemplate(manifestOf(d, c)) }));
+    el.querySelector('#i-newprog')?.addEventListener('click', () => {
+      this.setProgram(c, { kind: 'python', source: pythonTemplate(manifestOf(d, c)) });
+      this.app.editProgram(id);
+    });
+    el.querySelector('#i-editprog')?.addEventListener('click', () => this.app.editProgram(id));
     el.querySelector('#i-uploadprog')?.addEventListener('click', () => void this.upload(c));
     el.querySelector('#i-downloadprog')?.addEventListener('click', () => {
       if (c.program?.kind !== 'python') return;

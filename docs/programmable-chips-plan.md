@@ -1,6 +1,6 @@
 # Programmable chips: plan
 
-*Plan, 28 November 2026. **Phases C1 (chips and wires), C2 (the run without Python) and C3 (Python, uploaded) done 29 November**; trained policies run on chips too (training plan T4, in TypeScript rather than Pyodide). See [As built](#as-built) for where the building changed the plan. Where the building changed a sketch below, the text says so. It covers tier 1: chips whose programs run inside the app, written in Python against a ROS 2-style API. The [training plan](training-plan.md) builds on it; the [roadmap](#roadmap-chips-then-training) gives the order of both. A bridge to a real ROS 2 system (tier 2) is left for later, and the design keeps room for it.*
+*Plan, 28 November 2026. **Phases C1 (chips and wires), C2 (the run without Python), C3 (Python, uploaded) and C4 (the code editor) done 29 November**; trained policies run on chips too (training plan T4, in TypeScript rather than Pyodide). See [As built](#as-built) for where the building changed the plan. Where the building changed a sketch below, the text says so. It covers tier 1: chips whose programs run inside the app, written in Python against a ROS 2-style API. The [training plan](training-plan.md) builds on it; the [roadmap](#roadmap-chips-then-training) gives the order of both. A bridge to a real ROS 2 system (tier 2) is left for later, and the design keeps room for it.*
 
 How to add a **chip**: a massless part fixed on any rigid body (or on the ground) that runs a program. Wires connect it to motors, PID controllers and sensors. A wire stretched past its length snaps, and from then on nothing passes along it. Programs are written against a ROS 2-style API (`rclpy`'s nodes, topics and timers) and run in the browser in Python, in step with the simulation. They come in three kinds: a **Python program**, uploaded first and then written in an editor in the app; a **block program**, built from Scratch-style blocks and compiled to Python in the background; and, from the training plan, a **policy program**, a trained network.
 
@@ -281,6 +281,7 @@ Where phases C1–C3 changed the plan below:
 - **Topics outside the chip's wires** are delivered at once to the chip's own subscribers, so nodes on one chip can talk.
 - **The network** is taken away by deleting `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `WebTransport`, `Worker` and `caches` from the worker's global and its prototypes, after Pyodide and the programs' packages load. JavaScript reached through Pyodide's `js` module could still use `import()`, which cannot be removed; the worker has no access to the page or its storage either way.
 - **Tests** run the stand-in on Pyodide in Node (Vitest), and the worker in Chromium (Playwright), Pyodide served from `node_modules`.
+- **The editor interface** is `ProgramEditor` (`panels/program/ProgramEditor.ts`), not `EditorView`, which is CodeMirror's own class. CodeMirror is bundled into the page (about 0.48 MB of the 1.8 MB): a page opened from disk cannot load module chunks beside it. Edits are committed when the focus leaves the panel too, which also covers pressing Play.
 
 ## Python in the browser
 

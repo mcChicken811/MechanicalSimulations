@@ -211,6 +211,49 @@ test('a Python program uploaded to a chip drives its motor; errors, stuck progra
   expect(errors).toEqual([]);
 });
 
+test('the code editor: editing and saving a program, undo, completion, and an error marked on its line', async ({ page }) => {
+  test.setTimeout(90_000);
+  await servePyodide(page);
+  const errors = await open(page);
+  await openExample(page, presets.findIndex((p) => p.name.startsWith('Motor car driven by a chip')));
+  await lab(page, (l) => l.select({ kind: 'chip', id: 0 }));
+  await page.locator('#i-editprog').click();
+  const panel = page.locator('#program-panel');
+  await expect(panel).toBeVisible();
+  await expect(panel.locator('.cm-content')).toContainText('class Driver(Node):');
+  // an edit, kept with Ctrl/⌘+S: one undo step
+  await panel.locator('.cm-content').click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.insertText("\nprint('edited here')\n");
+  await expect(panel.locator('.pp-state')).toContainText('changed');
+  await page.keyboard.press('ControlOrMeta+s');
+  await expect(panel.locator('.pp-state')).toHaveText('');
+  expect(await lab(page, (l) => (l.design.chips![0].program as unknown as { source: string }).source.endsWith("print('edited here')\n"))).toBe(true);
+  await page.mouse.click(700, 600); // (out of the panel: the app's keys again)
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(panel.locator('.cm-content')).not.toContainText('edited here');
+  // completion: the chip's topics in a string
+  await panel.locator('.cm-content').click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.insertText("\nx = 'mot");
+  await page.keyboard.press('Control+Space');
+  await expect(page.locator('.cm-tooltip-autocomplete')).toContainText('motor_g1/command');
+  await page.keyboard.press('Escape');
+  // an error: Play runs what was saved, and the line it stopped at is marked
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.insertText('import rclpy\n\nraise RuntimeError("no driver today")\n');
+  await page.locator('.pp-save').click();
+  await page.mouse.click(700, 600); // (out of the panel, whose keys are its own; the side bar may have slid away)
+  await page.keyboard.press('Space');
+  await expect(panel.locator('.pp-error')).toContainText('Stopped at line 3: RuntimeError: no driver today', { timeout: 30_000 });
+  await expect(panel.locator('.cm-lintRange-error')).toHaveCount(1);
+  await expect(panel.locator('.pp-console')).toContainText('Traceback');
+  await page.keyboard.press('r');
+  await panel.locator('.pp-close').click();
+  await expect(panel).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
 test('exporting a mechanism package for training', async ({ page }) => {
   const errors = await open(page);
   await openExample(page, 0);

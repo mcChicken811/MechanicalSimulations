@@ -10,7 +10,7 @@
  */
 import type { Cue } from '../audio/sound';
 import { ChipBank, type ChipEvent, type ChipStatus } from '../mechanics/chips/ChipBank';
-import type { ChipRuntime, CompiledProgram } from '../mechanics/chips/runtime';
+import type { ChipError, ChipRuntime, CompiledProgram } from '../mechanics/chips/runtime';
 import { chipLabel, type Design, wireName } from '../mechanics/model';
 import { compileProgram, runsInPython } from '../programs/ChipProgram';
 import { PolicyRuntime } from '../programs/PolicyRuntime';
@@ -32,6 +32,8 @@ export interface ChipSessionApp {
   readonly askToRun: (chips: string[]) => Promise<boolean>;
   /** A chip's console changed (its inspector shows it). */
   readonly consoleChanged: (chip: number) => void;
+  /** A chip's program stopped with an error (the program panel shows where). */
+  readonly programStopped: (e: ChipError) => void;
 }
 
 /** A line in a chip's console. */
@@ -183,6 +185,7 @@ export class ChipSession {
     } else if (e.kind === 'error') {
       const err = e.error;
       this.say(err.chip, ...(err.traceback || err.message).trimEnd().split('\n').map((text) => ({ level: 'error' as const, text })));
+      this.app.programStopped(err);
       const where = err.line ? ` at line ${err.line}` : '';
       if (err.stuck) {
         this.app.session.pause();

@@ -37,7 +37,9 @@ import { ForceAnalysis } from './app/ForceAnalysis';
 import { BeamAnalysis, BEAM_Q } from './app/BeamAnalysis';
 import { CommandPalette } from './panels/CommandPalette';
 import { Deriver, errorText } from './app/Deriver';
-import { chipLabel, cloneDesign, type Design } from './mechanics/model';
+import { chipLabel, cloneDesign, type DChip, type Design, type DProgram } from './mechanics/model';
+import type { ChipError } from './mechanics/chips/runtime';
+import { ProgramPanel } from './panels/program/ProgramPanel';
 import { ChipSession } from './app/ChipSession';
 import { SimulationSession } from './app/SimulationSession';
 import { $, esc } from './ui/dom';
@@ -126,6 +128,7 @@ const inspectorView: Inspector = new Inspector({
   },
   get wireStretch() { return (id: number) => chipSession.wireStretch(id); },
   get chips() { return chipSession; },
+  get editProgram() { return (chip: number) => void programPanel.open(chip); },
   get pids() { return pids; },
   get selModel() { return selModel; },
   get session() { return session; },
@@ -171,7 +174,8 @@ const session: SimulationSession = new SimulationSession({
         buttons: [{ id: 'cancel', label: 'Not now' }, { id: 'run', label: 'Run them', primary: true }],
       })).choice === 'run';
   },
-  get consoleChanged() { return (chip: number) => inspectorView.chipConsoleChanged(chip); },
+  get consoleChanged() { return (chip: number) => { inspectorView.chipConsoleChanged(chip); programPanel.consoleChanged(chip); }; },
+  get programStopped() { return (e: ChipError) => programPanel.stopped(e); },
 });
 
 // what editing does when a run starts and stops (the tools' and panels' own state)
@@ -396,6 +400,7 @@ function designChanged(opts: { keepInspector?: boolean } = {}) {
   deriver.schedule();
   if (!opts.keepInspector) inspectorView.render();
   else levers.render();
+  programPanel.designChanged();
 }
 const jointTrail: JointTrail = new JointTrail({
   get selModel() { return selModel; },
@@ -623,6 +628,25 @@ const trainingPanel: TrainingPanel = new TrainingPanel({
   get derivation() { return () => deriver.derivation; },
 });
 document.body.append(trainingPanel.el);
+const programPanel: ProgramPanel = new ProgramPanel({
+  get chips() { return () => doc.design.chips ?? []; },
+  get manifest() { return (c: DChip) => manifestOf(doc.design, c); },
+  get running() { return () => !!session.sim; },
+  get console() { return (chip: number) => chipSession.console(chip); },
+  get commit() {
+    return (chip: number, p: DProgram) => {
+      const c = doc.design.chips?.find((x) => x.id === chip);
+      if (!c) return;
+      doc.pushUndo();
+      c.program = p;
+      chipSession.trust.trust(p);
+      designChanged();
+    };
+  },
+});
+document.body.append(programPanel.el);
+session.on('started', () => programPanel.runChanged());
+session.on('stopped', () => programPanel.runChanged());
 const galleryCtl: GalleryController = new GalleryController({
   get applyProject() { return projectFiles.applyProject.bind(projectFiles); },
   get buildProject() { return projectFiles.buildProject.bind(projectFiles); },

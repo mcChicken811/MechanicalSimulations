@@ -2072,3 +2072,66 @@ html[class*='theme-'] input[type='range'] {
 #training-panel select {
   font: inherit;
 }
+
+/* the program panel: a chip's program in its editor, its console under it; resizable from its corner */
+#program-panel {
+  position: fixed;
+  z-index: 16;
+  left: 250px;
+  top: 70px;
+  width: min(620px, calc(100vw - 32px));
+  height: min(560px, calc(100vh - 140px));
+  min-width: 320px;
+  min-height: 260px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  resize: both;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+}
+
+#program-panel[hidden] {
+  display: none;
+}
+
+#program-panel .pp-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+#program-panel .pp-buttons {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+}
+
+#program-panel .pp-editor {
+  flex: 1;
+  min-height: 120px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+#program-panel .pp-error {
+  padding: 4px 8px;
+  color: var(--err-ink);
+  background: var(--err-bg);
+  border: 1px solid var(--err-line);
+  border-radius: 6px;
+}
+
+#program-panel .pp-error[hidden] {
+  display: none;
+}
+
+#program-panel .pp-console {
+  flex: none;
+  max-height: 120px;
+  margin: 0;
+}

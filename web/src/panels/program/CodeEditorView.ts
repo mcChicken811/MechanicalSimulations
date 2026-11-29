@@ -1,0 +1,84 @@
+/**
+ * The Python editor (CodeMirror 6): Python's highlighting and indentation, completion of the chip's
+ * topic names (in a string) and of message fields and the node's methods (after a dot), and the
+ * line where the program stopped marked with its error.
+ *
+ * @module
+ */
+import { autocompletion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
+import { python } from '@codemirror/lang-python';
+import { lintGutter, setDiagnostics } from '@codemirror/lint';
+import { EditorView, basicSetup } from 'codemirror';
+import { type ChipManifest, MESSAGE_FIELDS } from '../../mechanics/chips/topics';
+import type { DProgram } from '../../mechanics/model';
+import type { ErrorPlace, ProgramEditor } from './ProgramEditor';
+
+/** What a node and the stand-in offer after a dot, beyond message fields. */
+const NODE_MEMBERS = ['create_publisher', 'create_subscription', 'create_timer', 'get_clock', 'get_logger', 'get_name', 'declare_parameter', 'get_parameter', 'destroy_node', 'publish', 'now', 'nanoseconds', 'info', 'warn', 'error', 'debug', 'value', 'cancel', 'attachment'];
+
+/** Names worth offering anywhere: the messages, rclpy's, the stand-in's. */
+const NAMES = ['rclpy', 'Node', 'Float64', 'JointState', 'BodyState', 'PidState', 'WireStatus', 'std_msgs', 'sensor_msgs', 'linkage_msgs', 'linkage', 'spin', 'init', 'shutdown'];
+
+/** Completions for a chip: its topics in strings; fields and methods after a dot; names elsewhere. */
+export function chipCompletions(manifest: ChipManifest) {
+  const topics = [...manifest.topics.map((t) => ({ label: t.name, detail: `${t.type} · ${t.dir === 'in' ? 'the chip reads' : 'the chip publishes'}` })), { label: 'wire_status', detail: 'linkage_msgs/WireStatus · the chip reads' }];
+  const fields = [...new Set(Object.values(MESSAGE_FIELDS).flat().concat(['header', 'name', 'names', 'connected', 'snapped', 'stamp']))];
+  return (ctx: CompletionContext): CompletionResult | null => {
+    const inString = ctx.matchBefore(/['"][\w/]*$/);
+    if (inString) return { from: inString.from + 1, options: topics.map((t) => ({ ...t, type: 'text' })), validFor: /^[\w/]*$/ };
+    const member = ctx.matchBefore(/\.\w*$/);
+    if (member) return { from: member.from + 1, options: [...fields.map((f) => ({ label: f, type: 'property' })), ...NODE_MEMBERS.map((m) => ({ label: m, type: 'method' }))], validFor: /^\w*$/ };
+    const word = ctx.matchBefore(/\w+$/);
+    if (!word || (word.from === word.to && !ctx.explicit)) return null;
+    return { from: word.from, options: NAMES.map((n) => ({ label: n, type: 'class' })), validFor: /^\w*$/ };
+  };
+}
+
+/** Colours from the page's own (so the drawing styles' palettes carry over). */
+const theme = EditorView.theme({
+  '&': { height: '100%', fontSize: '12px', background: 'var(--field)', color: 'var(--ink)' },
+  '.cm-scroller': { fontFamily: "ui-monospace, 'SF Mono', Menlo, monospace" },
+  '.cm-gutters': { background: 'var(--field-hover)', color: 'var(--muted)', borderRight: '1px solid var(--line)' },
+  '.cm-activeLine, .cm-activeLineGutter': { background: 'var(--chosen)' },
+  '&.cm-focused': { outline: 'none' },
+});
+
+/** Editing a Python program. */
+export class CodeEditorView implements ProgramEditor {
+  private view: EditorView | null = null;
+  private base: Extract<DProgram, { kind: 'python' }> | null = null;
+
+  mount(host: HTMLElement, program: DProgram, manifest: ChipManifest, changed: () => void) {
+    if (program.kind !== 'python') throw new Error('the code editor edits Python programs');
+    this.base = program;
+    this.view = new EditorView({
+      parent: host,
+      doc: program.source,
+      extensions: [basicSetup, python(), EditorView.lineWrapping, lintGutter(), autocompletion({ override: [chipCompletions(manifest)] }), theme, EditorView.updateListener.of((u) => u.docChanged && changed())],
+    });
+  }
+
+  program(): DProgram {
+    return { ...this.base!, source: this.view!.state.doc.toString() };
+  }
+
+  showError(place: ErrorPlace | null, message: string) {
+    const v = this.view;
+    if (!v) return;
+    if (!place || !('line' in place) || place.line < 1 || place.line > v.state.doc.lines) {
+      v.dispatch(setDiagnostics(v.state, []));
+      return;
+    }
+    const line = v.state.doc.line(place.line);
+    v.dispatch(setDiagnostics(v.state, [{ from: line.from, to: line.to, severity: 'error', message }]), { selection: { anchor: line.from }, scrollIntoView: true });
+  }
+
+  focus() {
+    this.view?.focus();
+  }
+
+  dispose() {
+    this.view?.destroy();
+    this.view = null;
+  }
+}

@@ -69,6 +69,8 @@ export interface InspectorApp {
   readonly wireStretch: (id: number) => number;
   /** The chips of the run: consoles, and which programs are trusted. */
   readonly chips: ChipSession;
+  /** Open a chip's program in the program panel. */
+  readonly editProgram: (chip: number) => void;
 }
 
 /** The inspector: which section shows, and the measurements while it runs. */

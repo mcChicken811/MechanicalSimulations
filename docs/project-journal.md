@@ -289,6 +289,11 @@ Each bug with its symptom, its cause and the fix.
 
 ### Saturday 29 November: chips and training
 
+**02:35 · The code editor (chips plan, phase C4)** → [docs/project-description.md](project-description.md#chips-and-wires), [docs/code-structure.md](code-structure.md#panels-the-page)
+- **Edit program…** (and **New Python program**) opens the program panel: CodeMirror 6 with Python's highlighting and indentation, completion of the chip's topic names in strings and of message fields and node methods after a dot, and the chip's console under it. It floats, resizes, stays open while running, and keeps edits (one undo step each) on Ctrl/⌘+S, on leaving it and on closing; while running it says edits apply at the next Play. A program's error marks its line.
+- The page grows to 1.8 MB with CodeMirror inside it (a page opened from disk cannot load module chunks from files beside it).
+- Tests: 270 unit (2 new: completions), 58 in the browser (1 new: editing, saving, undo, completion, an error marked on its line).
+
 **02:30 · Python programs on chips (chips plan, phase C3)** → [docs/project-description.md](project-description.md#chips-and-wires), [docs/programmable-chips-plan.md](programmable-chips-plan.md#as-built), [docs/code-structure.md](code-structure.md#programs-running-chips-programs)
 - A chip's program can be Python: a ROS 2 node written with `rclpy`, uploaded (**Upload .py…**) or started from **New Python program** (a node wired to the chip's topics). It runs in Pyodide in a worker, loaded the first time a program runs, in lockstep with the run: subscriptions get the chip's readings at its ticks, then the timers due run, and what they publish drives the motors and PID controllers. The stand-in (`programs/python/`) has nodes, publishers, subscriptions, timers, the clock (simulated time), the logger, parameters, executors and the messages; services and actions say they are not supported.
 - The chip's inspector shows its console (prints, logs, tracebacks), attached files and parameters; an error stops the chip with its line in the message bar; a program not answering within 50 ms is stopped and the run paused; programs that came in a design file are asked about before they first run; the status bar shows the chips' real-time factor when they slow the run.
