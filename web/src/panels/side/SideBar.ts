@@ -69,6 +69,13 @@ export interface SideBarApp {
   readonly viewport: Viewport;
 }
 
+/** The run's state, for the run strip: editing, running or paused, replaying or paused on a replay. */
+function runState(s: { sim: unknown; replay: unknown; running: boolean }): RunState {
+  if (!s.sim) return 'editing';
+  if (s.replay) return s.running ? 'replaying' : 'replay-paused';
+  return s.running ? 'running' : 'paused';
+}
+
 /** The side bar and the page's panels. */
 export class SideBar {
   readonly toolButtons: HTMLButtonElement[];
@@ -191,17 +198,28 @@ export class SideBar {
       const el = document.getElementById(id);
       if (el && el.textContent !== text) el.textContent = text;
     };
-    const b = this.toolButtons.find((x) => x.dataset.tool === this.app.toolCtl.tool);
-    const toolName = b ? [...b.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join('').trim() : '';
-    put('sum-tools', this.app.session.sim ? 'while running: pull parts' : toolName);
-    const colour = this.app.beamAnalysis.colour.q === 'off' ? '' : { N: 'tension', V: 'shear', M: 'bending', w: 'deflection' }[this.app.beamAnalysis.colour.q];
-    put('sum-beams', [colour, this.app.beamAnalysis.deflect.on && 'deflection drawn', this.app.session.breaking.on && `break ≥ ${this.app.session.breaking.at} N·m`].filter(Boolean).join(' · '));
+    const { session, beamAnalysis } = this.app;
+    put('sum-tools', session.sim ? 'while running: pull parts' : this.toolName());
+    const colour = beamAnalysis.colour.q === 'off' ? '' : { N: 'tension', V: 'shear', M: 'bending', w: 'deflection' }[beamAnalysis.colour.q];
+    put('sum-beams', [colour, beamAnalysis.deflect.on && 'deflection drawn', session.breaking.on && `break ≥ ${session.breaking.at} N·m`].filter(Boolean).join(' · '));
     put('sum-physics', [this.app.friction.enabled && 'friction', this.app.doc.design.ground && 'ground'].filter(Boolean).join(' · '));
-    const bgScene = this.app.bgBlock.backgroundScene();
-    const bgAnim = this.app.bgBlock.backdrop.state.anim.on;
-    put('sum-background', [this.app.bgBlock.backdrop.name, bgAnim && bgScene?.cycle && clockText(this.app.bgBlock.backdrop.hour), bgAnim && bgScene?.weather && this.app.bgBlock.backdrop.weather.name.toLowerCase()].filter(Boolean).join(' · '));
+    put('sum-background', this.backgroundSummary());
     if (!$<HTMLElement>('#bg-time-row').hidden) this.app.bgBlock.showBackgroundTime();
     if (!$<HTMLElement>('#bg-trigger-row').hidden) this.app.bgBlock.showWeatherTrigger();
+  }
+
+  /** The tool in use, as its button names it. */
+  private toolName(): string {
+    const b = this.toolButtons.find((x) => x.dataset.tool === this.app.toolCtl.tool);
+    return b ? [...b.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join('').trim() : '';
+  }
+
+  /** The background: its name, and while it is animated its time of day and weather, if it has them. */
+  private backgroundSummary(): string {
+    const bd = this.app.bgBlock.backdrop;
+    const sc = this.app.bgBlock.backgroundScene();
+    const anim = bd.state.anim.on;
+    return [bd.name, anim && sc?.cycle && clockText(bd.hour), anim && sc?.weather && bd.weather.name.toLowerCase()].filter(Boolean).join(' · ');
   }
 
   showEomFolded(folded: boolean) {
@@ -217,42 +235,74 @@ export class SideBar {
   }
 
   refreshControls() {
-    this.app.dimTool.box.checked = this.app.session.sim ? this.app.dimTool.shown.play : this.app.dimTool.shown.edit; // the choice for running, or for editing
+    const sim = this.app.session.sim;
+    this.app.dimTool.box.checked = sim ? this.app.dimTool.shown.play : this.app.dimTool.shown.edit; // the choice for running, or for editing
     this.toolButtons.forEach((b) => {
-      b.classList.toggle('active', b.dataset.tool === this.app.toolCtl.tool && !this.app.session.sim);
-      b.disabled = !!this.app.session.sim;
+      b.classList.toggle('active', b.dataset.tool === this.app.toolCtl.tool && !sim);
+      b.disabled = !!sim;
     });
-    this.playBtn.textContent = this.app.session.running ? 'Pause' : this.app.session.sim ? 'Resume' : 'Play';
-    this.resetBtn.disabled = !this.app.session.sim;
-    const s = this.app.session;
-    const state: RunState = !s.sim ? 'editing' : s.replay ? (s.running ? 'replaying' : 'replay-paused') : s.running ? 'running' : 'paused';
-    this.runStrip.render(state);
-    this.undoBtn.disabled = !!this.app.session.sim;
-    this.clearBtn.disabled = !!this.app.session.sim;
-    this.app.messages.instruct(this.app.bgBlock.bgEditor.active
-      ? 'Editing the background: drag an image to move it, its corner to resize it; set how far away each is in the panel (farther moves slower as the view pans). Right-drag to pan, Esc or Done when finished.'
-      : this.app.session.sim
-      ? this.app.session.running
-        ? 'Drag a bar, joint or gear to pull it (red arrow = force); it is measured in the inspector. Click a chip to see its console and ROS graph. Pause to pick parts to measure.'
-        : 'Paused: click a part to measure it (again, or on empty space, to let it go), or drag it to set up a pull: keep holding and press Space to let it act. Click a quantity to graph it over time.'
-      : this.app.initialTool.active
-          ? this.app.initialTool.active.rate
-            ? `Setting ${this.app.initialTool.active.label}: move the mouse to set the speed (the arrow shows the motion over half a second); the rest follows. Click to settle, Esc to cancel.`
-            : `Setting ${this.app.initialTool.active.label}: the part is pulled towards the mouse; ${this.app.initialTool.active.ed.dragFree.length > 1 ? `it and the ${this.app.initialTool.active.ed.dragFree.length - 1} coordinate${this.app.initialTool.active.ed.dragFree.length === 2 ? '' : 's'} tied to it move` : 'only it moves'}, the rest is held. Click to settle, Esc to cancel.`
-          : this.app.duplicator.active
-          ? this.app.duplicator.active.label
-            ? `Importing ${this.app.duplicator.active.label}: move to where it should go and click to place it (Esc to cancel).`
-            : `Duplicating ${this.app.duplicator.active.frag.points.length} joint${this.app.duplicator.active.frag.points.length === 1 ? '' : 's'} and what is on them: move to where the copy should go and click to place it (Esc to cancel).`
-          : this.app.pidPick
-          ? `Now click what the PID controller on motor M${gearLabel(this.app.pidPick.gear)} should measure: a joint, bar, rack, gear, wheel or propeller (Esc to leave it without a sensor).`
-          : this.app.constrainTool.active
-          ? this.app.constrainTool.hint()
-          : this.app.toolCtl.tool === 'wire' && this.app.wireTool.from !== null
-          ? `Wiring chip ${chipLabel(this.app.wireTool.from)}: click a motor's housing, a PID controller, or a part to sense. Click the chip again, or press Esc, when done.`
-          : this.app.toolCtl.tool === 'join' && this.app.joinTool.first
-          ? `Now click the body to join to ${bodyName(this.app.doc.design, this.app.joinTool.first)} (or ${bodyName(this.app.doc.design, this.app.joinTool.first)} again to cancel).`
-          : this.hints[this.app.toolCtl.tool]);
+    this.playBtn.textContent = this.app.session.running ? 'Pause' : sim ? 'Resume' : 'Play';
+    this.resetBtn.disabled = !sim;
+    this.runStrip.render(runState(this.app.session));
+    this.undoBtn.disabled = !!sim;
+    this.clearBtn.disabled = !!sim;
+    this.app.messages.instruct(this.instruction());
     this.app.renderInspector();
+  }
+
+  /** What to do now, in words: the first that applies of what is under way, else the tool's hint. */
+  private instruction(): string {
+    for (const say of this.instructions) {
+      const words = say();
+      if (words !== null) return words;
+    }
+    return this.hints[this.app.toolCtl.tool];
+  }
+
+  /** What is under way, in order: each its words, or null if it is not. */
+  private readonly instructions: (() => string | null)[] = [
+    () => (this.app.bgBlock.bgEditor.active ? 'Editing the background: drag an image to move it, its corner to resize it; set how far away each is in the panel (farther moves slower as the view pans). Right-drag to pan, Esc or Done when finished.' : null),
+    () => this.runningWords(),
+    () => this.initialStateWords(),
+    () => this.copyWords(),
+    () => (this.app.pidPick ? `Now click what the PID controller on motor M${gearLabel(this.app.pidPick.gear)} should measure: a joint, bar, rack, gear, wheel or propeller (Esc to leave it without a sensor).` : null),
+    () => (this.app.constrainTool.active ? this.app.constrainTool.hint() : null),
+    () => (this.app.toolCtl.tool === 'wire' && this.app.wireTool.from !== null ? `Wiring chip ${chipLabel(this.app.wireTool.from)}: click a motor's housing, a PID controller, or a part to sense. Click the chip again, or press Esc, when done.` : null),
+    () => this.joinWords(),
+  ];
+
+  /** Running or paused: pulling and measuring. */
+  private runningWords(): string | null {
+    if (!this.app.session.sim) return null;
+    return this.app.session.running
+      ? 'Drag a bar, joint or gear to pull it (red arrow = force); it is measured in the inspector. Click a chip to see its console and ROS graph. Pause to pick parts to measure.'
+      : 'Paused: click a part to measure it (again, or on empty space, to let it go), or drag it to set up a pull: keep holding and press Space to let it act. Click a quantity to graph it over time.';
+  }
+
+  /** Setting the initial state: a speed, or a pose (with how many coordinates move with the part). */
+  private initialStateWords(): string | null {
+    const a = this.app.initialTool.active;
+    if (!a) return null;
+    if (a.rate) return `Setting ${a.label}: move the mouse to set the speed (the arrow shows the motion over half a second); the rest follows. Click to settle, Esc to cancel.`;
+    const n = a.ed.dragFree.length;
+    return `Setting ${a.label}: the part is pulled towards the mouse; ${n > 1 ? `it and the ${n - 1} coordinate${n === 2 ? '' : 's'} tied to it move` : 'only it moves'}, the rest is held. Click to settle, Esc to cancel.`;
+  }
+
+  /** Placing an import or a copy. */
+  private copyWords(): string | null {
+    const c = this.app.duplicator.active;
+    if (!c) return null;
+    if (c.label) return `Importing ${c.label}: move to where it should go and click to place it (Esc to cancel).`;
+    const n = c.frag.points.length;
+    return `Duplicating ${n} joint${n === 1 ? '' : 's'} and what is on them: move to where the copy should go and click to place it (Esc to cancel).`;
+  }
+
+  /** Joining, the first body chosen. */
+  private joinWords(): string | null {
+    const first = this.app.joinTool.first;
+    if (this.app.toolCtl.tool !== 'join' || !first) return null;
+    const name = bodyName(this.app.doc.design, first);
+    return `Now click the body to join to ${name} (or ${name} again to cancel).`;
   }
 
   /** The right-click list's entries for the top block and the equations panel: undo, fit, clear, fold. */

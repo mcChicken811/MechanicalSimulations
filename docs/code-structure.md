@@ -263,10 +263,11 @@ Sizes are lines of code.
 | `graphs/GraphPanel.ts` | 484 | The graph panel: its state, lazy loading, mouse and placement |
 | `graphs/Plotter.ts` | 477 | Drawing a time graph, a phase plot or a beam diagram on a canvas, each from steps (axes, the curve, the cursor and its tooltip; a phase plot's 2D axes or turnable box, its fading path) |
 | `graphs/plotting.ts` | 181 | What graphs are drawn from: a plot box and its scales, gridlines with labelled ticks, a range fitted to the data, a line through points with holes, the cursor and its tooltip |
-| `side/SideBar.ts` | 269 | The top block, tool buttons, foldable blocks, the equations panel's fold, sliding panels, the message bar's instruction; keeps the run strip current |
+| `side/SideBar.ts` | 319 | The top block, tool buttons, foldable blocks, the equations panel's fold, sliding panels, the message bar's instruction; keeps the run strip current |
 | `side/RunStrip.ts` | 57 | The run strip: whether the simulation runs (a light and a word), Play / Pause and Reset as icons, at the top left while the side bar is away (shown by the stylesheet, clear of the edge that brings the side bar back and of the message bar) |
 | `side/SimulationBlock.ts` | 129 | Integrator, step, tolerance, drag, pull stiffness, speed, friction, gravity |
-| `side/BackgroundBlock.ts` | 280 | The background, its animation and weather, and the drawing style it gives |
+| `side/BackgroundBlock.ts` | 270 | The background, its animation and weather, and the drawing style it gives |
+| `side/validBackground.ts` | 66 | A background read from storage or a project made safe: the animation's settings, the image layers that can be drawn, the drawing style by paper, the earlier single image |
 | `side/ViewBlock.ts`, `side/SoundBlock.ts` | 31, 44 | Labels and following; sound and volume |
 | `side/ProjectFiles.ts` | 261 | Saving, loading and importing designs and projects; exporting a mechanism package for training |
 | `LeverDock.ts` | 196 | The lever dock |
@@ -407,7 +408,7 @@ Built into `web/dist/headless.mjs` by `npm run build` (`vite.headless.config.ts`
 | `ui/measure.ts` | 290 | What can be measured on a part, and values in engineering units |
 | `ui/gallery.ts` | 408 | The gallery panel |
 | `ui/palette.ts` | 246 | The right-click search list |
-| `ui/eomPanel.ts`, `ui/eomLatex.ts` | 204, 151 | The equations panel, typeset in slices; a Derivation as LaTeX |
+| `ui/eomPanel.ts`, `ui/eomLatex.ts` | 254, 151 | The equations panel, typeset in slices; a Derivation as LaTeX |
 | `ui/autohide.ts` | 195 | Panels that slide away and come back; reports when the user leaves and truly comes back |
 | `ui/hideTiming.ts` | 198 | When a panel goes: `HideTiming`, fixed or `AdaptiveHideTiming` (rent-or-buy over the user's recent away times, kept by an `AwayStore`) |
 | `ui/messages.ts`, `ui/dialog.ts`, `ui/files.ts` (with folder picking), `ui/scrub.ts`, `ui/dom.ts` | 11–144 | The message bar, dialogs, files, number boxes, DOM helpers |
@@ -508,6 +509,8 @@ Test helpers live in `web/src/testing/` (left out of coverage): `canvas.ts`, a c
 | `programs/language/AssistWorkerCore.test.ts` | 26 | Jedi started once, a program's packages fetched, requests answered or refused before it starts |
 | `training/TrainingSpec.test.ts` | 46 | Reward shapes, the default spec, the spec's problems in order, parts named as the trainer names them |
 | `e2e/graphs.spec.ts` | 92 | The graph's mouse in the browser: the wheel, drags and double clicks on each axis and the plot, enlarged, phase plots built, turned and taken apart, a bar's diagram, while running; every energy figure on the status bar |
+| `panels/side/validBackground.test.ts` | 118 | A background made safe: scenes, strength and animation checked, good layers kept and bad ones dropped, the drawing style by paper, the earlier single image |
+| `ui/eomPanel.test.ts` | 51 | The equations panel: an error, nothing drawn, progress slice by slice, every section, a long equation shown on demand |
 | `panels/inspector/JointSection.test.ts` | 28 | A rail's stops: each end's side of zero, blank for none, restitution clamped; set from text on a rail only |
 | `e2e/inspector.spec.ts` | 108 | The inspector worked control by control in the browser (every field, box, list and button of each kind of part, editing and while it runs; the measurements graphed) |
 | `panels/StatusBar.test.ts` | 111 | The status bar's words editing, on an error (told once), running with every figure, replaying; rewritten only on a change; its energy buttons |

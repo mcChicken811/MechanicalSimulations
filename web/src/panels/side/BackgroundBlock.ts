@@ -7,9 +7,9 @@
  */
 import type { Viewport } from '../../app/Viewport';
 import type { SoundEngine } from '../../audio/sound';
-import { Backdrop, type BackgroundState, clockText, DEFAULT_ANIM, type ImageLayer, inkOn, inkStyleOf, NO_BACKGROUND, paperOf, SCENES } from '../../background/background';
+import { Backdrop, type BackgroundState, clockText, inkOn, inkStyleOf, NO_BACKGROUND, paperOf, SCENES } from '../../background/background';
 import { BackgroundEditor } from '../../background/bgeditor';
-import { isWeatherMode, WEATHER_MODES, type WeatherKind, WEATHERS } from '../../background/weather';
+import { WEATHER_MODES, type WeatherKind, WEATHERS } from '../../background/weather';
 import type { InkStyleName } from '../../render/inkstyle';
 import type { DrawTool } from '../../tools/DrawTool';
 import type { DuplicatePlacement } from '../../tools/DuplicatePlacement';
@@ -19,37 +19,12 @@ import { setPreviewInk } from '../../ui/gallery';
 import type { Messages } from '../../ui/messages';
 import type { Command } from '../../ui/palette';
 import { drive } from '../CommandPalette';
+import { validBackground } from './validBackground';
 
 // ---- the background (the Background block): a scene, or a custom one with images at distances (ui/background.ts) ----
 export const BACKGROUND_KEY = 'linkage-lab:background';
 
-/** A background read from storage or a project, made safe (older ones brought up to date): null if it is not one. */
-export function validBackground(raw: unknown): BackgroundState | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const b = raw as Partial<BackgroundState> & { image?: string; mode?: string; rect?: { x: number; y: number; w: number } };
-  const scene = (id: unknown) => (SCENES.some((x) => x.id === id) ? (id as string) : 'none');
-  const opacity = Number.isFinite(b.opacity) ? Math.min(1, Math.max(0.05, b.opacity!)) : 0.7;
-  const a = (b.anim ?? {}) as Partial<BackgroundState['anim']>;
-  const anim = {
-    on: typeof a.on === 'boolean' ? a.on : DEFAULT_ANIM.on,
-    dayLength: Number.isFinite(a.dayLength) && a.dayLength! >= 0 ? a.dayLength! : DEFAULT_ANIM.dayLength,
-    hour: Number.isFinite(a.hour) ? ((a.hour! % 24) + 24) % 24 : DEFAULT_ANIM.hour,
-    birds: typeof a.birds === 'boolean' ? a.birds : DEFAULT_ANIM.birds,
-    weather: isWeatherMode(a.weather) ? a.weather : DEFAULT_ANIM.weather,
-    // (saved before the scenes had sounds of their own: as "weather sounds")
-    sound: typeof a.sound === 'boolean' ? a.sound : typeof (a as { weatherSound?: unknown }).weatherSound === 'boolean' ? (a as { weatherSound: boolean }).weatherSound : DEFAULT_ANIM.sound,
-  };
-  const okLayer = (l: ImageLayer) =>
-    l && typeof l.image === 'string' && l.image.startsWith('data:image/') && Number.isFinite(l.aspect) && l.aspect >= 0 && (l.depth === null || (Number.isFinite(l.depth) && l.depth >= 1)) && l.ref && [l.ref.cx, l.ref.cy, l.ref.s].every(Number.isFinite) && l.ref.s > 0 && l.rect && [l.rect.x, l.rect.y, l.rect.w].every(Number.isFinite) && l.rect.w > 0;
-  // the earlier single image, placed in the drawing: a custom background with it at distance 1
-  if (b.kind === 'image' && typeof b.image === 'string' && b.image.startsWith('data:image/') && b.rect)
-    return { kind: 'custom', base: 'none', opacity, anim, layers: [{ id: 'img', name: 'image', image: b.image, aspect: 0, depth: 1, ref: { cx: 0, cy: 0, s: 100 }, rect: { ...b.rect } }] }; // its shape: from the image, once loaded
-  const layers = Array.isArray(b.layers) ? b.layers.filter(okLayer).map((l) => ({ ...l, name: String(l.name ?? 'image'), id: String(l.id ?? Math.random()) })) : [];
-  const kind = b.kind === 'custom' ? 'custom' : scene(b.kind);
-  // the machine drawn in the paper's style, by paper (only those set)
-  const style = b.style && typeof b.style === 'object' ? Object.fromEntries(Object.entries(b.style).filter(([k, on]) => ['blueprint', 'paper', 'none'].includes(k) && typeof on === 'boolean')) : undefined;
-  return { kind, base: scene(b.base), layers, opacity, anim, ...(style && Object.keys(style).length ? { style } : {}) };
-}
+export { validBackground } from './validBackground';
 
 /** What the Background block needs from the rest of the app. */
 export interface BackgroundBlockApp {
@@ -154,39 +129,54 @@ export class BackgroundBlock {
     this.backdrop.set(b);
     this.bgKind.value = b.kind;
     $<HTMLElement>('#bg-edit-row').hidden = b.kind !== 'custom';
-    // the animation's controls, as far as the scene has them
+    this.showAnimation(b);
+    this.showStyle(b);
+    $<HTMLSelectElement>('#bg-weather').value = b.anim.weather;
+    $<HTMLInputElement>('#bg-sound').checked = b.anim.sound;
+    this.showDayLength(b.anim.dayLength);
+    this.showBackgroundTime();
+    this.bgOpacity.value = String(b.opacity);
+    $<HTMLOutputElement>('#bg-opacity-out').textContent = `${Math.round(b.opacity * 100)}%`;
+    if (!passing) this.keepBackground();
+  }
+
+  /** The animation's controls, as far as the scene has them (each only while it is animated). */
+  private showAnimation(b: BackgroundState) {
     const sc = SCENES.find((x) => x.id === (b.kind === 'custom' ? b.base : b.kind));
     $<HTMLElement>('#bg-animate-row').hidden = !sc?.alive;
     $<HTMLInputElement>('#bg-animate').checked = b.anim.on;
-    $<HTMLElement>('#bg-time-row').hidden = !sc?.cycle || !b.anim.on;
-    $<HTMLElement>('#bg-day-row').hidden = !sc?.cycle || !b.anim.on;
-    $<HTMLElement>('#bg-birds-row').hidden = !sc?.birds || !b.anim.on;
+    // (blueprint, graph paper and plain have no sounds)
+    const rows: [string, boolean | undefined][] = [['#bg-time-row', sc?.cycle], ['#bg-day-row', sc?.cycle], ['#bg-birds-row', sc?.birds], ['#bg-weather-row', sc?.weather], ['#bg-trigger-row', sc?.weather], ['#bg-sound-row', sc?.sounds]];
+    for (const [row, has] of rows) $<HTMLElement>(row).hidden = !has || !b.anim.on;
     $<HTMLInputElement>('#bg-birds').checked = b.anim.birds;
-    $<HTMLElement>('#bg-weather-row').hidden = !sc?.weather || !b.anim.on;
-    $<HTMLElement>('#bg-trigger-row').hidden = !sc?.weather || !b.anim.on;
-    $<HTMLElement>('#bg-sound-row').hidden = !sc?.sounds || !b.anim.on; // (blueprint, graph paper and plain have none)
-    // the machine in the paper's style: a blueprint, or pencil on graph paper or plain paper
+  }
+
+  /**
+   * The machine in the paper's style (a blueprint, or pencil on graph paper or plain paper), and
+   * the page's controls, the graphs, the gallery's drawings and the beam colours' key in the same.
+   */
+  private showStyle(b: BackgroundState) {
     const ink = inkStyleOf(b);
     $<HTMLElement>('#bg-style-row').hidden = !ink;
     $<HTMLElement>('#bg-style-text').textContent = ink === 'blueprint' ? 'Draw the machine as a blueprint' : 'Draw the machine by hand (pencil)';
     $<HTMLInputElement>('#bg-style').checked = inkOn(b);
-    // the beam colours' key, in the same colours as the bars
     const on = ink && inkOn(b) ? ink : null;
-    // the page's controls, the graphs and the gallery's drawings in the same style
     this.uiInk = on;
     document.documentElement.classList.toggle('theme-blueprint', on === 'blueprint');
     document.documentElement.classList.toggle('theme-sketch', on === 'sketch');
     setPreviewInk(on ? { style: on, paper: on === 'blueprint' ? '#2a5d9c' : '#fbf8ef' } : null);
-    $<HTMLElement>('#beam-legend .bl-bar').style.background = on === 'blueprint' ? 'linear-gradient(90deg, rgb(38,88,168), #fff)' : on === 'sketch' ? 'linear-gradient(90deg, rgb(205,205,205), rgb(18,18,18))' : '';
-    $<HTMLSelectElement>('#bg-weather').value = b.anim.weather;
-    $<HTMLInputElement>('#bg-sound').checked = b.anim.sound;
+    $<HTMLElement>('#beam-legend .bl-bar').style.background = ({ blueprint: 'linear-gradient(90deg, rgb(38,88,168), #fff)', sketch: 'linear-gradient(90deg, rgb(205,205,205), rgb(18,18,18))' } as Record<string, string>)[on ?? ''] ?? '';
+  }
+
+  /** The day's length chosen (one not in the list added to it). */
+  private showDayLength(seconds: number) {
     const day = $<HTMLSelectElement>('#bg-day');
-    if (![...day.options].some((o) => Number(o.value) === b.anim.dayLength)) day.append(new Option(`${b.anim.dayLength} s`, String(b.anim.dayLength)));
-    day.value = [...day.options].find((o) => Number(o.value) === b.anim.dayLength)!.value;
-    this.showBackgroundTime();
-    this.bgOpacity.value = String(b.opacity);
-    $<HTMLOutputElement>('#bg-opacity-out').textContent = `${Math.round(b.opacity * 100)}%`;
-    if (passing) return;
+    if (![...day.options].some((o) => Number(o.value) === seconds)) day.append(new Option(`${seconds} s`, String(seconds)));
+    day.value = [...day.options].find((o) => Number(o.value) === seconds)!.value;
+  }
+
+  /** The background kept in the browser (an image too big for that stays for now, and in saved projects). */
+  private keepBackground() {
     try {
       localStorage.setItem(BACKGROUND_KEY, JSON.stringify(this.backgroundNow()));
     } catch {

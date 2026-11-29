@@ -372,6 +372,12 @@ Each bug with its symptom, its cause and the fix.
 
 ### Saturday 29 November: chips and training
 
+**18:30 · CRAP under 10 in the background block, the side bar and the equations panel**
+- `validBackground` (23, with `okLayer` 14) moved to `panels/side/validBackground.ts`: the animation's settings, a layer's image and place, and the drawing style each checked apart; tested first against the code before (`validBackground.test.ts`). `setBackground` (17) into the animation's rows (a table of each row and what the scene needs for it), the drawing style, the day's length and keeping it.
+- `SideBar.refreshControls` (24): the instruction is the first that applies of an ordered list of what is under way (the background editor, a run, the initial state, a copy, a PID's sensor, a rail, a wire, a join), else the tool's hint; the run strip's state a function. `blockSummaries` (14): the tool's name and the background's words apart.
+- `eomPanelSteps` (26): a function per section (coordinates, the forces' note, friction, ground contact, propellers, slider stops, springs, parameters and warnings), the generator yielding only around the equations, springs and constraints. Checked against the panel before for every example, with and without friction and ground: identical HTML and progress. `eomPanel.test.ts` added.
+- Tests: 458 unit, 88 in the browser.
+
 **18:10 · CRAP under 10 in the graph panel; its mouse driven in the browser**
 - `GraphPanel`: the canvas's handlers (the wheel, 14; the press, the move, 11; the double click, 10) are methods (zooming the values or the time, turning a 3D phase plot, back to now), the cursor's form a function; `energySeries` (12) a table of the history's energy records with the budget's symbol apart; `zone` (12) from two tests, across and down; `update` (18) into filling a phase plot's path or a graph's window, and the readout.
 - `e2e/graphs.spec.ts`: the wheel both ways, a drag and a double click on each axis and the plot, enlarged, running and paused; phase plots in 2D and 3D built, turned and taken apart; a bar's diagram; every energy figure on the status bar graphed, added with shift and closed. Its clicks on the inspector are dispatched: the inspector slides away when the mouse leaves it, and a real click then missed.
