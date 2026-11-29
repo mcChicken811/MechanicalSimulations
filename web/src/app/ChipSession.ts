@@ -10,9 +10,9 @@
  */
 import type { Cue } from '../audio/sound';
 import { ChipBank, type ChipEvent, type ChipStatus } from '../mechanics/chips/ChipBank';
-import type { ChipError, ChipRuntime, CompiledProgram, KeyEvent } from '../mechanics/chips/runtime';
+import type { ChipError, ChipGraph, ChipRuntime, CompiledProgram, KeyEvent } from '../mechanics/chips/runtime';
 import { chipLabel, type Design, wireName } from '../mechanics/model';
-import { compileProgram, listensToKeyboard, runsInPython } from '../programs/ChipProgram';
+import { compileProgram, listensToKeyboard, policyDoc, runsInPython } from '../programs/ChipProgram';
 import { blockContext } from '../programs/blocks/blocks';
 import { manifestOf } from '../mechanics/chips/topics';
 import { PolicyRuntime } from '../programs/PolicyRuntime';
@@ -36,6 +36,8 @@ export interface ChipSessionApp {
   readonly consoleChanged: (chip: number) => void;
   /** A chip's program stopped with an error (the program panel shows where). */
   readonly programStopped: (e: ChipError) => void;
+  /** A chip's ROS graph changed, or one of its wires snapped (its inspector shows the graph while it runs). */
+  readonly graphChanged: (chip: number) => void;
 }
 
 /** A line in a chip's console. */
@@ -58,6 +60,8 @@ export class ChipSession {
   private python: PyodideRuntime | null = null;
   private runtime: ChipRuntime | null = null;
   private readonly consoles = new Map<number, ConsoleLine[]>();
+  /** Each chip's ROS graph in the run in progress, as its program last reported it. */
+  private readonly graphs = new Map<number, ChipGraph>();
   /** Real time and simulated time, sampled each frame, and whether the run was held at a tick. */
   private samples: { wall: number; t: number; held: boolean }[] = [];
 
@@ -75,6 +79,16 @@ export class ChipSession {
   /** A wire's stretch while running (Infinity once snapped); NaN while editing. */
   wireStretch(wire: number): number {
     return this.bank?.wires.stretch(wire) ?? NaN;
+  }
+
+  /** A chip's ROS graph in the run in progress: null with no run, or before its program has made its nodes. */
+  graph(chip: number): ChipGraph | null {
+    return this.graphs.get(chip) ?? null;
+  }
+
+  /** Whether a wire has snapped in the run in progress. */
+  snapped(wire: number): boolean {
+    return this.bank?.wires.snapped.has(wire) ?? false;
   }
 
   /** A chip's console: what its program printed and logged, and its errors, this run and the last. */
@@ -113,6 +127,12 @@ export class ChipSession {
     this.listening = (d.chips ?? []).some((c) => programs.has(c.id) && !!c.program && listensToKeyboard(c.program));
     this.bank = new ChipBank(d, sim, this.runtime, programs);
     this.bank.on((e) => this.shown(e));
+    this.graphs.clear();
+    for (const ch of d.chips ?? []) {
+      // a policy is one node: what it observes in, what it commands out, at every tick
+      const doc = ch.program?.kind === 'policy' && programs.has(ch.id) ? policyDoc(ch.program) : null;
+      if (doc) this.setGraph({ chip: ch.id, nodes: [{ name: 'policy', subscribes: [...new Set(doc.observations.map((o) => o.topic))], publishes: doc.actions.map((a) => a.topic), timers: [] }] });
+    }
     this.app.session.gate = this.bank;
   }
 
@@ -121,8 +141,16 @@ export class ChipSession {
     this.bank?.key(e);
   }
 
+  private setGraph(g: ChipGraph) {
+    this.graphs.set(g.chip, g);
+    this.app.graphChanged(g.chip);
+  }
+
   private stop() {
     this.listening = false;
+    const had = [...this.graphs.keys()];
+    this.graphs.clear();
+    for (const chip of had) this.app.graphChanged(chip);
     this.bank?.dispose();
     this.bank = null;
     void this.runtime?.reset(); // (the programs end; Python stays loaded for the next Play)
@@ -190,6 +218,9 @@ export class ChipSession {
       const one = e.wires.length === 1;
       this.app.messages.notify(`Wire ${names.join(' and ')} snapped: stretched past ${one ? 'its' : 'their'} length. Nothing passes along ${one ? 'it' : 'them'} until Reset.`);
       this.app.sfx('snap');
+      for (const chip of new Set(e.wires.flatMap((id) => d.wires?.find((x) => x.id === id)?.chip ?? []))) this.app.graphChanged(chip);
+    } else if (e.kind === 'graph') {
+      this.setGraph(e.graph);
     } else if (e.kind === 'log') {
       this.say(e.log.chip, { level: e.log.level, text: e.log.text });
     } else if (e.kind === 'error') {

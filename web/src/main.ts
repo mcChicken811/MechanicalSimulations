@@ -182,6 +182,7 @@ const session: SimulationSession = new SimulationSession({
   },
   get consoleChanged() { return (chip: number) => { inspectorView.chipConsoleChanged(chip); programWindows.consoleChanged(chip); }; },
   get programStopped() { return (e: ChipError) => programWindows.stopped(e); },
+  get graphChanged() { return (chip: number) => inspectorView.chipGraphChanged(chip); },
 });
 // The keyboard as the chips' teleop node (`/keyboard`), while a run goes and a program listens.
 const chipKeyboard = new ChipKeyboard({

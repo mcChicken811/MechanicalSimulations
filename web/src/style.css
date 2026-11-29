@@ -543,6 +543,54 @@ table.params td {
   color: var(--muted);
 }
 
+/* A chip's ROS graph (panels/inspector/rosGraph.ts): nodes as ovals, topics as boxes */
+.ros-graph-box {
+  margin: 2px 0 8px;
+  overflow-x: auto;
+}
+.ros-graph {
+  display: block;
+  font: 10.5px ui-monospace, 'SF Mono', Menlo, monospace;
+}
+.ros-graph text {
+  text-anchor: middle;
+  fill: var(--ink);
+}
+.ros-graph .rg-caption {
+  fill: var(--muted);
+  font-size: 9.5px;
+}
+.ros-graph .rg-node ellipse {
+  fill: var(--accent-soft);
+  stroke: var(--accent);
+}
+.ros-graph .rg-topic rect {
+  fill: var(--field);
+  stroke: var(--line-strong);
+}
+.ros-graph .rg-faint {
+  opacity: 0.45;
+}
+.ros-graph .rg-dead rect {
+  stroke: var(--danger);
+  stroke-dasharray: 3 2;
+}
+.ros-graph .rg-dead .rg-caption {
+  fill: var(--danger);
+}
+.ros-graph .rg-edge {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1;
+}
+.ros-graph .rg-edge.rg-dead {
+  stroke: var(--danger);
+  stroke-dasharray: 3 2;
+}
+.ros-graph marker path {
+  fill: var(--muted);
+}
+
 /* a chip's console: what its program printed, logged and raised */
 .chip-console {
   margin: 4px 0 8px;

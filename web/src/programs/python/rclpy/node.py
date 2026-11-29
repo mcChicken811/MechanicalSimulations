@@ -42,6 +42,7 @@ class Publisher:
 
     def destroy(self):
         self._destroyed = True
+        self.node._chip.graph_version += 1
 
 
 class Subscription:
@@ -53,6 +54,7 @@ class Subscription:
 
     def destroy(self):
         self._destroyed = True
+        self.node._chip.graph_version += 1
 
 
 class Timer:
@@ -73,10 +75,12 @@ class Timer:
     def cancel(self):
         """Stop the timer (`reset` starts it again)."""
         self._cancelled = True
+        self._node._chip.graph_version += 1
 
     def reset(self):
         """Start the timer again: it next fires a period from now."""
         self._cancelled = False
+        self._node._chip.graph_version += 1
         self._start = max(self._node._chip.tick_no, 0)
 
     def is_canceled(self):
@@ -89,6 +93,7 @@ class Timer:
 
     def destroy(self):
         self._cancelled = True
+        self._node._chip.graph_version += 1
 
 
 def _unsupported(what):
@@ -112,6 +117,7 @@ class Node:
         self._logger = RcutilsLogger(node_name)
         self._clock = Clock()
         self._chip.nodes.append(self)
+        self._chip.graph_version += 1
         for p in parameter_overrides or []:
             self._chip.params.setdefault(p.name, p.value)
 
@@ -160,6 +166,7 @@ class Node:
             raise TypeError(f"{name} carries {t['type']}, not {getattr(msg_type, '_type', msg_type)}")
         p = Publisher(self, msg_type, name)
         self._pubs.append(p)
+        self._chip.graph_version += 1
         return p
 
     def create_subscription(self, msg_type, topic, callback, qos_profile=10, *, callback_group=None, event_callbacks=None, raw=False, **kw):
@@ -185,6 +192,7 @@ class Node:
             raise TypeError(f"/keyboard carries linkage_msgs/KeyEvent, not {getattr(msg_type, '_type', msg_type)}")
         s = Subscription(self, msg_type, name, callback)
         self._subs.append(s)
+        self._chip.graph_version += 1
         return s
 
     def create_timer(self, timer_period_sec, callback, callback_group=None, clock=None, autostart=True):
@@ -202,6 +210,7 @@ class Node:
             raise ValueError("a timer's period must be more than 0 s")
         tm = Timer(self, float(timer_period_sec), callback, autostart)
         self._timers.append(tm)
+        self._chip.graph_version += 1
         return tm
 
     def create_wall_timer(self, timer_period_sec, callback, callback_group=None):
@@ -321,6 +330,7 @@ class Node:
         """While loading, nothing (the node goes at Reset); in a callback, the node stops."""
         if not self._chip.loading:
             self._destroyed = True
+            self._chip.graph_version += 1
         return True
 
 

@@ -10,7 +10,7 @@
 import type { DChip, Design } from '../model';
 import type { Simulator } from '../simulate';
 import { ChipIO } from './ChipIO';
-import type { ChipError, ChipLog, ChipRuntime, CompiledProgram, KeyEvent, TickInputs, TickResult } from './runtime';
+import type { ChipError, ChipGraph, ChipLog, ChipRuntime, CompiledProgram, KeyEvent, TickInputs, TickResult } from './runtime';
 import type { ChipManifest } from './topics';
 import { WireMonitor } from './WireMonitor';
 
@@ -27,6 +27,7 @@ export type ChipStatus = 'idle' | 'loading' | 'running' | 'crashed';
 export type ChipEvent =
   | { kind: 'wire-snapped'; wires: readonly number[] }
   | { kind: 'log'; log: ChipLog }
+  | { kind: 'graph'; graph: ChipGraph }
   | { kind: 'error'; error: ChipError }
   | { kind: 'status'; chip: number; status: ChipStatus };
 
@@ -205,6 +206,7 @@ export class ChipBank implements StepGate {
       this.next.set(id, t);
     }
     for (const log of res.logs) this.emit({ kind: 'log', log });
+    for (const graph of res.graphs ?? []) this.emit({ kind: 'graph', graph });
     for (const e of res.errors) this.crash(e);
   }
 

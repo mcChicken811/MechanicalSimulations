@@ -4,7 +4,7 @@ A chip is a small part you place in a drawing and wire to motors, PID controller
 
 This guide covers how to write one: what the chip's topics carry, how and when your code runs, what is supported, and what changes if you take the program to a real ROS 2 system.
 
-Contents: [Quick start](#quick-start) · [The chip's topics](#the-chips-topics) · [Messages](#messages) · [How a program runs](#how-a-program-runs) · [The rclpy API](#the-rclpy-api) · [The keyboard](#the-keyboard) · [Parameters and files](#parameters-and-files) · [Errors and the console](#errors-and-the-console) · [The code editor](#the-code-editor) · [On a real ROS 2 system](#on-a-real-ros-2-system)
+Contents: [Quick start](#quick-start) · [The chip's topics](#the-chips-topics) · [Messages](#messages) · [How a program runs](#how-a-program-runs) · [The rclpy API](#the-rclpy-api) · [The keyboard](#the-keyboard) · [Parameters and files](#parameters-and-files) · [The graph, errors and the console](#the-graph-errors-and-the-console) · [The code editor](#the-code-editor) · [On a real ROS 2 system](#on-a-real-ros-2-system)
 
 ---
 
@@ -165,8 +165,9 @@ rclpy.spin(Teleop())
 - **Parameters:** `self.declare_parameter('gain', 3.0).value` gives the value set in the chip's inspector, or the default if none is set. The inspector lists the parameters it finds in the program, so you can set them before the first run. A value is read in the type of its default: a whole number, a number, text, or True/False.
 - **Files:** attach data or weights with **Attach files…** in the chip's inspector. The program runs in its chip's folder, so `open('weights.csv')` works. `linkage.attachment('weights.csv')` gives the file's bytes, and `linkage.attachment_path(name)` gives its path.
 
-## Errors and the console
+## The graph, errors and the console
 
+- **The ROS graph:** while the run goes, the chip's inspector draws its nodes (ovals, with their timers) and topics (boxes), with arrows from each publisher to its topic and from each topic to its subscribers, as `rqt_graph` does. Each wire's topic says what it comes from or goes to on the machine; a snapped wire's is drawn broken. It changes as the program makes or ends nodes, publishers, subscriptions and timers.
 - `print()` and the node's logger write to the chip's console, shown in its inspector and in its program window. Lines from `stderr` show as warnings.
 - An uncaught exception stops the chip's program; the rest of the run goes on. The chip's light turns red, its wires go dead as if snapped, the console shows the traceback, and the program window marks the line. A crash while loading is reported at the chip's first tick.
 - `rclpy.spin` called inside a callback, or a message of the wrong type for a wire (`Float64` on `bar_1/state`), is reported the same way, with what to do instead.

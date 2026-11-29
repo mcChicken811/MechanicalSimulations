@@ -179,6 +179,47 @@ rclpy.init(); rclpy.spin(N())
     expect(run(`import rclpy\nfrom rclpy.node import Node\nfrom std_msgs.msg import Float64\nrclpy.init()\nNode('n').create_subscription(Float64, '/keyboard', print, 10)\n`, 1).out[0].errors[0]).toMatch(/\/keyboard carries linkage_msgs\/KeyEvent, not std_msgs\/Float64/);
   });
 
+  it('reports the chip’s ROS graph at its first tick, and again only when it changes', () => {
+    const src = `import rclpy
+from rclpy.node import Node
+from std_msgs.msg import Float64
+from linkage_msgs.msg import BodyState
+class Sense(Node):
+    def __init__(self):
+        super().__init__('sense')
+        self.create_subscription(BodyState, 'bar_1/state', self.on_arm, 10)
+        self.out = self.create_publisher(Float64, 'angle', 10)
+        self.added = False
+    def on_arm(self, msg):
+        self.out.publish(Float64(data=msg.theta))
+        if not self.added and msg.header.stamp.nanosec >= 40000000:
+            self.added = True
+            self.create_timer(0.1, lambda: None)
+class Drive(Node):
+    def __init__(self):
+        super().__init__('drive')
+        self.create_subscription(Float64, 'angle', lambda m: None, 10)
+        self.cmd = self.create_publisher(Float64, 'motor_g1/command', 10)
+        self.create_timer(0.02, lambda: None)
+rclpy.init(); Sense(); rclpy.spin(Drive())
+`;
+    host.load([chip(src)], 1);
+    const graphs = [0, 1, 2, 3].map((k) => host.tick(new Map([[0, reading(k * 0.02)]])).graphs);
+    host.reset();
+    expect(graphs[0]).toEqual([
+      {
+        chip: 0,
+        nodes: [
+          { name: 'sense', publishes: ['angle'], subscribes: ['bar_1/state'], timers: [] },
+          { name: 'drive', publishes: ['motor_g1/command'], subscribes: ['angle'], timers: [0.02] },
+        ],
+      },
+    ]);
+    expect(graphs[1]).toBeUndefined();
+    expect(graphs[2]?.[0].nodes[0].timers).toEqual([0.1]); // (a timer made in a callback, at 40 ms)
+    expect(graphs[3]).toBeUndefined();
+  });
+
   it('gives the same random numbers for the same seed', () => {
     const src = 'import random\nprint(random.random())\n';
     expect(run(src, 0).logs).toEqual(run(src, 0).logs);

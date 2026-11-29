@@ -6,7 +6,7 @@
  * @module
  */
 import type { PyodideAPI } from 'pyodide';
-import type { ChipError, ChipLog, ChipRuntime, CompiledProgram, TickInputs, TickResult } from '../mechanics/chips/runtime';
+import type { ChipError, ChipGraph, ChipLog, ChipRuntime, CompiledProgram, TickInputs, TickResult } from '../mechanics/chips/runtime';
 import type { ChipManifest } from '../mechanics/chips/topics';
 
 /** The stand-in's files, by path under `python/`. */
@@ -31,6 +31,8 @@ interface TickJson {
   write: (number | null)[];
   logs: ChipLog[];
   error: (ChipError & { line: number | null; block: string | null }) | null;
+  /** Its ROS graph, when it changed. */
+  graph?: ChipGraph['nodes'];
 }
 
 /** The host on an interpreter. */
@@ -84,6 +86,7 @@ export class PythonHost {
       const out = JSON.parse(this.host.tick(chip, input.t, reads, JSON.stringify(input.snapped), JSON.stringify(input.keys ?? []))) as TickJson;
       res.outputs.set(chip, { write: Float64Array.from(out.write, (v) => (v === null ? NaN : v)) });
       res.logs.push(...out.logs);
+      if (out.graph) (res.graphs ??= []).push({ chip, nodes: out.graph });
       if (out.error) res.errors.push({ chip, message: out.error.message, traceback: out.error.traceback, ...(out.error.block ? { block: out.error.block } : out.error.line ? { line: out.error.line } : {}) });
     }
     return res;

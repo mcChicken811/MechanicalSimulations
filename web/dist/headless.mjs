@@ -8134,6 +8134,10 @@ var ChipBank = class {
 			kind: "log",
 			log
 		});
+		for (const graph of res.graphs ?? []) this.emit({
+			kind: "graph",
+			graph
+		});
 		for (const e of res.errors) this.crash(e);
 	}
 	/** A chip's program stopped with an error: what it drives is cut off. */

@@ -1,13 +1,14 @@
 /**
  * The inspector's section for a chip: what it is on, how often its program runs, its program (a
  * Python program to write, upload or download, with its files and parameters; or a trained
- * policy), its console, and its wires (each one's name, what it reaches, its length, and while
- * running how stretched it is).
+ * policy), its console, its ROS graph while it runs, and its wires (each one's name, what it
+ * reaches, its length, and while running how stretched it is).
  *
  * @module
  */
 import type { Inspector, InspectorApp } from './Inspector';
 import { manifestOf } from '../../mechanics/chips/topics';
+import { type GraphTopic, rosGraphSvg } from './rosGraph';
 import { bodyName, chipLabel, type DChip, type DProgram, gearLabel, pointLabel, wireName, type DWire } from '../../mechanics/model';
 import { fromBase64, policyDoc, programParameters, pythonTemplate, toBase64 } from '../../programs/ChipProgram';
 import { blocksTemplate } from '../../programs/blocks/blocks';
@@ -79,6 +80,30 @@ export class ChipSection {
     return lines.map((l) => `<span class="c-${l.level}">${esc(l.text)}</span>`).join('\n');
   }
 
+  /** The chip's ROS graph while it runs: its topics with what each connects to on the machine. */
+  graphHtml(id: number): string {
+    const g = this.app.chips.graph(id);
+    if (!g) return '<p class="muted">The graph appears when the program has made its nodes (at the chip’s first tick).</p>';
+    const d = this.app.doc.design;
+    const c = d.chips?.find((x) => x.id === id);
+    if (!c) return '';
+    const wires = new Map((d.wires ?? []).map((w) => [w.id, w]));
+    const what = (w: DWire) => (w.to.kind === 'motor' ? `motor M${gearLabel(w.to.gear)}` : w.to.kind === 'pid' ? `PID on M${gearLabel(w.to.gear)}` : w.to.body.kind === 'point' ? `joint ${pointLabel(w.to.body.id)}` : bodyName(d, { kind: w.to.body.kind, id: w.to.body.id }));
+    const topics: GraphTopic[] = manifestOf(d, c).topics.map((t) => {
+      const w = wires.get(t.wire)!;
+      return { name: t.name, ...(t.dir === 'in' ? { from: what(w) } : { to: what(w) }), dead: this.app.chips.snapped(t.wire) };
+    });
+    topics.push({ name: 'wire_status', from: 'the chip' }, { name: '/keyboard', from: 'the keyboard' });
+    const width = Math.max(200, this.app.inspectorEl.clientWidth - 24);
+    return rosGraphSvg(g.nodes, topics, width);
+  }
+
+  /** Show the chip's ROS graph as it is now, if its inspector is open. */
+  refreshGraph(id: number) {
+    const el = this.app.inspectorEl.querySelector<HTMLElement>(`#i-rosgraph[data-chip="${id}"]`);
+    if (el) el.innerHTML = this.graphHtml(id);
+  }
+
   /** Show what a chip's console holds now, if its inspector is open. */
   refreshConsole(id: number) {
     const el = this.app.inspectorEl.querySelector<HTMLElement>(`#i-console[data-chip="${id}"]`);
@@ -104,6 +129,7 @@ export class ChipSection {
       <div class="field"><span></span><span>${this.programButtons(c)}</span></div>
       ${p && p.kind !== 'policy' ? this.programDetails(p) : ''}
       ${running && p && p.kind !== 'policy' ? '<p class="muted">Changes to the program apply at the next Play.</p>' : ''}
+      ${running && p ? `<div class="field"><span>ROS graph</span><span class="muted">${esc(manifestOf(d, c).namespace)}: nodes are ovals, topics boxes</span></div><div id="i-rosgraph" class="ros-graph-box" data-chip="${id}">${this.graphHtml(id)}</div>` : ''}
       ${p && p.kind !== 'policy' ? `<div class="field"><span>Console</span><span><button id="i-clearconsole" title="Clear the console">Clear</button></span></div><pre id="i-console" class="chip-console" data-chip="${id}">${this.consoleHtml(id)}</pre>` : ''}
       <div class="field"><span>Wires</span><span>${wires.length ? '' : '<span class="muted">none</span> '}<button id="i-wire" ${disabled}>Run a wire…</button></span></div>
       ${wires

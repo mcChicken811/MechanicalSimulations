@@ -329,6 +329,33 @@ rclpy.spin(Keys())
   expect(errors).toEqual([]);
 });
 
+test('a running chip’s inspector shows its ROS graph: nodes, topics, what they connect to, a snapped wire', async ({ page }) => {
+  test.setTimeout(120_000);
+  await servePyodide(page);
+  const errors = await open(page);
+  await openExample(page, presets.findIndex((p) => p.name.startsWith('Motor car driven by a chip')));
+  await lab(page, (l) => l.select({ kind: 'chip', id: 0 }));
+  await expect(page.locator('#i-rosgraph')).toHaveCount(0); // (while editing: no run, no graph)
+  await page.mouse.click(700, 600);
+  await page.keyboard.press('Space');
+  await lab(page, (l) => l.select({ kind: 'chip', id: 0 }));
+  const graph = page.locator('#i-rosgraph svg');
+  await expect(graph).toBeVisible({ timeout: 60_000 });
+  await expect(graph.locator('.rg-node')).toHaveText([/driver/]); // (one node)
+  await expect(graph.locator('.rg-topic', { hasText: 'motor_g1/command' })).toContainText('to motor M1');
+  await expect(graph.locator('.rg-topic', { hasText: 'motor_g1/state' })).toContainText('from motor M1');
+  await expect(graph.locator('.rg-topic', { hasText: 'wire_status' })).toContainText('from the chip');
+  await page.screenshot({ path: test.info().outputPath('graph.png') });
+  // the car drives off until its wire snaps: its topics are drawn broken
+  await expect(graph.locator('.rg-topic.rg-dead').first()).toBeVisible({ timeout: 60_000 });
+  await expect(graph.locator('.rg-topic', { hasText: 'motor_g1/command' })).toContainText('snapped');
+  await page.mouse.click(700, 600);
+  await page.keyboard.press('r');
+  await lab(page, (l) => l.select({ kind: 'chip', id: 0 }));
+  await expect(page.locator('#i-rosgraph')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 /** The middle of the first `word` in the code editor (px), to hover over it. */
 const wordAt = (page: Page, word: string) =>
   page.evaluate((w) => {

@@ -6,7 +6,7 @@ A record of how Linkage Lab was built, from the first research question to the c
 
 - **Times** are local time (UTC−5), as in the git log. Change-log entries give the time of the request.
 - **Commits** are listed where a commit matches the work. Everything built on the morning of 24 Nov is in the first commit (15:07), so those entries have no separate hash.
-- **Tests** gives the size of the automated test suite after a change, where it was reported. It grew from 28 to 291.
+- **Tests** gives the size of the automated test suite after a change, where it was reported. It grew from 28 to 295.
 - The [project description](project-description.md) describes how each feature works today. This journal records when and why it arrived.
 
 Contents: [At a glance](#at-a-glance) · [Key findings](#key-findings) · [Bugs resolved](#bugs-resolved) · [Change log](#change-log) · [Decisions that recur](#decisions-that-recur)
@@ -336,6 +336,11 @@ Each bug with its symptom, its cause and the fix.
 ## Change log
 
 ### Saturday 29 November: chips and training
+
+**10:55 · The chip's inspector shows its ROS graph while it runs** → [docs/project-description.md](project-description.md#chips-and-wires), [docs/chip-programs-guide.md](chip-programs-guide.md#the-graph-errors-and-the-console)
+- Asked for the ROS network as a diagram in the chip's inspector during a run. Drawn as `rqt_graph` does: nodes as ovals (their timers under the name), topics as boxes, arrows publisher → topic → subscriber, in layers from what comes into the chip to the commands to its wires; each wire's topic says what it comes from or goes to on the machine, a snapped wire's is drawn broken, an unused one faint.
+- The Python host counts changes to the graph and sends it with a tick only when it changed (the first tick always); the run passes it on as an event; a trained policy is drawn as one node from what it observes to what it commands. A cycle between nodes is laid out without growing forever.
+- Tests: 295 unit (the graph reported at the first tick, not again until a callback adds a timer; the layout's layers, captions, snapped and unused topics, a cycle), 64 in the browser (the car's graph while it runs, its wire snapping, gone at Reset).
 
 **10:35 · A training setup for the swing-up that balances** → [docs/training-guide.md](training-guide.md#the-examples-two-specs)
 - Asked for a training setup for the swing-up example that works. Trained the example's own spec: it swings up but never holds (see Key findings). `python/examples/swing_up_balance.json`: SAC, the height, the turn rate squared near the top only, a small torque cost, 8 s episodes, `gradient_steps` 4; swings up in 2.2 to 2.9 s and holds upright, three seeds of three, in about 2 minutes.

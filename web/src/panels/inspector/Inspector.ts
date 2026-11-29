@@ -80,6 +80,12 @@ export class Inspector {
     this.sections.chip.refreshConsole(chip);
   }
 
+  /** A chip's ROS graph changed (or the run ended): redraw it if its inspector is open. */
+  chipGraphChanged(chip: number) {
+    if (!this.app.session.sim) this.render();
+    else this.sections.chip.refreshGraph(chip);
+  }
+
   /** The inspector's sliding away (set up below; it comes back when the part it shows changes). */
   panel: AutoHide | undefined;
   inspectedFor: string = '';

@@ -47,6 +47,8 @@ class Chip:
                 self.wires.append((w, t["wire"]))
         self.connected = {n: True for n, _ in self.wires}
         self.held = {}  # the keys held, by code (physical key) to key, as their key-downs named them
+        self.graph_version = 0  # counts changes to the nodes, their topics and timers (sent to the page when it changes)
+        self.graph_sent = -1
         self.nodes = []
         self.loading = True
         self.shut = False
@@ -187,6 +189,20 @@ def load(cid: int, manifest_json: str, source: str, filename: str, params_json: 
     return json.dumps(out)
 
 
+def graph(c):
+    """The chip's ROS graph: each live node, the topics it publishes and subscribes to, its timers' periods (s)."""
+    return [
+        {
+            "name": n._name,
+            "publishes": [p.topic_name for p in n._pubs if not p._destroyed],
+            "subscribes": [s.topic_name for s in n._subs if not s._destroyed],
+            "timers": [tm.timer_period_ns / 1e9 for tm in n._timers if not tm._cancelled],
+        }
+        for n in c.nodes
+        if not n._destroyed
+    ]
+
+
 def _deliver(c, t, reads, snapped, keys):
     from linkage_msgs.msg import BodyState, KeyEvent, PidState, WireStatus
     from sensor_msgs.msg import JointState
@@ -254,6 +270,9 @@ def tick(cid: int, t: float, reads_json: str, snapped_json: str, keys_json: str 
     error = c.error if c.error and not c.reported else None
     c.reported = c.reported or error is not None
     out = {"write": c.out, "logs": c.logs, "error": error}
+    if c.graph_version != c.graph_sent:
+        c.graph_sent = c.graph_version
+        out["graph"] = graph(c)
     c.out = [None] * len(c.writes)
     c.logs = []
     return json.dumps(out)

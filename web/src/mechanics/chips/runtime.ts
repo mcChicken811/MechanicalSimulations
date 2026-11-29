@@ -69,11 +69,27 @@ export interface ChipError {
   stuck?: boolean;
 }
 
+/** A node of a chip's ROS graph: the topics it publishes and subscribes to (as it named them), its timers' periods (s). */
+export interface GraphNode {
+  name: string;
+  publishes: string[];
+  subscribes: string[];
+  timers: number[];
+}
+
+/** A chip's ROS graph as its program has made it. */
+export interface ChipGraph {
+  chip: number;
+  nodes: GraphNode[];
+}
+
 /** What the chips did at a tick. */
 export interface TickResult {
   outputs: Map<number, TickOutputs>;
   logs: ChipLog[];
   errors: ChipError[];
+  /** The graphs of chips whose nodes, topics or timers changed (a chip's first tick included). */
+  graphs?: ChipGraph[];
 }
 
 /** Runs chips' programs. A synchronous answer lets the run carry on at once; a promise makes it wait. */

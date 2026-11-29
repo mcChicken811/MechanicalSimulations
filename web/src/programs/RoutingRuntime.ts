@@ -28,7 +28,10 @@ export class RoutingRuntime implements ChipRuntime {
       const mine = new Map([...inputs].filter(([chip]) => this.route.get(chip) === r));
       return mine.size ? [r.tick(mine)] : [];
     });
-    const merge = (rs: TickResult[]): TickResult => ({ outputs: new Map(rs.flatMap((r) => [...r.outputs])), logs: rs.flatMap((r) => r.logs), errors: rs.flatMap((r) => r.errors) });
+    const merge = (rs: TickResult[]): TickResult => {
+      const graphs = rs.flatMap((r) => r.graphs ?? []);
+      return { outputs: new Map(rs.flatMap((r) => [...r.outputs])), logs: rs.flatMap((r) => r.logs), errors: rs.flatMap((r) => r.errors), ...(graphs.length ? { graphs } : {}) };
+    };
     return parts.some(isPromise) ? Promise.all(parts).then(merge) : merge(parts as TickResult[]);
   }
 
