@@ -1,0 +1,206 @@
+#!/usr/bin/env node
+/**
+ * CRAP scores (Change Risk Anti-Patterns) of the app's functions: how risky each one is to change,
+ * from how complex it is and how much of it the unit tests run.
+ *
+ *     CRAP = c² · (1 − cov)³ + c
+ *
+ * with c the function's cyclomatic complexity and cov the fraction of its statements the tests ran.
+ * A fully tested function scores its complexity; an untested one c² + c. Above 30 (crap4j's limit)
+ * a function is too complex for its tests: test it more or split it.
+ *
+ * Reads the statement coverage Vitest wrote (`coverage/coverage-final.json`, from
+ * `vitest run --coverage`), parses each file with oxc to find its functions and their complexity,
+ * prints the worst and a summary by folder, and writes every function to `coverage/crap.json`.
+ *
+ *     node tools/crap.mjs [--top N] [--only TEXT] [--threshold S] [--max S]
+ *
+ * --top N        how many of the worst to list (25)
+ * --only TEXT    only files whose path contains TEXT, e.g. `mechanics/`
+ * --threshold S  the score counted as too high in the summary (30)
+ * --max S        exit with 1 if any function listed scores above S (for checks)
+ */
+import { readFileSync, writeFileSync } from 'node:fs';
+import { relative, resolve } from 'node:path';
+import { parseSync } from 'oxc-parser';
+
+const web = resolve(import.meta.dirname, '..');
+const src = resolve(web, 'src');
+const args = process.argv.slice(2);
+const opt = (name, fallback) => {
+  const i = args.indexOf(name);
+  return i >= 0 ? args[i + 1] : fallback;
+};
+const top = Number(opt('--top', 25));
+const only = opt('--only', '');
+const threshold = Number(opt('--threshold', 30));
+const max = opt('--max', undefined);
+
+/** McCabe's decision points, as ESLint's `complexity` counts them. */
+function decisions(node) {
+  switch (node.type) {
+    case 'IfStatement':
+    case 'ConditionalExpression':
+    case 'ForStatement':
+    case 'ForInStatement':
+    case 'ForOfStatement':
+    case 'WhileStatement':
+    case 'DoWhileStatement':
+    case 'CatchClause':
+    case 'LogicalExpression': // && || ??
+      return 1;
+    case 'SwitchCase':
+      return node.test ? 1 : 0;
+    case 'AssignmentExpression':
+      return ['&&=', '||=', '??='].includes(node.operator) ? 1 : 0;
+    default:
+      return 0;
+  }
+}
+
+const isFunction = (n) => n.type === 'FunctionDeclaration' || n.type === 'FunctionExpression' || n.type === 'ArrowFunctionExpression';
+
+function keyName(key, computed) {
+  if (computed) return '[…]';
+  if (key.type === 'PrivateIdentifier') return `#${key.name}`;
+  return key.name ?? String(key.value);
+}
+
+/** What the function is called, from where it sits: `Class.method`, `name`, `outer › (arrow)`. */
+function functionName(fn, parent, cls, outer) {
+  if (fn.id?.name) return fn.id.name;
+  switch (parent?.type) {
+    case 'MethodDefinition': {
+      const name = keyName(parent.key, parent.computed);
+      const kind = parent.kind === 'get' || parent.kind === 'set' ? `${parent.kind} ` : '';
+      return `${kind}${cls ?? '(class)'}.${parent.kind === 'constructor' ? 'constructor' : name}`;
+    }
+    case 'PropertyDefinition':
+      return `${cls ?? '(class)'}.${keyName(parent.key, parent.computed)}`;
+    case 'VariableDeclarator':
+      if (parent.id.type === 'Identifier') return parent.id.name;
+      break;
+    case 'Property':
+      return outer ? `${outer} › ${keyName(parent.key, parent.computed)}` : keyName(parent.key, parent.computed);
+  }
+  const anon = fn.type === 'ArrowFunctionExpression' ? '(arrow)' : '(function)';
+  return outer ? `${outer} › ${anon}` : anon;
+}
+
+/** Every function of a file with its complexity and its span, as UTF-16 offsets. */
+function functionsOf(file, text) {
+  const { program, errors } = parseSync(file, text);
+  if (errors.length) console.warn(`crap: ${relative(web, file)}: ${errors[0].message}`);
+  const found = [];
+  const walk = (node, parent, fn, cls) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      for (const n of node) walk(n, parent, fn, cls);
+      return;
+    }
+    if (typeof node.type !== 'string') return;
+    let here = fn;
+    if (isFunction(node) && node.body) {
+      here = { name: functionName(node, parent, cls, fn?.name), start: node.start, end: node.end, body: node.body.start, complexity: 1 };
+      found.push(here);
+    } else if (fn) fn.complexity += decisions(node);
+    const inClass = node.type === 'ClassDeclaration' || node.type === 'ClassExpression' ? (node.id?.name ?? cls) : cls;
+    for (const k in node) if (k !== 'type' && k !== 'start' && k !== 'end') walk(node[k], node, here, inClass);
+  };
+  walk(program, null, null, null);
+  return found;
+}
+
+/** Turns UTF-16 offsets into Istanbul's positions: line from 1, column from 0. */
+function positions(text) {
+  const starts = [0];
+  for (let i = 0; i < text.length; i++) if (text[i] === '\n') starts.push(i + 1);
+  return (offset) => {
+    let lo = 0;
+    let hi = starts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (starts[mid] <= offset) lo = mid;
+      else hi = mid - 1;
+    }
+    return { line: lo + 1, column: offset - starts[lo] };
+  };
+}
+
+const before = (a, b) => a.line < b.line || (a.line === b.line && a.column <= b.column);
+
+/** The innermost function whose span holds `p`. */
+function innermost(fns, p) {
+  let best;
+  for (const f of fns) if (before(f.from, p) && before(p, f.to) && (!best || before(best.from, f.from))) best = f;
+  return best;
+}
+
+const crap = (c, cov) => c * c * (1 - cov) ** 3 + c;
+
+let coverage;
+try {
+  coverage = JSON.parse(readFileSync(resolve(web, 'coverage/coverage-final.json'), 'utf8'));
+} catch {
+  console.error('crap: no coverage/coverage-final.json: run `npm run crap` (or `npx vitest run --coverage` first)');
+  process.exit(2);
+}
+
+const all = [];
+for (const [path, data] of Object.entries(coverage)) {
+  const file = relative(src, path);
+  if (only && !file.includes(only)) continue;
+  const text = readFileSync(path, 'utf8');
+  const at = positions(text);
+  const fns = functionsOf(path, text).map((f) => ({ ...f, from: at(f.start), to: at(f.end), statements: 0, covered: 0, calls: 0 }));
+  for (const [id, loc] of Object.entries(data.statementMap)) {
+    const f = innermost(fns, loc.start);
+    if (!f) continue;
+    f.statements++;
+    if (data.s[id] > 0) f.covered++;
+  }
+  for (const [id, entry] of Object.entries(data.fnMap)) {
+    const f = innermost(fns, entry.loc.start);
+    if (f) f.calls = Math.max(f.calls, data.f[id]);
+  }
+  for (const f of fns) {
+    // a function with no statement of its own (`(x) => x * 2` inside another's line) counts as run if it was called
+    const cov = f.statements ? f.covered / f.statements : f.calls > 0 ? 1 : 0;
+    all.push({ file, line: f.from.line, name: f.name, complexity: f.complexity, coverage: cov, statements: f.statements, crap: crap(f.complexity, cov) });
+  }
+}
+all.sort((a, b) => b.crap - a.crap || b.complexity - a.complexity);
+
+const pct = (x) => `${Math.round(100 * x)}%`;
+const pad = (s, n) => String(s).padStart(n);
+const high = all.filter((f) => f.crap > threshold);
+const statements = all.reduce((s, f) => s + f.statements, 0);
+const covered = all.reduce((s, f) => s + f.coverage * f.statements, 0);
+
+console.log(`\nCRAP: ${all.length} functions in ${new Set(all.map((f) => f.file)).size} files${only ? ` matching "${only}"` : ''}, statement coverage from the unit tests`);
+console.log(`  ${high.length} score above ${threshold} (${pct(high.length / (all.length || 1))}); statements run: ${pct(covered / (statements || 1))}\n`);
+console.log(`${pad('CRAP', 8)} ${pad('complexity', 10)} ${pad('covered', 7)}  function`);
+for (const f of all.slice(0, top)) console.log(`${pad(f.crap.toFixed(0), 8)} ${pad(f.complexity, 10)} ${pad(pct(f.coverage), 7)}  ${f.name}  src/${f.file}:${f.line}`);
+
+const folders = new Map();
+for (const f of all) {
+  const folder = f.file.includes('/') ? f.file.slice(0, f.file.indexOf('/')) : '(src)';
+  const g = folders.get(folder) ?? { functions: 0, high: 0, statements: 0, covered: 0, worst: 0 };
+  g.functions++;
+  if (f.crap > threshold) g.high++;
+  g.statements += f.statements;
+  g.covered += f.coverage * f.statements;
+  g.worst = Math.max(g.worst, f.crap);
+  folders.set(folder, g);
+}
+console.log(`\n${'folder'.padEnd(14)} ${pad('functions', 9)} ${pad(`>${threshold}`, 5)} ${pad('run', 5)} ${pad('worst', 7)}`);
+for (const [name, g] of [...folders].sort((a, b) => b[1].high - a[1].high))
+  console.log(`${name.padEnd(14)} ${pad(g.functions, 9)} ${pad(g.high, 5)} ${pad(pct(g.covered / (g.statements || 1)), 5)} ${pad(g.worst.toFixed(0), 7)}`);
+
+writeFileSync(resolve(web, 'coverage/crap.json'), JSON.stringify({ threshold, functions: all }, null, 1));
+console.log(`\nAll ${all.length} in coverage/crap.json; line by line in coverage/index.html`);
+
+if (max !== undefined && all.some((f) => f.crap > Number(max))) {
+  console.error(`crap: ${all.filter((f) => f.crap > Number(max)).length} functions score above ${max}`);
+  process.exit(1);
+}

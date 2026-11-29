@@ -12,6 +12,9 @@ __pycache__/
 cpp/build/
 # training runs written by the tools
 runs/
+# coverage and CRAP reports (npm run crap, python/tools/crap.py)
+web/coverage/
+python/coverage/
 # Vite and Vitest caches
 .vite/
 web/dist/vendor/

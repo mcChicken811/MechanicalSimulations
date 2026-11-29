@@ -54,5 +54,16 @@ export default defineConfig({
     emptyOutDir: true,
     assetsInlineLimit: Number.MAX_SAFE_INTEGER,
   },
-  test: { include: ['**/*.test.ts'] },
+  test: {
+    include: ['**/*.test.ts'],
+    // `npm run crap`: statement coverage of the app's code, read by tools/crap.mjs
+    coverage: {
+      provider: 'v8',
+      include: ['**/*.ts'],
+      exclude: ['**/*.test.ts', '**/*.d.ts'],
+      reporter: ['json', 'html', 'text-summary'],
+      reportsDirectory: '../coverage',
+      reportOnFailure: true, // a failing test still ran what it ran
+    },
+  },
 });

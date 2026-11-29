@@ -13,7 +13,7 @@ dependencies = ["numpy>=1.26", "gymnasium>=1.0", "stable-baselines3>=2.3", "torc
 [project.optional-dependencies]
 server = ["fastapi>=0.110", "uvicorn[standard]>=0.29"]
 onnx = ["onnx>=1.15", "onnxscript>=0.1"]
-test = ["pytest>=8", "httpx>=0.27"]
+test = ["pytest>=8", "httpx>=0.27", "coverage>=7.6"]
 
 [project.scripts]
 linkage-lab = "linkage_lab.cli:main"
@@ -24,3 +24,13 @@ include = ["linkage_lab*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = ["slow: trains for real (a minute or more)"]
+
+# python/tools/crap.py: statement coverage of the package, the training runs' worker processes included
+[tool.coverage.run]
+source = ["linkage_lab"]
+concurrency = ["thread", "multiprocessing"]
+parallel = true
+data_file = "coverage/.coverage"
+
+[tool.coverage.html]
+directory = "coverage/html"
