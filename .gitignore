@@ -15,3 +15,5 @@ runs/
 # Vite and Vitest caches
 .vite/
 web/dist/vendor/
+# macOS Finder folder settings
+.DS_Store
