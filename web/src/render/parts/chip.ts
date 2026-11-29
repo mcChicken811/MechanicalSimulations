@@ -70,50 +70,61 @@ function drawWire(ctx: CanvasRenderingContext2D, v: View, s: Scene, w: DWire, po
   if (!ends) return;
   const [a, b] = ends.map((p) => toScreen(v, p));
   const stretch = s.wireStretch?.(w.id) ?? NaN;
-  const selected = isSelected(s, 'wire', w.id) || isSelected(s, 'chip', w.chip);
-  const hovered = s.hover?.kind === 'wire' && s.hover.id === w.id;
   ctx.save();
   ctx.lineCap = 'round';
-  if (stretch === Infinity) {
-    // snapped: an end hangs from each side
-    ctx.strokeStyle = C.muted;
-    ctx.lineWidth = 1.4;
-    for (const p of [a, b]) {
-      ctx.beginPath();
-      ctx.moveTo(p[0], p[1]);
-      ctx.quadraticCurveTo(p[0] + 4, p[1] + 8, p[0] + 1, p[1] + 16);
-      ctx.stroke();
-    }
-    ctx.restore();
-    return;
+  if (stretch === Infinity) snappedEnds(ctx, a, b);
+  else {
+    const c = toScreen(v, wireControl(ends[0], ends[1], w.length));
+    const selected = isSelected(s, 'wire', w.id) || isSelected(s, 'chip', w.chip);
+    if (selected || (s.hover?.kind === 'wire' && s.hover.id === w.id)) wireHalo(ctx, a, c, b, selected);
+    wireLine(ctx, a, c, b, Number.isFinite(stretch) ? Math.max(0, Math.min(1, (stretch - 0.8) / 0.2)) : 0);
   }
-  const c = toScreen(v, wireControl(ends[0], ends[1], w.length));
-  // heavier and redder as it nears its length (only known while running)
-  const near = Number.isFinite(stretch) ? Math.max(0, Math.min(1, (stretch - 0.8) / 0.2)) : 0;
-  if (selected || hovered) {
-    ctx.strokeStyle = C.accent;
-    ctx.globalAlpha = selected ? 0.45 : 0.3;
-    ctx.lineWidth = 7;
+  ctx.restore();
+}
+
+/** A snapped wire: an end hanging from each side. */
+function snappedEnds(ctx: CanvasRenderingContext2D, a: Vec, b: Vec) {
+  ctx.strokeStyle = C.muted;
+  ctx.lineWidth = 1.4;
+  for (const p of [a, b]) {
     ctx.beginPath();
-    ctx.moveTo(a[0], a[1]);
-    ctx.quadraticCurveTo(c[0], c[1], b[0], b[1]);
+    ctx.moveTo(p[0], p[1]);
+    ctx.quadraticCurveTo(p[0] + 4, p[1] + 8, p[0] + 1, p[1] + 16);
     ctx.stroke();
-    ctx.globalAlpha = 1;
   }
-  ctx.strokeStyle = near > 0 ? mix(C.ink, C.force, near) : C.ink;
-  ctx.globalAlpha = 0.8;
-  ctx.lineWidth = 1.3 + 1.7 * near;
+}
+
+function sag(ctx: CanvasRenderingContext2D, a: Vec, c: Vec, b: Vec) {
   ctx.beginPath();
   ctx.moveTo(a[0], a[1]);
   ctx.quadraticCurveTo(c[0], c[1], b[0], b[1]);
   ctx.stroke();
-  // the plug at the far end
+}
+
+function wireHalo(ctx: CanvasRenderingContext2D, a: Vec, c: Vec, b: Vec, selected: boolean) {
+  ctx.strokeStyle = C.accent;
+  ctx.globalAlpha = selected ? 0.45 : 0.3;
+  ctx.lineWidth = 7;
+  sag(ctx, a, c, b);
+  ctx.globalAlpha = 1;
+}
+
+/** The wire, heavier and redder as it nears its length (`near` 0 to 1, known only while running), with its plug at the far end. */
+function wireLine(ctx: CanvasRenderingContext2D, a: Vec, c: Vec, b: Vec, near: number) {
+  ctx.strokeStyle = near > 0 ? mix(C.ink, C.force, near) : C.ink;
+  ctx.globalAlpha = 0.8;
+  ctx.lineWidth = 1.3 + 1.7 * near;
+  sag(ctx, a, c, b);
   ctx.globalAlpha = 1;
   ctx.fillStyle = ctx.strokeStyle;
   ctx.beginPath();
   ctx.arc(b[0], b[1], 2.6, 0, Math.PI * 2);
   ctx.fill();
-  ctx.restore();
+}
+
+/** A chip's status light: green running, red crashed, amber loading, grey idle. (A function: C is not there yet when this module loads.) */
+function statusLight(status: string): string {
+  return ({ running: '#3fbf5f', crashed: C.force, loading: '#e0a32e' } as Record<string, string>)[status] ?? '#777';
 }
 
 function drawChip(ctx: CanvasRenderingContext2D, v: View, s: Scene, c: DChip, pose: Pose) {
@@ -122,11 +133,9 @@ function drawChip(ctx: CanvasRenderingContext2D, v: View, s: Scene, c: DChip, po
   const [x, y] = toScreen(v, at);
   const { w, h } = CHIP_SIZE;
   const selected = isSelected(s, 'chip', c.id);
-  const hovered = s.hover?.kind === 'chip' && s.hover.id === c.id;
-  const status = s.chipStatus?.(c.id) ?? 'idle';
   ctx.save();
   ctx.translate(x, y);
-  if (selected || hovered) {
+  if (selected || (s.hover?.kind === 'chip' && s.hover.id === c.id)) {
     ctx.fillStyle = C.accent;
     ctx.globalAlpha = selected ? 0.4 : 0.25;
     ctx.beginPath();
@@ -134,7 +143,21 @@ function drawChip(ctx: CanvasRenderingContext2D, v: View, s: Scene, c: DChip, po
     ctx.fill();
     ctx.globalAlpha = 1;
   }
-  // pins along the long sides
+  chipBody(ctx, w, h);
+  ctx.fillStyle = '#fff';
+  ctx.font = '700 8.5px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  if (s.labels !== false) ctx.fillText(chipLabel(c.id), 3, 0.5);
+  ctx.fillStyle = statusLight(s.chipStatus?.(c.id) ?? 'idle');
+  ctx.beginPath();
+  ctx.arc(-w / 2 + 4.5, -h / 2 + 4.5, 2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+/** The chip's package: pins along its long sides, its dark body. */
+function chipBody(ctx: CanvasRenderingContext2D, w: number, h: number) {
   ctx.strokeStyle = '#8c8f96';
   ctx.lineWidth = 1.4;
   for (let i = 0; i < 4; i++) {
@@ -151,16 +174,6 @@ function drawChip(ctx: CanvasRenderingContext2D, v: View, s: Scene, c: DChip, po
   ctx.roundRect(-w / 2, -h / 2, w, h, 3);
   ctx.fill();
   ctx.stroke();
-  ctx.fillStyle = '#fff';
-  ctx.font = '700 8.5px system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  if (s.labels !== false) ctx.fillText(chipLabel(c.id), 3, 0.5);
-  ctx.fillStyle = status === 'running' ? '#3fbf5f' : status === 'crashed' ? C.force : status === 'loading' ? '#e0a32e' : '#777'; // green, red, amber, grey
-  ctx.beginPath();
-  ctx.arc(-w / 2 + 4.5, -h / 2 + 4.5, 2, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
 }
 
 /** Two #rrggbb colours mixed, t from 0 (a) to 1 (b). */

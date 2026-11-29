@@ -56,24 +56,34 @@ export function drawHeat(rc: RenderContext, ctx: CanvasRenderingContext2D, v: Vi
   ctx.globalCompositeOperation = 'source-over';
   for (const [id, dT] of heat.joints) if (s.design.points.some((p) => p.id === id)) glow(rc, ctx, toScreen(v, s.pos(id)), dT);
   for (const [id, dT] of heat.meshes) {
-    const m = s.design.meshes.find((x) => x.id === id);
-    const ga = m && s.design.gears.find((g) => g.id === m.a);
-    const gb = m && s.design.gears.find((g) => g.id === m.b);
-    if (!ga || !gb) continue;
-    const ca = s.pos(ga.center);
-    const cb = s.pos(gb.center);
-    const d = Math.hypot(cb[0] - ca[0], cb[1] - ca[1]) || 1;
-    const t = ga.radius / d; // the pitch point, where the teeth rub
-    glow(rc, ctx, toScreen(v, [ca[0] + (cb[0] - ca[0]) * t, ca[1] + (cb[1] - ca[1]) * t]), dT);
+    const at = meshPitchPoint(s, id);
+    if (at) glow(rc, ctx, toScreen(v, at), dT);
   }
   for (const [id, dT] of heat.racks) {
-    const m = s.design.rackMeshes.find((x) => x.id === id);
-    const g = m && s.design.gears.find((x) => x.id === m.gear);
-    const r = m && s.design.links.find((x) => x.id === m.rack);
-    if (!g || !r) continue;
-    const f = rackFrame(s.pos(r.a), s.pos(r.b));
-    const { xi } = onRack(f, s.pos(g.center)); // the pitch point is the foot of the perpendicular
-    glow(rc, ctx, toScreen(v, [f.a[0] + f.e[0] * xi, f.a[1] + f.e[1] * xi]), dT);
+    const at = rackPitchPoint(s, id);
+    if (at) glow(rc, ctx, toScreen(v, at), dT);
   }
   ctx.restore();
+}
+
+/** Where two gears' teeth rub: their pitch point, on the line of centres; null if the mesh or a gear is gone. */
+function meshPitchPoint(s: Scene, id: number): Vec | null {
+  const m = s.design.meshes.find((x) => x.id === id);
+  const ga = m && s.design.gears.find((g) => g.id === m.a);
+  const gb = m && s.design.gears.find((g) => g.id === m.b);
+  if (!ga || !gb) return null;
+  const [ca, cb] = [s.pos(ga.center), s.pos(gb.center)];
+  const t = ga.radius / (Math.hypot(cb[0] - ca[0], cb[1] - ca[1]) || 1);
+  return [ca[0] + (cb[0] - ca[0]) * t, ca[1] + (cb[1] - ca[1]) * t];
+}
+
+/** Where a gear's teeth rub on a rack: the foot of the perpendicular from its centre; null if either is gone. */
+function rackPitchPoint(s: Scene, id: number): Vec | null {
+  const m = s.design.rackMeshes.find((x) => x.id === id);
+  const g = m && s.design.gears.find((x) => x.id === m.gear);
+  const r = m && s.design.links.find((x) => x.id === m.rack);
+  if (!g || !r) return null;
+  const f = rackFrame(s.pos(r.a), s.pos(r.b));
+  const { xi } = onRack(f, s.pos(g.center));
+  return [f.a[0] + f.e[0] * xi, f.a[1] + f.e[1] * xi];
 }

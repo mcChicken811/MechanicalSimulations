@@ -112,14 +112,17 @@ export function sensorAt(s: Scene, sensor: NonNullable<DPid['sensor']>): Vec | n
   const { kind, id } = sensor.body;
   const has = (pid: number) => s.design.points.some((p) => p.id === pid);
   if (kind === 'point') return has(id) ? s.pos(id) : null;
-  if (kind === 'link') {
-    const l = s.design.links.find((x) => x.id === id);
-    if (!l || !has(l.a) || !has(l.b)) return null;
-    const [a, b] = [s.pos(l.a), s.pos(l.b)];
-    return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-  }
+  if (kind === 'link') return barMiddle(s, id, has);
   const g = s.design.gears.find((x) => x.id === id);
   return g && has(g.center) ? s.pos(g.center) : null;
+}
+
+/** A bar's middle now, or null if it or a joint of it is gone. */
+function barMiddle(s: Scene, id: number, has: (pid: number) => boolean): Vec | null {
+  const l = s.design.links.find((x) => x.id === id);
+  if (!l || !has(l.a) || !has(l.b)) return null;
+  const [a, b] = [s.pos(l.a), s.pos(l.b)];
+  return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 }
 
 export const QUANTITY_MARK: Record<string, string> = { x: 'x', y: 'y', angle: 'θ', vx: 'ẋ', vy: 'ẏ', omega: 'θ̇', spin: 'rpm' };

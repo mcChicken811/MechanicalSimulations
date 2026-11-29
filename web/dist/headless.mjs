@@ -4816,6 +4816,32 @@ var Equations = class {
 		this.gamma.push(trigSimplify(timeDerivative(phiDot, this.qs, this.qds).scale(-1)));
 	}
 };
+// src/mechanics/UnionFind.ts
+/**
+* Disjoint sets of keys (union–find with path compression): which keys have been joined,
+* directly or through others. Joined bodies are found this way when deriving and drawing.
+*
+* @module
+*/
+var UnionFind = class {
+	parent = /* @__PURE__ */ new Map();
+	/** The root of k's set (k itself if it was never joined). */
+	find(k) {
+		const p = this.parent.get(k) ?? k;
+		if (p === k) return k;
+		const root = this.find(p);
+		this.parent.set(k, root);
+		return root;
+	}
+	/** Joins a's set to b's. */
+	union(a, b) {
+		this.parent.set(this.find(a), this.find(b));
+	}
+	/** Whether a and b are in one set. */
+	same(a, b) {
+		return this.find(a) === this.find(b);
+	}
+};
 // src/mechanics/derive/Groups.ts
 /**
 * Bodies joined into one (bars, gears, motor housings, joined directly or through others): each
@@ -4831,26 +4857,18 @@ var Groups = class {
 	groupOfBody = /* @__PURE__ */ new Map();
 	/** The groups each joint is on. */
 	groupsAt = /* @__PURE__ */ new Map();
-	parent = /* @__PURE__ */ new Map();
+	sets = new UnionFind();
 	constructor(top) {
 		this.top = top;
-		for (const j of top.joins) if (!sameBody(j.a, j.b) && top.exists(j.a) && top.exists(j.b)) this.parent.set(this.find(bodyKey(j.a)), this.find(bodyKey(j.b)));
+		for (const j of top.joins) if (!sameBody(j.a, j.b) && top.exists(j.a) && top.exists(j.b)) this.sets.union(bodyKey(j.a), bodyKey(j.b));
 		for (const list of this.members().values()) if (list.length >= 2) this.add(list);
 		this.list.forEach((g, gi) => g.joints.forEach((pid) => this.groupsAt.set(pid, [...this.groupsAt.get(pid) ?? [], gi])));
-	}
-	/** The root of a body's set (union-find, with path compression). */
-	find(k) {
-		const p = this.parent.get(k) ?? k;
-		if (p === k) return k;
-		const root = this.find(p);
-		this.parent.set(k, root);
-		return root;
 	}
 	/** The joined bodies, each once, by their set's root. */
 	members() {
 		const members = /* @__PURE__ */ new Map();
 		for (const r of this.top.joins.flatMap((j) => [j.a, j.b]).filter((r) => this.top.exists(r))) {
-			const root = this.find(bodyKey(r));
+			const root = this.sets.find(bodyKey(r));
 			const list = members.get(root) ?? [];
 			if (!list.some((x) => sameBody(x, r))) list.push(r);
 			members.set(root, list);
@@ -8771,30 +8789,40 @@ var ProbeReader = class {
 	}
 	/** The probes' values now into out[k…]. A snapped wire's stretch is Infinity; a part not moving reads 0. */
 	read(sim, bank, out, k) {
-		let prepared = false;
-		let energy = null;
-		for (let i = 0; i < this.probes.length; i++) {
-			const p = this.probes[i];
-			if (p.kind === "quantity") {
-				const spec = this.specs[i];
-				if (!spec) {
-					out[k + i] = 0;
-					continue;
-				}
-				if (!prepared) {
-					this.sensors.prepare(sim.q);
-					prepared = true;
-				}
-				out[k + i] = this.sensors.read(spec, sim.qd, this.unwraps[i]).value;
-			} else if (p.kind === "energy") {
-				energy ??= sim.energy();
-				out[k + i] = p.which === "T" ? energy.T : p.which === "V" ? energy.V : energy.T + energy.V;
-			} else if (p.kind === "contacts") out[k + i] = sim.contactCount();
-			else if (p.kind === "stretch") {
-				const r = bank.wires.stretch(p.wire);
-				out[k + i] = Number.isNaN(r) ? 0 : r;
-			} else out[k + i] = sim.t;
+		const now = {
+			sim,
+			bank,
+			prepared: false,
+			energy: null
+		};
+		for (let i = 0; i < this.probes.length; i++) out[k + i] = this.value(i, now);
+	}
+	/** One probe's value, preparing the sensors or working out the energy the first time a probe needs them. */
+	value(i, now) {
+		const p = this.probes[i];
+		const { sim } = now;
+		switch (p.kind) {
+			case "quantity": return this.quantity(i, now);
+			case "energy": {
+				const e = now.energy ??= sim.energy();
+				return p.which === "T" ? e.T : p.which === "V" ? e.V : e.T + e.V;
+			}
+			case "contacts": return sim.contactCount();
+			case "stretch": {
+				const r = now.bank.wires.stretch(p.wire);
+				return Number.isNaN(r) ? 0 : r;
+			}
+			default: return sim.t;
 		}
+	}
+	quantity(i, now) {
+		const spec = this.specs[i];
+		if (!spec) return 0;
+		if (!now.prepared) {
+			this.sensors.prepare(now.sim.q);
+			now.prepared = true;
+		}
+		return this.sensors.read(spec, now.sim.qd, this.unwraps[i]).value;
 	}
 };
 /** A training environment. */

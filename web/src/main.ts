@@ -753,28 +753,10 @@ async function putPolicy(name: string, json: Uint8Array, npz: Uint8Array, from?:
   try {
     const net = await PolicyNetwork.read(json, npz);
     const target = chipId ?? net.doc.chip;
-    const fits = (d: Design) => {
-      const chip = d.chips?.find((c) => c.id === target);
-      if (!chip) return `the drawing has no chip C${target + 1}`;
-      try {
-        net.bind(manifestOf(d, chip));
-        return null;
-      } catch (e) {
-        return errorText(e);
-      }
-    };
-    let why = fits(doc.design);
     session.stop();
-    if (why && from) {
-      const pkg = await unpackPackage(await from.source.packageBytes());
-      const design = normaliseDesign(cloneDesign(pkg.design));
-      if (!design) throw new Error('its run’s package holds no design');
-      doc.pushUndo();
-      doc.design = design;
-      doc.title = from.source.name;
-      viewport.fitReach();
-      why = fits(design);
-    } else doc.pushUndo();
+    let why = policyMisfit(net, target, doc.design);
+    if (why && from) why = policyMisfit(net, target, await adoptRunDesign(from.source));
+    else doc.pushUndo();
     if (why) throw new Error(why);
     const chip = doc.design.chips!.find((c) => c.id === target)!;
     chip.program = policyProgram(name, json, npz);
@@ -787,6 +769,30 @@ async function putPolicy(name: string, json: Uint8Array, npz: Uint8Array, from?:
   } catch (e) {
     messages.notify(`That policy could not be put on a chip: ${errorText(e)}`);
   }
+}
+
+/** Why a policy does not fit a design's chip `target` (no such chip, or other topics); null if it fits. */
+function policyMisfit(net: PolicyNetwork, target: number, d: Design): string | null {
+  const chip = d.chips?.find((c) => c.id === target);
+  if (!chip) return `the drawing has no chip C${target + 1}`;
+  try {
+    net.bind(manifestOf(d, chip));
+    return null;
+  } catch (e) {
+    return errorText(e);
+  }
+}
+
+/** The drawing replaced (undoably) by the design a run was trained on, fitted in view. */
+async function adoptRunDesign(source: RunSource): Promise<Design> {
+  const pkg = await unpackPackage(await source.packageBytes());
+  const design = normaliseDesign(cloneDesign(pkg.design));
+  if (!design) throw new Error('its run’s package holds no design');
+  doc.pushUndo();
+  doc.design = design;
+  doc.title = source.name;
+  viewport.fitReach();
+  return design;
 }
 
 async function loadPolicy(source: RunSource, run: RunRecord, checkpoint: string) {

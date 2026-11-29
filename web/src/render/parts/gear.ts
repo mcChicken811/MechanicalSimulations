@@ -20,91 +20,121 @@ import { C, gearColor, isSelected, type RenderContext, type Scene, toScreen, typ
  * rolls, at ξ + s R α along it. A rack's teeth sit at offset + k p from its joint a.
  */
 export function toothPhases(d: Design): { gears: Map<number, number>; racks: Map<number, number> } {
-  const phase = new Map<number, number>();
-  const offset = new Map<number, number>();
-  const at = (id: number): Vec => {
-    const p = d.points.find((q) => q.id === id)!;
+  const t = new ToothPhases(d);
+  for (const g of d.gears) if (!t.phase.has(g.id) && d.points.some((p) => p.id === g.center)) t.spread({ kind: 'gear', id: g.id }, 0);
+  for (const r of t.rackById.values()) if (!t.offset.has(r.id)) t.spread({ kind: 'rack', id: r.id }, 0);
+  return { gears: t.phase, racks: t.offset };
+}
+
+type MeshNode = { kind: 'gear' | 'rack'; id: number };
+
+/** The teeth phased mesh by mesh, breadth first from a gear or rack given its phase (or offset). */
+class ToothPhases {
+  readonly phase = new Map<number, number>();
+  readonly offset = new Map<number, number>();
+  readonly rackById: Map<number, Design['links'][number]>;
+  private readonly gearById: Map<number, Design['gears'][number]>;
+  private readonly queue: MeshNode[] = [];
+
+  constructor(private readonly d: Design) {
+    this.gearById = new Map(d.gears.map((g) => [g.id, g]));
+    this.rackById = new Map(d.links.filter((l) => l.rack).map((l) => [l.id, l]));
+  }
+
+  private at(id: number): Vec {
+    const p = this.d.points.find((q) => q.id === id)!;
     return [p.x, p.y];
-  };
-  const gearById = new Map(d.gears.map((g) => [g.id, g]));
-  const rackById = new Map(d.links.filter((l) => l.rack).map((l) => [l.id, l]));
-  type Node = { kind: 'gear' | 'rack'; id: number };
-  const visit = (root: Node) => {
-    const queue = [root];
-    while (queue.length) {
-      const node = queue.shift()!;
-      if (node.kind === 'gear') {
-        const ga = gearById.get(node.id)!;
-        for (const m of d.meshes) {
-          const gb = gearById.get(m.a === ga.id ? m.b : m.b === ga.id ? m.a : -1);
-          if (!gb || phase.has(gb.id)) continue;
-          const [ca, cb] = [at(ga.center), at(gb.center)];
-          const psi = Math.atan2(cb[1] - ca[1], cb[0] - ca[0]);
-          const pa = (2 * Math.PI) / ga.teeth;
-          const pb = (2 * Math.PI) / gb.teeth;
-          const t = (psi - phase.get(ga.id)!) / pa;
-          const f = t - Math.round(t); // where gear a's nearest tooth sits, in pitches from the contact line
-          phase.set(gb.id, psi + Math.PI + pb / 2 - f * pb);
-          queue.push({ kind: 'gear', id: gb.id });
-        }
-        for (const m of d.rackMeshes) {
-          const r = m.gear === ga.id ? rackById.get(m.rack) : undefined;
-          if (!r || offset.has(r.id)) continue;
-          const f = rackFrame(at(r.a), at(r.b));
-          const { xi, side } = onRack(f, at(ga.center));
-          const alpha = phase.get(ga.id)! - f.angle + (side * Math.PI) / 2;
-          offset.set(r.id, xi + side * ga.radius * alpha - rackPitch(d, r.id) / 2); // a rack gap meets the tooth
-          queue.push({ kind: 'rack', id: r.id });
-        }
-      } else {
-        const r = rackById.get(node.id)!;
-        const f = rackFrame(at(r.a), at(r.b));
-        for (const m of d.rackMeshes) {
-          const g = m.rack === r.id ? gearById.get(m.gear) : undefined;
-          if (!g || phase.has(g.id)) continue;
-          const { xi, side } = onRack(f, at(g.center));
-          const tooth = offset.get(r.id)! + rackPitch(d, r.id) / 2; // a gap of the rack
-          phase.set(g.id, (tooth - xi) / (side * g.radius) + f.angle - (side * Math.PI) / 2);
-          queue.push({ kind: 'gear', id: g.id });
-        }
-      }
+  }
+
+  /** Sets `root`'s phase (a gear's) or offset (a rack's), then everything meshed with it, breadth first. */
+  spread(root: MeshNode, value: number): void {
+    (root.kind === 'gear' ? this.phase : this.offset).set(root.id, value);
+    this.queue.push(root);
+    while (this.queue.length) {
+      const node = this.queue.shift()!;
+      if (node.kind === 'gear') this.fromGear(this.gearById.get(node.id)!);
+      else this.fromRack(this.rackById.get(node.id)!);
     }
-  };
-  for (const g of d.gears) if (!phase.has(g.id) && d.points.some((p) => p.id === g.center)) (phase.set(g.id, 0), visit({ kind: 'gear', id: g.id }));
-  for (const r of rackById.values()) if (!offset.has(r.id)) (offset.set(r.id, 0), visit({ kind: 'rack', id: r.id }));
-  return { gears: phase, racks: offset };
+  }
+
+  /** The gears and racks a phased gear meshes with, phased to interlock with it. */
+  private fromGear(ga: Design['gears'][number]): void {
+    for (const m of this.d.meshes) {
+      const gb = this.gearById.get(m.a === ga.id ? m.b : m.b === ga.id ? m.a : -1);
+      if (gb && !this.phase.has(gb.id)) this.gearToGear(ga, gb);
+    }
+    for (const m of this.d.rackMeshes) {
+      const r = m.gear === ga.id ? this.rackById.get(m.rack) : undefined;
+      if (r && !this.offset.has(r.id)) this.gearToRack(ga, r);
+    }
+  }
+
+  /** Gear b's phase: a tooth of b in the gap of a at the contact line. */
+  private gearToGear(ga: Design['gears'][number], gb: Design['gears'][number]): void {
+    const [ca, cb] = [this.at(ga.center), this.at(gb.center)];
+    const psi = Math.atan2(cb[1] - ca[1], cb[0] - ca[0]);
+    const pa = (2 * Math.PI) / ga.teeth;
+    const pb = (2 * Math.PI) / gb.teeth;
+    const t = (psi - this.phase.get(ga.id)!) / pa;
+    const f = t - Math.round(t); // where gear a's nearest tooth sits, in pitches from the contact line
+    this.phase.set(gb.id, psi + Math.PI + pb / 2 - f * pb);
+    this.queue.push({ kind: 'gear', id: gb.id });
+  }
+
+  /** A rack's offset: a gap of the rack where the gear's tooth meets it. */
+  private gearToRack(ga: Design['gears'][number], r: Design['links'][number]): void {
+    const f = rackFrame(this.at(r.a), this.at(r.b));
+    const { xi, side } = onRack(f, this.at(ga.center));
+    const alpha = this.phase.get(ga.id)! - f.angle + (side * Math.PI) / 2;
+    this.offset.set(r.id, xi + side * ga.radius * alpha - rackPitch(this.d, r.id) / 2);
+    this.queue.push({ kind: 'rack', id: r.id });
+  }
+
+  /** The gears on a phased rack, phased to meet its gaps. */
+  private fromRack(r: Design['links'][number]): void {
+    const f = rackFrame(this.at(r.a), this.at(r.b));
+    for (const m of this.d.rackMeshes) {
+      const g = m.rack === r.id ? this.gearById.get(m.gear) : undefined;
+      if (!g || this.phase.has(g.id)) continue;
+      const { xi, side } = onRack(f, this.at(g.center));
+      const tooth = this.offset.get(r.id)! + rackPitch(this.d, r.id) / 2; // a gap of the rack
+      this.phase.set(g.id, (tooth - xi) / (side * g.radius) + f.angle - (side * Math.PI) / 2);
+      this.queue.push({ kind: 'gear', id: g.id });
+    }
+  }
 }
 
 export function drawGears(rc: RenderContext, ctx: CanvasRenderingContext2D, v: View, s: Scene, phases: Map<number, number>) {
   for (const g of s.design.gears) {
     if (!s.design.points.some((p) => p.id === g.center)) continue;
-    const c = s.pos(g.center);
-    const sc = toScreen(v, c);
-    const color = gearColor(rc, g.id);
-    const selected = isSelected(s, 'gear', g.id);
-    const hovered = s.hover?.kind === 'gear' && s.hover.id === g.id;
-    const angle = s.gearAngle(g.id);
-    if (g.propeller) {
-      drawPropeller(rc, ctx, v, s, g, color, selected || hovered);
-      continue;
-    }
-    if (g.wheel) drawWheel(ctx, v, c, g.radius, angle, color, selected || hovered, g.locked);
-    else drawGear(ctx, v, c, g.radius, g.teeth, phases.get(g.id)! + angle, color, selected || hovered, g.locked);
-    // spokes to the joints pinned on this gear show that they turn with it
-    ctx.save();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 3;
-    ctx.lineCap = 'round';
-    for (const p of s.design.points) if (p.gear === g.id && p.id !== g.center) line(ctx, sc, toScreen(v, s.pos(p.id)));
-    ctx.font = 'italic 600 12px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = color;
-    if (rc.labels) ctx.fillText(`${g.wheel ? 'w' : 'g'}${gearLabel(g.id)}`, sc[0] - 14, sc[1] + 20);
-    ctx.restore();
-    if (g.locked) drawPadlock(ctx, [sc[0] - 20, sc[1] - 20]);
-    if (g.motor) drawMotor(ctx, sc, Math.min(g.radius * v.scale * 0.6, 34), g.motor.torque);
+    const lit = isSelected(s, 'gear', g.id) || (s.hover?.kind === 'gear' && s.hover.id === g.id);
+    if (g.propeller) drawPropeller(rc, ctx, v, s, g, gearColor(rc, g.id), lit);
+    else drawToothed(rc, ctx, v, s, g, phases, lit);
   }
+}
+
+/** A gear or wheel: its disk, the spokes to the joints pinned on it, its name, padlock and motor arrow. */
+function drawToothed(rc: RenderContext, ctx: CanvasRenderingContext2D, v: View, s: Scene, g: Design['gears'][number], phases: Map<number, number>, lit: boolean) {
+  const c = s.pos(g.center);
+  const sc = toScreen(v, c);
+  const color = gearColor(rc, g.id);
+  const angle = s.gearAngle(g.id);
+  if (g.wheel) drawWheel(ctx, v, c, g.radius, angle, color, lit, g.locked);
+  else drawGear(ctx, v, c, g.radius, g.teeth, phases.get(g.id)! + angle, color, lit, g.locked);
+  // spokes to the joints pinned on this gear show that they turn with it
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
+  for (const p of s.design.points) if (p.gear === g.id && p.id !== g.center) line(ctx, sc, toScreen(v, s.pos(p.id)));
+  ctx.font = 'italic 600 12px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = color;
+  if (rc.labels) ctx.fillText(`${g.wheel ? 'w' : 'g'}${gearLabel(g.id)}`, sc[0] - 14, sc[1] + 20);
+  ctx.restore();
+  if (g.locked) drawPadlock(ctx, [sc[0] - 20, sc[1] - 20]);
+  if (g.motor) drawMotor(ctx, sc, Math.min(g.radius * v.scale * 0.6, 34), g.motor.torque);
 }
 
 /**
@@ -145,31 +175,43 @@ export function drawMotor(ctx: CanvasRenderingContext2D, [x, y]: Vec, r: number,
  */
 export function drawHousing(rc: RenderContext, ctx: CanvasRenderingContext2D, v: View, s: Scene, g: Design['gears'][number]) {
   const c = toScreen(v, s.pos(g.center));
-  const turn = s.motorAngle?.(g.id) ?? 0;
   const r = Math.max(motorHousingRadius(g) * v.scale, 9);
   const joined = rc.groupColors.get(`motor:${g.id}`);
   const selected = isSelected(s, 'gear', g.id);
-  const hovered = s.hover?.kind === 'gear' && s.hover.id === g.id;
   ctx.save();
   ctx.translate(c[0], c[1]);
-  ctx.rotate(-turn); // the screen's y points down
-  const [x0, x1, hh] = [-r * 0.9, r * 2.6, r * 0.9];
-  if (selected || hovered) {
-    ctx.fillStyle = C.accent;
-    ctx.globalAlpha = selected ? 0.35 : 0.2;
-    ctx.beginPath();
-    ctx.roundRect(x0 - 6, -hh - 6, x1 - x0 + 12, 2 * hh + 12, 8);
-    ctx.fill();
-    ctx.globalAlpha = 1;
-  }
-  ctx.fillStyle = joined ?? '#5d6068';
+  ctx.rotate(-(s.motorAngle?.(g.id) ?? 0)); // the screen's y points down
+  if (selected || (s.hover?.kind === 'gear' && s.hover.id === g.id)) housingHalo(ctx, r, selected);
+  housingBody(ctx, r, joined ?? '#5d6068');
+  ctx.restore();
+  if (g.motor?.pid) drawPid(ctx, v, s, g);
+  if (leverOf(g.motor)) drawLever(ctx, v, s, g);
+  if (g.motor?.mounted !== false && !joined) mountingBase(ctx, v, s, g);
+}
+
+/** The housing's outline as drawn: from 0.9 r behind the axle to 2.6 r beyond it, 0.9 r either side. */
+const housingBox = (r: number): [number, number, number] => [-r * 0.9, r * 2.6, r * 0.9];
+
+function housingHalo(ctx: CanvasRenderingContext2D, r: number, selected: boolean) {
+  const [x0, x1, hh] = housingBox(r);
+  ctx.fillStyle = C.accent;
+  ctx.globalAlpha = selected ? 0.35 : 0.2;
+  ctx.beginPath();
+  ctx.roundRect(x0 - 6, -hh - 6, x1 - x0 + 12, 2 * hh + 12, 8);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+}
+
+/** The housing itself, with cooling fins and an "M" out beyond the gear's rim. */
+function housingBody(ctx: CanvasRenderingContext2D, r: number, fill: string) {
+  const [x0, x1, hh] = housingBox(r);
+  ctx.fillStyle = fill;
   ctx.strokeStyle = C.ink;
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.roundRect(x0, -hh, x1 - x0, 2 * hh, Math.min(6, hh));
   ctx.fill();
   ctx.stroke();
-  // cooling fins and the end cap
   ctx.strokeStyle = 'rgba(255,255,255,0.35)';
   ctx.lineWidth = 1;
   for (let k = 1; k <= 3; k++) line(ctx, [r * (1.0 + 0.25 * k), -hh + 3], [r * (1.0 + 0.25 * k), hh - 3]);
@@ -177,20 +219,18 @@ export function drawHousing(rc: RenderContext, ctx: CanvasRenderingContext2D, v:
   ctx.font = `700 ${Math.round(Math.min(14, hh))}px system-ui, sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('M', r * 2.15, 0.5); // out beyond the gear's rim
+  ctx.fillText('M', r * 2.15, 0.5);
+}
+
+/** Mounted on the ground: a short hatched base under the housing's far end. */
+function mountingBase(ctx: CanvasRenderingContext2D, v: View, s: Scene, g: Design['gears'][number]) {
+  const end = toScreen(v, [s.pos(g.center)[0] + 2 * motorHousingRadius(g), s.pos(g.center)[1] - motorHousingRadius(g)]);
+  ctx.save();
+  ctx.strokeStyle = C.ground;
+  ctx.lineWidth = 1.5;
+  line(ctx, [end[0] - 10, end[1] + 2], [end[0] + 10, end[1] + 2]);
+  for (let k = -8; k <= 8; k += 4) line(ctx, [end[0] + k, end[1] + 2], [end[0] + k - 4, end[1] + 7]);
   ctx.restore();
-  if (g.motor?.pid) drawPid(ctx, v, s, g);
-  if (leverOf(g.motor)) drawLever(ctx, v, s, g);
-  if (g.motor?.mounted !== false && !joined) {
-    // mounted on the ground: a short hatched base under the far end
-    const end = toScreen(v, [s.pos(g.center)[0] + 2 * motorHousingRadius(g), s.pos(g.center)[1] - motorHousingRadius(g)]);
-    ctx.save();
-    ctx.strokeStyle = C.ground;
-    ctx.lineWidth = 1.5;
-    line(ctx, [end[0] - 10, end[1] + 2], [end[0] + 10, end[1] + 2]);
-    for (let k = -8; k <= 8; k += 4) line(ctx, [end[0] + k, end[1] + 2], [end[0] + k - 4, end[1] + 7]);
-    ctx.restore();
-  }
 }
 
 /** A wheel: a dark tyre round a tinted disk, with spokes that turn with it. */

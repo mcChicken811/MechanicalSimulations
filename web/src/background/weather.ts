@@ -97,6 +97,37 @@ interface Fall {
 }
 
 
+/**
+ * Each fall far and near: speed (px/s: at least [0], else [1] per unit of the layer), streak
+ * length or radius (px: at least [0], else [1] per unit), drops per px², seed, opacity (and by
+ * night), sway (px per unit).
+ */
+const RAIN = {
+  far: { speed: [420, 900], len: [5, 18], density: 0.0005, seed: 199, alpha: 0.35, darkAlpha: 0.3 },
+  near: { speed: [700, 1500], len: [9, 38], density: 0.00028, seed: 211, alpha: 0.55, darkAlpha: 0.45 },
+};
+const HAIL = {
+  far: { speed: [320, 650], r: [1, 2], density: 0.0002, seed: 301, alpha: 0.6 },
+  near: { speed: [520, 1050], r: [1.6, 3.6], density: 0.00012, seed: 307, alpha: 0.9 },
+};
+const SNOW = {
+  far: { speed: [32, 65], r: [0.9, 1.6], density: 0.00035, seed: 397, alpha: 0.7, sway: 9 },
+  near: { speed: [55, 120], r: [1.5, 3], density: 0.00016, seed: 401, alpha: 0.92, sway: 18 },
+};
+
+/** Where and how a fall is drawn this frame (see Weather.falls). */
+interface FallAt {
+  w: number;
+  h: number;
+  unit: number;
+  near: boolean;
+  dt: number;
+  dark: number;
+  /** Sideways per down. */
+  slant: number;
+  base: Omit<FallParams, 'kind' | 'count' | 'seed' | 'W' | 'H' | 'shiftX' | 'shiftY' | 'fx' | 'fy' | 'kMin' | 'kSpan' | 'color'>;
+}
+
 export class Weather {
   /** The weather of the moment, and how long it has left (s; changing weather only). */
   kind: WeatherKind = 'clear';
@@ -130,13 +161,27 @@ export class Weather {
 
   /** Step dt s on, in mode: change the weather when its time is up, ease the levels, strike lightning. */
   step(dt: number, mode: WeatherMode) {
-    if (mode !== this.mode) {
-      this.mode = mode;
-      this.triggered = null; // a weather chosen ends one started by hand
-      // a set weather is that weather; changing weather starts from the weather it is
-      if (mode !== 'random') this.kind = mode;
-      this.left = this.kind === 'clear' ? between(20, 60) : between(30, 80);
-    }
+    if (mode !== this.mode) this.setMode(mode);
+    this.choose(dt, mode);
+    const target = TARGETS[this.kind];
+    for (const k of Object.keys(EASE) as (keyof WeatherLevels)[]) this.now[k] += (target[k] - this.now[k]) * (1 - Math.exp(-dt / EASE[k]));
+    this.drift += (6 + 40 * this.now.wind) * dt;
+    // snow settles while it snows hard enough, and melts away (rain melts it faster)
+    const n = this.now;
+    this.settled = Math.min(1, Math.max(0, this.settled + (n.snow > 0.3 ? (n.snow * dt) / SETTLE : -((1 + 3 * n.rain) * dt) / MELT)));
+    this.lightning(dt);
+  }
+
+  /** A new mode: a set weather is that weather; changing weather starts from the weather it is. A weather chosen ends one started by hand. */
+  private setMode(mode: WeatherMode) {
+    this.mode = mode;
+    this.triggered = null;
+    if (mode !== 'random') this.kind = mode;
+    this.left = this.kind === 'clear' ? between(20, 60) : between(30, 80);
+  }
+
+  /** The weather now: one started by hand while it lasts; changing weather moving on when its spell is up. */
+  private choose(dt: number, mode: WeatherMode) {
     if (this.triggered) {
       this.kind = this.triggered.kind;
       if ((this.triggered.left -= dt) <= 0) this.endTrigger();
@@ -145,19 +190,16 @@ export class Weather {
       // clear spells last longer than the weather between them
       this.left = spell(this.kind);
     }
-    const target = TARGETS[this.kind];
-    for (const k of Object.keys(EASE) as (keyof WeatherLevels)[]) this.now[k] += (target[k] - this.now[k]) * (1 - Math.exp(-dt / EASE[k]));
-    this.drift += (6 + 40 * this.now.wind) * dt;
-    // snow settles while it snows hard enough, and melts away (rain melts it faster)
-    const n = this.now;
-    this.settled = Math.min(1, Math.max(0, this.settled + (n.snow > 0.3 ? (n.snow * dt) / SETTLE : -((1 + 3 * n.rain) * dt) / MELT)));
-    // lightning: in a thunderstorm once the sky has clouded over, every few seconds
+  }
+
+  /** Lightning: in a thunderstorm once the sky has clouded over, every few seconds (sometimes one after another); its flash. */
+  private lightning(dt: number) {
     if (this.bolt) {
       this.bolt.age += dt;
       if (this.bolt.age > 1.2) this.bolt = null;
     }
     if (this.kind === 'thunder' && this.now.cover > 0.8 && (this.nextStrike -= dt) <= 0) {
-      this.nextStrike = Math.random() < 0.25 ? between(0.6, 1.5) : between(3, 11); // sometimes one after another
+      this.nextStrike = Math.random() < 0.25 ? between(0.6, 1.5) : between(3, 11);
       this.strike();
     }
     this.flash = this.bolt ? flashAt(this.bolt.age) * (1 - 0.6 * this.bolt.far) : 0;
@@ -216,95 +258,50 @@ export class Weather {
    */
   falls(w: number, h: number, ox: number, oy: number, unit: number, near: boolean, dt: number, dark: number): FallParams[] {
     const n = this.now;
-    const slant = n.wind * 0.55; // sideways per down
-    const t = performance.now() / 1000;
+    const at: FallAt = { w, h, unit, near, dt, dark, slant: n.wind * 0.55, base: { ox, oy, t: performance.now() / 1000, len: 0, slant: 0, lw: 1, r: 1, rA: 1, rB: 0, amp: 0, fb: 0, fs: 0 } };
     const out: FallParams[] = [];
-    const base = { ox, oy, t, len: 0, slant: 0, lw: 1, r: 1, rA: 1, rB: 0, amp: 0, fb: 0, fs: 0 };
-    if (n.rain > 0.01) {
-      const f = this.falls_[near ? 1 : 0];
-      const speed = Math.max(near ? 700 : 420, (near ? 1500 : 900) * unit);
-      const len = Math.min(70, Math.max(near ? 9 : 5, (near ? 38 : 18) * unit));
-      f.y += speed * dt;
-      f.x += speed * slant * dt;
-      const pad = slant * len + 30;
-      out.push({
-        ...base,
-        kind: 'rain',
-        count: n.rain * (near ? 0.00028 : 0.0005) * w * h,
-        seed: near ? 211 : 199,
-        W: w + pad,
-        H: h + len,
-        shiftX: pad,
-        shiftY: len,
-        fx: f.x,
-        fy: f.y,
-        kMin: 0.8,
-        kSpan: 0.4,
-        len,
-        slant,
-        lw: near ? Math.min(2, Math.max(1, 1.4 * unit)) : 1,
-        color: dark > 0.5 ? [160, 175, 200, (near ? 0.45 : 0.3) * (1 - 0.4 * dark)] : [215, 225, 240, near ? 0.55 : 0.35],
-      });
-    }
-    if (n.hail > 0.01) {
-      const f = this.falls_[near ? 3 : 2];
-      const speed = Math.max(near ? 520 : 320, (near ? 1050 : 650) * unit);
-      const r = Math.min(4.5, Math.max(near ? 1.6 : 1, (near ? 3.6 : 2) * unit));
-      f.y += speed * dt;
-      f.x += speed * slant * 0.5 * dt;
-      out.push({
-        ...base,
-        kind: 'hail',
-        count: n.hail * (near ? 0.00012 : 0.0002) * w * h,
-        seed: near ? 307 : 301,
-        W: w + 40,
-        H: h + 20,
-        shiftX: 20,
-        shiftY: 10,
-        fx: f.x,
-        fy: f.y,
-        kMin: 0.85,
-        kSpan: 0.3,
-        r,
-        rA: 0.75,
-        rB: 0.25,
-        amp: r, // tumbling a little as it falls
-        fb: 7,
-        fs: 0,
-        color: dark > 0.5 ? [190, 198, 212, near ? 0.9 : 0.6] : [246, 249, 252, near ? 0.9 : 0.6],
-      });
-    }
-    if (n.snow > 0.01) {
-      // flakes drifting down slowly, swaying side to side, carried by the wind
-      const f = this.falls_[near ? 5 : 4];
-      const speed = Math.max(near ? 55 : 32, (near ? 120 : 65) * unit);
-      const r = Math.min(4.5, Math.max(near ? 1.5 : 0.9, (near ? 3 : 1.6) * unit));
-      f.y += speed * dt;
-      f.x += speed * (0.3 + 2.5 * n.wind) * dt;
-      const sway = (near ? 18 : 9) * Math.max(0.5, unit);
-      out.push({
-        ...base,
-        kind: 'snow',
-        count: n.snow * (near ? 0.00016 : 0.00035) * w * h,
-        seed: near ? 401 : 397,
-        W: w + 2 * sway + 20,
-        H: h + 20,
-        shiftX: sway + 10,
-        shiftY: 10,
-        fx: f.x,
-        fy: f.y,
-        kMin: 0.7,
-        kSpan: 0.6,
-        r,
-        rA: 0.6,
-        rB: 0.4,
-        amp: sway,
-        fb: 0.5,
-        fs: 1,
-        color: dark > 0.5 ? [200, 208, 224, near ? 0.92 : 0.7] : [255, 255, 255, near ? 0.92 : 0.7],
-      });
-    }
+    if (n.rain > 0.01) out.push(this.rain(at, n.rain));
+    if (n.hail > 0.01) out.push(this.hail(at, n.hail));
+    if (n.snow > 0.01) out.push(this.snow(at, n.snow, n.wind));
     return out;
+  }
+
+  /** Raindrops: streaks slanting with the wind. */
+  private rain({ w, h, unit, near, dt, dark, slant, base }: FallAt, level: number): FallParams {
+    const q = RAIN[near ? 'near' : 'far'];
+    const f = this.falls_[near ? 1 : 0];
+    const speed = Math.max(q.speed[0], q.speed[1] * unit);
+    const len = Math.min(70, Math.max(q.len[0], q.len[1] * unit));
+    f.y += speed * dt;
+    f.x += speed * slant * dt;
+    const pad = slant * len + 30;
+    const color: RGBA = dark > 0.5 ? [160, 175, 200, q.darkAlpha * (1 - 0.4 * dark)] : [215, 225, 240, q.alpha];
+    return { ...base, kind: 'rain', count: level * q.density * w * h, seed: q.seed, W: w + pad, H: h + len, shiftX: pad, shiftY: len, fx: f.x, fy: f.y, kMin: 0.8, kSpan: 0.4, len, slant, lw: near ? Math.min(2, Math.max(1, 1.4 * unit)) : 1, color };
+  }
+
+  /** Hailstones, tumbling a little as they fall. */
+  private hail({ w, h, unit, near, dt, dark, slant, base }: FallAt, level: number): FallParams {
+    const q = HAIL[near ? 'near' : 'far'];
+    const f = this.falls_[near ? 3 : 2];
+    const speed = Math.max(q.speed[0], q.speed[1] * unit);
+    const r = Math.min(4.5, Math.max(q.r[0], q.r[1] * unit));
+    f.y += speed * dt;
+    f.x += speed * slant * 0.5 * dt;
+    const color: RGBA = dark > 0.5 ? [190, 198, 212, q.alpha] : [246, 249, 252, q.alpha];
+    return { ...base, kind: 'hail', count: level * q.density * w * h, seed: q.seed, W: w + 40, H: h + 20, shiftX: 20, shiftY: 10, fx: f.x, fy: f.y, kMin: 0.85, kSpan: 0.3, r, rA: 0.75, rB: 0.25, amp: r, fb: 7, fs: 0, color };
+  }
+
+  /** Snowflakes drifting down slowly, swaying side to side, carried by the wind. */
+  private snow({ w, h, unit, near, dt, dark, base }: FallAt, level: number, wind: number): FallParams {
+    const q = SNOW[near ? 'near' : 'far'];
+    const f = this.falls_[near ? 5 : 4];
+    const speed = Math.max(q.speed[0], q.speed[1] * unit);
+    const r = Math.min(4.5, Math.max(q.r[0], q.r[1] * unit));
+    f.y += speed * dt;
+    f.x += speed * (0.3 + 2.5 * wind) * dt;
+    const sway = q.sway * Math.max(0.5, unit);
+    const color: RGBA = dark > 0.5 ? [200, 208, 224, q.alpha] : [255, 255, 255, q.alpha];
+    return { ...base, kind: 'snow', count: level * q.density * w * h, seed: q.seed, W: w + 2 * sway + 20, H: h + 20, shiftX: sway + 10, shiftY: 10, fx: f.x, fy: f.y, kMin: 0.7, kSpan: 0.6, r, rA: 0.6, rB: 0.4, amp: sway, fb: 0.5, fs: 1, color };
   }
 
   /** The bolt at its distance, as lines to draw (a soft glow, then its white core): (ox, oy, unit) as for falls, u0…u1 the scene units in view across. */

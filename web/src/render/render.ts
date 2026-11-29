@@ -6,6 +6,7 @@
 import { inkColor, inkedContext, type InkStyle, type InkStyleName } from './inkstyle';
 import { GEAR_MODULE, motorHousingRadius, rackPitch, railOf, type DBodyRef, type Design } from '../mechanics/model';
 import type { PartSet } from '../mechanics/fragment';
+import { UnionFind } from '../mechanics/UnionFind';
 import type { Heat } from '../mechanics/simulate';
 import { line, arrowLine, dot, strokePath, polygon } from './draw';
 import { drawDimensions } from './dimensions';
@@ -168,129 +169,169 @@ export const gearColor = (rc: RenderContext, id: number) => rc.groupColors.get(`
  * lowest-numbered bar, or of its lowest-numbered gear if it has no bars.
  */
 function joinColors(d: Design): Map<string, string> {
-  const parent = new Map<string, string>();
-  const find = (k: string): string => {
-    const p = parent.get(k) ?? k;
-    if (p === k) return k;
-    const root = find(p);
-    parent.set(k, root);
-    return root;
-  };
+  const sets = new UnionFind<string>();
   // a propeller's motor is its hub, so it shares the propeller's colour
   const key = (r: DBodyRef) => (r.kind === 'motor' && d.gears.some((g) => g.id === r.id && g.propeller) ? `gear:${r.id}` : `${r.kind}:${r.id}`);
-  for (const j of d.joins ?? []) parent.set(find(key(j.a)), find(key(j.b)));
+  for (const j of d.joins ?? []) sets.union(key(j.a), key(j.b));
   const groups = new Map<string, DBodyRef[]>();
-  for (const j of d.joins ?? [])
-    for (const r of [j.a, j.b]) {
-      const g = groups.get(find(key(r))) ?? [];
-      if (!g.some((x) => key(x) === key(r))) g.push(r);
-      groups.set(find(key(r)), g);
-    }
+  for (const r of (d.joins ?? []).flatMap((j) => [j.a, j.b])) {
+    const g = groups.get(sets.find(key(r))) ?? [];
+    if (!g.some((x) => key(x) === key(r))) g.push(r);
+    groups.set(sets.find(key(r)), g);
+  }
   const out = new Map<string, string>();
   for (const members of groups.values()) {
-    const bars = members.filter((m) => m.kind === 'link').map((m) => m.id);
-    const color = bars.length ? barColor(Math.min(...bars)) : C.gear[Math.min(...members.map((m) => m.id)) % C.gear.length];
+    const color = groupColor(members);
     for (const m of members) out.set(key(m), color);
   }
   return out;
 }
 
+/** A group's colour: its lowest-numbered bar's, else its lowest-numbered gear's. */
+function groupColor(members: DBodyRef[]): string {
+  const bars = members.filter((m) => m.kind === 'link').map((m) => m.id);
+  return bars.length ? barColor(Math.min(...bars)) : C.gear[Math.min(...members.map((m) => m.id)) % C.gear.length];
+}
+
 export function drawScene(ctx: CanvasRenderingContext2D, w: number, h: number, v: View, s: Scene) {
   const rc: RenderContext = { labels: s.labels !== false, ink: s.ink?.style ?? null, groupColors: joinColors(s.design), bends: new Map((s.bends ?? []).map((b) => [b.link, b])) };
-  if (s.clear) ctx.clearRect(0, 0, w, h);
-  else {
-    ctx.fillStyle = s.ink && !s.backdrop ? s.ink.paper : C.bg; // (a drawing in a style, with no background of its own: on its paper)
-    ctx.fillRect(0, 0, w, h);
-    s.backdrop?.(ctx, w, h, v);
-  }
+  drawPaper(ctx, w, h, v, s);
   drawGrid(ctx, w, h, v, !!s.grid, s.scaleBar ?? 'right');
   // the machine, its dimensions and labels: in the paper's style, if it has one
   const paper = ctx;
-  if (s.ink) ctx = inkedContext(ctx, s.ink);
+  const inked = s.ink ? inkedContext(ctx, s.ink) : ctx;
+  drawMachine(rc, inked, paper, w, h, v, s);
+  if (s.preview) drawPreview(inked, v, s.preview);
+  drawOverlays(rc, inked, w, h, v, s);
+  if (s.cursorLabel) drawCursorLabel(inked, s.cursorLabel);
+  s.overlay?.(paper, w, h, v);
+}
+
+/** The page: cleared (a background drawn behind, in WebGL), or painted with its background, or the style's paper. */
+function drawPaper(ctx: CanvasRenderingContext2D, w: number, h: number, v: View, s: Scene) {
+  if (s.clear) {
+    ctx.clearRect(0, 0, w, h);
+    return;
+  }
+  ctx.fillStyle = s.ink && !s.backdrop ? s.ink.paper : C.bg; // (a drawing in a style, with no background of its own: on its paper)
+  ctx.fillRect(0, 0, w, h);
+  s.backdrop?.(ctx, w, h, v);
+}
+
+/** The ground, rails, housings, gears, springs, bars and racks, and the bars' shading; the joined bodies hatched in a style. */
+function drawMachine(rc: RenderContext, ctx: CanvasRenderingContext2D, paper: CanvasRenderingContext2D, w: number, h: number, v: View, s: Scene) {
   if (s.ground) drawGroundLine(ctx, w, h, v, s.ground, s.groundSelected ?? null);
-
-  for (const p of s.design.points) if (railOf(p)) drawRail(rc, ctx, w, h, v, s, p);
-
+  for (const p of s.design.points.filter((x) => railOf(x))) drawRail(rc, ctx, w, h, v, s, p);
   const phases = toothPhases(s.design);
-  for (const g of s.design.gears) if (g.motor && !g.propeller) drawHousing(rc, ctx, v, s, g); // under its gear (a propeller draws its own)
+  for (const g of s.design.gears.filter((x) => x.motor && !x.propeller)) drawHousing(rc, ctx, v, s, g); // under its gear (a propeller draws its own)
   drawGears(rc, ctx, v, s, phases.gears);
   for (const sp of s.design.springs) drawSpring(rc, ctx, v, s, sp);
+  drawBarsAndRacks(rc, ctx, v, s, phases.racks);
+  // in a drawing style, where colour no longer tells: the bodies joined with the one hovered, hatched
+  if (rc.ink) hatchJoined(rc, paper, v, s, joinedWith(s.design, s.hover), phases.racks);
+}
+
+function drawBarsAndRacks(rc: RenderContext, ctx: CanvasRenderingContext2D, v: View, s: Scene, rackPhases: Map<number, number>) {
   for (const l of s.design.links) {
-    if (l.rack) drawRack(rc, ctx, v, s, l, phases.racks.get(l.id) ?? 0);
+    if (l.rack) drawRack(rc, ctx, v, s, l, rackPhases.get(l.id) ?? 0);
     else drawBar(rc, ctx, v, s, l);
   }
   for (const bs of s.beamShades ?? []) drawBeamShade(rc, ctx, v, s, bs);
-  // in a drawing style, where colour no longer tells: the bodies joined with the one hovered, hatched
-  if (rc.ink) hatchJoined(rc, paper, v, s, joinedWith(s.design, s.hover), phases.racks);
-  if (s.preview) {
-    const a = toScreen(v, s.preview.from);
-    const b = toScreen(v, s.preview.to);
-    ctx.save();
-    ctx.strokeStyle = C.accent;
-    if (s.preview.kind === 'spring') {
-      ctx.lineWidth = 2;
-      zigzag(ctx, a, b);
-    } else if (s.preview.kind === 'propeller') {
-      // the blade line through the centre, and the axis it will push along
-      const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
-      ctx.lineWidth = 2;
-      ctx.setLineDash([6, 5]);
-      line(ctx, [a[0] - dx, a[1] - dy], b);
-      ctx.setLineDash([]);
-      const len = Math.hypot(dx, dy) || 1;
-      arrowLine(ctx, a, [a[0] + (dy / len) * len * 0.5, a[1] - (dx / len) * len * 0.5], C.accent, 2);
-    } else if (s.preview.kind === 'gear' || s.preview.kind === 'wheel') {
-      ctx.lineWidth = 2;
-      ctx.setLineDash([5, 5]);
-      ctx.beginPath();
-      ctx.arc(a[0], a[1], Math.hypot(b[0] - a[0], b[1] - a[1]), 0, Math.PI * 2);
-      ctx.stroke();
-    } else if (s.preview.kind === 'rack') {
-      ctx.globalAlpha = 0.8;
-      rackShape(ctx, v, s.preview.from, s.preview.to, s.preview.side ?? 1, Math.PI * GEAR_MODULE, 0);
-      ctx.lineWidth = 1.5;
-      ctx.fillStyle = 'rgba(224,123,57,0.15)';
-      ctx.fill();
-      ctx.stroke();
-    } else {
-      ctx.lineWidth = 3;
-      ctx.setLineDash([8, 6]);
-      line(ctx, a, b);
-    }
-    if (s.preview.meshAt) dot(ctx, toScreen(v, s.preview.meshAt), 4, C.accent, C.accent, 0); // where it meshes
-    ctx.restore();
-    dot(ctx, b, 5, '#fff', C.accent);
-  }
-  if (s.trail) drawTrail(ctx, v, s.trail);
-  if (s.heat) drawHeat(rc, ctx, v, s, s.heat);
-  for (const p of s.design.points) drawJoint(rc, ctx, v, s, p);
-  for (const g of s.design.gears) if (g.motor?.pid?.sensor) drawSensor(ctx, v, s, g); // on top: its light shows
-  drawChips(ctx, v, s); // chips and their wires, over the machine
-  if (s.dimensionDigits != null) drawDimensions(ctx, v, s, s.dimensionDigits);
-  if (s.grab) drawGrab(ctx, v, s.grab);
-  if (s.railPreview) drawRailPreview(ctx, w, h, v, s.railPreview);
-  if (s.box) drawBox(ctx, v, s.box);
-  if (s.ghost) drawGhost(ctx, v, s.ghost);
-  for (const a of s.arrows ?? []) arrowLine(ctx, toScreen(v, a.from), toScreen(v, a.to), a.color, a.width ?? 2);
-  if (s.forceArrows) drawForceArrows(ctx, v, s.forceArrows);
-  if (s.cursorLabel) {
-    const [x, y] = s.cursorLabel.at;
-    ctx.save();
-    ctx.font = '600 12px system-ui, sans-serif';
-    const w = ctx.measureText(s.cursorLabel.text).width;
-    ctx.fillStyle = 'rgba(255,255,255,0.92)';
-    ctx.strokeStyle = C.accent;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.roundRect(x + 14, y + 10, w + 12, 20, 5);
+}
+
+type Preview = NonNullable<Scene['preview']>;
+
+/** How each kind of part being drawn shows, from a to b on the screen. */
+const PREVIEWS: Record<Preview['kind'], (ctx: CanvasRenderingContext2D, v: View, p: Preview, a: Vec, b: Vec) => void> = {
+  spring: (ctx, _v, _p, a, b) => {
+    ctx.lineWidth = 2;
+    zigzag(ctx, a, b);
+  },
+  propeller: (ctx, _v, _p, a, b) => {
+    // the blade line through the centre, and the axis it will push along
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 5]);
+    line(ctx, [a[0] - dx, a[1] - dy], b);
+    ctx.setLineDash([]);
+    const len = Math.hypot(dx, dy) || 1;
+    arrowLine(ctx, a, [a[0] + (dy / len) * len * 0.5, a[1] - (dx / len) * len * 0.5], C.accent, 2);
+  },
+  gear: (ctx, _v, _p, a, b) => circlePreview(ctx, a, b),
+  wheel: (ctx, _v, _p, a, b) => circlePreview(ctx, a, b),
+  rack: (ctx, v, p) => {
+    ctx.globalAlpha = 0.8;
+    rackShape(ctx, v, p.from, p.to, p.side ?? 1, Math.PI * GEAR_MODULE, 0);
+    ctx.lineWidth = 1.5;
+    ctx.fillStyle = 'rgba(224,123,57,0.15)';
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = C.ink;
-    ctx.textBaseline = 'middle';
-    ctx.fillText(s.cursorLabel.text, x + 20, y + 20);
-    ctx.restore();
-  }
-  s.overlay?.(paper, w, h, v);
+  },
+  bar: (ctx, _v, _p, a, b) => {
+    ctx.lineWidth = 3;
+    ctx.setLineDash([8, 6]);
+    line(ctx, a, b);
+  },
+};
+
+/** A gear's or wheel's rim being drawn: a dashed circle. */
+function circlePreview(ctx: CanvasRenderingContext2D, a: Vec, b: Vec) {
+  ctx.lineWidth = 2;
+  ctx.setLineDash([5, 5]);
+  ctx.beginPath();
+  ctx.arc(a[0], a[1], Math.hypot(b[0] - a[0], b[1] - a[1]), 0, Math.PI * 2);
+  ctx.stroke();
+}
+
+/** A part being drawn, with where it will mesh, and the end being dragged. */
+function drawPreview(ctx: CanvasRenderingContext2D, v: View, p: Preview) {
+  const [a, b] = [toScreen(v, p.from), toScreen(v, p.to)];
+  ctx.save();
+  ctx.strokeStyle = C.accent;
+  PREVIEWS[p.kind](ctx, v, p, a, b);
+  if (p.meshAt) dot(ctx, toScreen(v, p.meshAt), 4, C.accent, C.accent, 0); // where it meshes
+  ctx.restore();
+  dot(ctx, b, 5, '#fff', C.accent);
+}
+
+/** What is drawn over the machine, in order: each draws what the scene has of it. */
+const OVERLAYS: ((rc: RenderContext, ctx: CanvasRenderingContext2D, w: number, h: number, v: View, s: Scene) => void)[] = [
+  (_rc, ctx, _w, _h, v, s) => s.trail && drawTrail(ctx, v, s.trail),
+  (rc, ctx, _w, _h, v, s) => s.heat && drawHeat(rc, ctx, v, s, s.heat),
+  (rc, ctx, _w, _h, v, s) => s.design.points.forEach((p) => drawJoint(rc, ctx, v, s, p)),
+  (_rc, ctx, _w, _h, v, s) => s.design.gears.filter((g) => g.motor?.pid?.sensor).forEach((g) => drawSensor(ctx, v, s, g)), // on top: its light shows
+  (_rc, ctx, _w, _h, v, s) => drawChips(ctx, v, s), // chips and their wires, over the machine
+  (_rc, ctx, _w, _h, v, s) => s.dimensionDigits != null && drawDimensions(ctx, v, s, s.dimensionDigits),
+  (_rc, ctx, _w, _h, v, s) => s.grab && drawGrab(ctx, v, s.grab),
+  (_rc, ctx, w, h, v, s) => s.railPreview && drawRailPreview(ctx, w, h, v, s.railPreview),
+  (_rc, ctx, _w, _h, v, s) => s.box && drawBox(ctx, v, s.box),
+  (_rc, ctx, _w, _h, v, s) => s.ghost && drawGhost(ctx, v, s.ghost),
+  (_rc, ctx, _w, _h, v, s) => (s.arrows ?? []).forEach((a) => arrowLine(ctx, toScreen(v, a.from), toScreen(v, a.to), a.color, a.width ?? 2)),
+  (_rc, ctx, _w, _h, v, s) => s.forceArrows && drawForceArrows(ctx, v, s.forceArrows),
+];
+
+/** Over the machine: the trail, heat, joints, sensors, chips, dimensions, the pull, previews of rails, the box, a ghost, arrows and forces. */
+function drawOverlays(rc: RenderContext, ctx: CanvasRenderingContext2D, w: number, h: number, v: View, s: Scene) {
+  for (const draw of OVERLAYS) draw(rc, ctx, w, h, v, s);
+}
+
+/** A small label beside the cursor, on a white tag. */
+function drawCursorLabel(ctx: CanvasRenderingContext2D, label: NonNullable<Scene['cursorLabel']>) {
+  const [x, y] = label.at;
+  ctx.save();
+  ctx.font = '600 12px system-ui, sans-serif';
+  const w = ctx.measureText(label.text).width;
+  ctx.fillStyle = 'rgba(255,255,255,0.92)';
+  ctx.strokeStyle = C.accent;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(x + 14, y + 10, w + 12, 20, 5);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = C.ink;
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label.text, x + 20, y + 20);
+  ctx.restore();
 }
 
 /**
@@ -300,22 +341,21 @@ export function drawScene(ctx: CanvasRenderingContext2D, w: number, h: number, v
 export function joinedWith(d: Design, h: Selection | null): DBodyRef[] {
   if (!h || h.kind === 'point' || h.kind === 'spring') return [];
   const key = (r: DBodyRef) => `${r.kind}:${r.id}`;
-  const parent = new Map<string, string>();
-  const find = (k: string): string => {
-    const p = parent.get(k) ?? k;
-    if (p === k) return k;
-    const root = find(p);
-    parent.set(k, root);
-    return root;
-  };
+  const sets = new UnionFind<string>();
   // (a propeller's motor is its hub: one body with it)
-  for (const g of d.gears) if (g.propeller && g.motor) parent.set(find(`motor:${g.id}`), find(`gear:${g.id}`));
-  for (const j of d.joins ?? []) parent.set(find(key(j.a)), find(key(j.b)));
+  for (const g of d.gears) if (g.propeller && g.motor) sets.union(`motor:${g.id}`, `gear:${g.id}`);
+  for (const j of d.joins ?? []) sets.union(key(j.a), key(j.b));
   // (a propeller's motor is not a body of its own, so it neither counts nor is listed)
   const all: DBodyRef[] = [...d.links.map((l) => ({ kind: 'link' as const, id: l.id })), ...d.gears.map((g) => ({ kind: 'gear' as const, id: g.id })), ...d.gears.filter((g) => g.motor && !g.propeller).map((g) => ({ kind: 'motor' as const, id: g.id }))];
   // a gear's hover is its gear's and its motor housing's both: each group shown only if joined to more
-  const groups = (h.kind === 'link' ? [`link:${h.id}`] : h.kind === 'gear' ? [`gear:${h.id}`, `motor:${h.id}`] : [`motor:${h.id}`]).map((k) => all.filter((r) => find(key(r)) === find(k)));
+  const groups = hoveredBodies(h).map((k) => all.filter((r) => sets.same(key(r), k)));
   return groups.filter((g) => g.length > 1).flat().filter((r, i, arr) => arr.findIndex((x) => key(x) === key(r)) === i);
+}
+
+/** The bodies a hover stands for: a bar's; a gear's and its housing's; a lever's or controller's housing. */
+function hoveredBodies(h: Selection): string[] {
+  if (h.kind === 'link') return [`link:${h.id}`];
+  return h.kind === 'gear' ? [`gear:${h.id}`, `motor:${h.id}`] : [`motor:${h.id}`];
 }
 
 /** Lines sloping from top left to bottom right, in the style's ink: the hatching of joined bodies. */
@@ -337,53 +377,61 @@ function joinHatch(ctx: CanvasRenderingContext2D, style: InkStyleName): CanvasPa
 
 /** Hatch bodies (bars and racks, gears, wheels, propellers with their motors, motor housings) over where they are drawn. */
 function hatchJoined(rc: RenderContext, ctx: CanvasRenderingContext2D, v: View, s: Scene, bodies: DBodyRef[], rackPhases: Map<number, number>) {
-  if (!bodies.length || !rc.ink) return;
-  const pattern = joinHatch(ctx, rc.ink);
+  const pattern = bodies.length && rc.ink ? joinHatch(ctx, rc.ink) : null;
   if (!pattern) return;
   ctx.save();
   ctx.fillStyle = ctx.strokeStyle = pattern;
   ctx.lineCap = ctx.lineJoin = 'round';
   for (const r of bodies) {
-    if (r.kind === 'link') {
-      const l = s.design.links.find((x) => x.id === r.id);
-      if (!l) continue;
-      if (l.rack) {
-        rackShape(ctx, v, s.pos(l.a), s.pos(l.b), l.rack, rackPitch(s.design, l.id), rackPhases.get(l.id) ?? 0);
-        ctx.fill();
-      } else {
-        ctx.lineWidth = l.mass < 0.005 ? 4 : 10;
-        strokePath(ctx, barPath(rc, v, s, l));
-      }
-      continue;
-    }
-    const g = s.design.gears.find((x) => x.id === r.id);
-    if (!g || !s.design.points.some((p) => p.id === g.center)) continue;
-    if (g.propeller) {
-      // its outline as drawPropeller draws it: the motor's box, the hub and every blade
-      // (each filled alone: blades wound opposite ways would cut holes in one another)
-      const f = propellerFrame(v, s, g);
-      for (const pts of [...(g.motor ? [propellerMotorBox(f)] : []), propellerHub(f), ...f.blades.map((a) => propellerBlade(f, a))]) {
-        polygon(ctx, pts);
-        ctx.fill();
-      }
-      continue;
-    }
-    const c = toScreen(v, s.pos(g.center));
-    ctx.beginPath();
-    if (r.kind === 'gear') ctx.arc(c[0], c[1], Math.max(4, g.radius * v.scale), 0, Math.PI * 2);
-    else {
-      // the housing, as drawHousing places it
-      const rr = Math.max(motorHousingRadius(g) * v.scale, 9);
-      const turn = s.motorAngle?.(g.id) ?? 0;
-      ctx.save();
-      ctx.translate(c[0], c[1]);
-      ctx.rotate(-turn);
-      ctx.roundRect(-rr * 0.9, -rr * 0.9, rr * 3.5, rr * 1.8, 6);
-      ctx.restore(); // (the outline turned with it; the hatching still slopes on the screen)
-    }
-    ctx.fill();
+    if (r.kind === 'link') hatchBar(rc, ctx, v, s, r.id, rackPhases);
+    else hatchDisk(ctx, v, s, r);
   }
   ctx.restore();
+}
+
+/** A bar's outline, stroked wide; a rack's teeth, filled. */
+function hatchBar(rc: RenderContext, ctx: CanvasRenderingContext2D, v: View, s: Scene, id: number, rackPhases: Map<number, number>) {
+  const l = s.design.links.find((x) => x.id === id);
+  if (!l) return;
+  if (l.rack) {
+    rackShape(ctx, v, s.pos(l.a), s.pos(l.b), l.rack, rackPitch(s.design, l.id), rackPhases.get(l.id) ?? 0);
+    ctx.fill();
+    return;
+  }
+  ctx.lineWidth = l.mass < 0.005 ? 4 : 10;
+  strokePath(ctx, barPath(rc, v, s, l));
+}
+
+/** A gear's or wheel's disk, a propeller's outline, or a motor housing, filled. */
+function hatchDisk(ctx: CanvasRenderingContext2D, v: View, s: Scene, r: DBodyRef) {
+  const g = s.design.gears.find((x) => x.id === r.id);
+  if (!g || !s.design.points.some((p) => p.id === g.center)) return;
+  if (g.propeller) return hatchPropeller(ctx, v, s, g);
+  const c = toScreen(v, s.pos(g.center));
+  ctx.beginPath();
+  if (r.kind === 'gear') ctx.arc(c[0], c[1], Math.max(4, g.radius * v.scale), 0, Math.PI * 2);
+  else {
+    // the housing, as drawHousing places it
+    const rr = Math.max(motorHousingRadius(g) * v.scale, 9);
+    ctx.save();
+    ctx.translate(c[0], c[1]);
+    ctx.rotate(-(s.motorAngle?.(g.id) ?? 0));
+    ctx.roundRect(-rr * 0.9, -rr * 0.9, rr * 3.5, rr * 1.8, 6);
+    ctx.restore(); // (the outline turned with it; the hatching still slopes on the screen)
+  }
+  ctx.fill();
+}
+
+/**
+ * A propeller's outline as drawPropeller draws it: the motor's box, the hub and every blade (each
+ * filled alone: blades wound opposite ways would cut holes in one another).
+ */
+function hatchPropeller(ctx: CanvasRenderingContext2D, v: View, s: Scene, g: Design['gears'][number]) {
+  const f = propellerFrame(v, s, g);
+  for (const pts of [...(g.motor ? [propellerMotorBox(f)] : []), propellerHub(f), ...f.blades.map((a) => propellerBlade(f, a))]) {
+    polygon(ctx, pts);
+    ctx.fill();
+  }
 }
 
 /** Distance from point p to segment ab, and the segment parameter of the closest point. */

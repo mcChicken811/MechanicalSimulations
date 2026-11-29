@@ -72,7 +72,7 @@ export function propellerBlade({ at, R, hand }: PropellerFrame, a: number): Vec[
  */
 export function drawPropeller(rc: RenderContext, ctx: CanvasRenderingContext2D, v: View, s: Scene, g: Design['gears'][number], color: string, highlight: boolean) {
   const f = propellerFrame(v, s, g);
-  const { c, R, n, at, blades, hand } = f;
+  const { c, R, at, blades } = f;
   ctx.save();
   if (highlight) {
     ctx.strokeStyle = C.accent;
@@ -90,62 +90,16 @@ export function drawPropeller(rc: RenderContext, ctx: CanvasRenderingContext2D, 
   line(ctx, at(-R, 0), at(R, 0));
   ctx.setLineDash([]);
   ctx.globalAlpha = 1;
-  // motor under the hub
-  if (g.motor) {
-    const joined = rc.groupColors.get(`gear:${g.id}`);
-    polygon(ctx, propellerMotorBox(f));
-    ctx.fillStyle = joined ?? '#5d6068';
-    ctx.fill();
-    ctx.strokeStyle = C.ink;
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-    if (g.motor.mounted !== false && !joined) {
-      const [a1, a2] = [at(-0.2 * R, -0.5 * R), at(0.2 * R, -0.5 * R)];
-      ctx.strokeStyle = C.ground;
-      line(ctx, a1, a2);
-    }
-  }
-  const blade = (a: number) => {
-    const sa = Math.sin(a);
-    polygon(ctx, propellerBlade(f, a));
-    ctx.fillStyle = color;
-    ctx.globalAlpha = sa < 0 ? 0.35 : 0.85;
-    ctx.fill();
-    ctx.globalAlpha = sa < 0 ? 0.5 : 1;
-    ctx.strokeStyle = C.ink;
-    ctx.lineWidth = 1;
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-  };
+  if (g.motor) drawPropellerMotor(rc, ctx, f, g);
   // spinning fast, the blades blur into a band along the disk
   const rate = Math.abs(s.spinRate?.(g.id) ?? 0);
-  if (rate > 15) {
-    const band = [at(-R, 0.09 * R), at(R, 0.09 * R), at(R, -0.09 * R), at(-R, -0.09 * R)];
-    ctx.beginPath();
-    band.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
-    ctx.closePath();
-    ctx.fillStyle = color;
-    ctx.globalAlpha = 0.25 * Math.min(1, rate / 120);
-    ctx.fill();
-    ctx.globalAlpha = 1;
-  }
-  for (const a of blades) if (Math.sin(a) < 0) blade(a);
+  if (rate > 15) drawBlur(ctx, f, color, rate);
+  for (const a of blades) if (Math.sin(a) < 0) drawBlade(ctx, f, a, color);
   polygon(ctx, propellerHub(f));
   ctx.fillStyle = C.ink;
   ctx.fill();
-  for (const a of blades) if (Math.sin(a) >= 0) blade(a);
-  // thrust arrow: its size while running, the way it pushes for forward spin while editing
-  const T = s.thrust?.(g.id);
-  const sc = toScreen(v, c);
-  const tip = (len: number): Vec => [sc[0] + len * n[0], sc[1] - len * n[1]];
-  if (T === undefined) {
-    ctx.globalAlpha = 0.55;
-    arrowLine(ctx, toScreen(v, [c[0] + 0.18 * R * hand * n[0], c[1] + 0.18 * R * hand * n[1]]), tip(hand * Math.max(0.5 * R * v.scale, 22)), C.muted, 1.5);
-    ctx.globalAlpha = 1;
-  } else if (Math.abs(T) > 1e-3) {
-    const len = Math.sign(T) * Math.min(14 * Math.sqrt(Math.abs(T)) + 6, 160);
-    arrowLine(ctx, toScreen(v, [c[0] + 0.18 * R * Math.sign(T) * n[0], c[1] + 0.18 * R * Math.sign(T) * n[1]]), tip(len + Math.sign(T) * 0.18 * R * v.scale), C.force, 2.5);
-  }
+  for (const a of blades) if (Math.sin(a) >= 0) drawBlade(ctx, f, a, color);
+  drawThrust(ctx, v, f, s.thrust?.(g.id));
   ctx.font = 'italic 600 12px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -157,5 +111,65 @@ export function drawPropeller(rc: RenderContext, ctx: CanvasRenderingContext2D, 
   ctx.restore();
   if (g.motor?.pid) drawPid(ctx, v, s, g);
   if (leverOf(g.motor)) drawLever(ctx, v, s, g);
+  const sc = toScreen(v, c);
   if (g.locked) drawPadlock(ctx, [sc[0] - 16, sc[1] - 16]);
+}
+
+type Frame = ReturnType<typeof propellerFrame>;
+
+/** The motor under the hub, in its group's colour if joined; a mount under it when on the ground. */
+function drawPropellerMotor(rc: RenderContext, ctx: CanvasRenderingContext2D, f: Frame, g: Design['gears'][number]) {
+  const joined = rc.groupColors.get(`gear:${g.id}`);
+  polygon(ctx, propellerMotorBox(f));
+  ctx.fillStyle = joined ?? '#5d6068';
+  ctx.fill();
+  ctx.strokeStyle = C.ink;
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  if (g.motor!.mounted === false || joined) return;
+  ctx.strokeStyle = C.ground;
+  line(ctx, f.at(-0.2 * f.R, -0.5 * f.R), f.at(0.2 * f.R, -0.5 * f.R));
+}
+
+/** A blade at spin angle a: paler when behind the plane. */
+function drawBlade(ctx: CanvasRenderingContext2D, f: Frame, a: number, color: string) {
+  const behind = Math.sin(a) < 0;
+  polygon(ctx, propellerBlade(f, a));
+  ctx.fillStyle = color;
+  ctx.globalAlpha = behind ? 0.35 : 0.85;
+  ctx.fill();
+  ctx.globalAlpha = behind ? 0.5 : 1;
+  ctx.strokeStyle = C.ink;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+}
+
+/** Blades spinning at `rate` rad/s, blurred into a band along the disk (denser the faster). */
+function drawBlur(ctx: CanvasRenderingContext2D, f: Frame, color: string, rate: number) {
+  const { at, R } = f;
+  const band = [at(-R, 0.09 * R), at(R, 0.09 * R), at(R, -0.09 * R), at(-R, -0.09 * R)];
+  ctx.beginPath();
+  band.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.globalAlpha = 0.25 * Math.min(1, rate / 120);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+}
+
+/** The thrust arrow along the axis: its size while running (T, N), the way it pushes for forward spin while editing (T undefined). */
+function drawThrust(ctx: CanvasRenderingContext2D, v: View, f: Frame, T: number | undefined) {
+  const { c, R, n, hand } = f;
+  const sc = toScreen(v, c);
+  const tip = (len: number): Vec => [sc[0] + len * n[0], sc[1] - len * n[1]];
+  const from = (dir: number) => toScreen(v, [c[0] + 0.18 * R * dir * n[0], c[1] + 0.18 * R * dir * n[1]]);
+  if (T === undefined) {
+    ctx.globalAlpha = 0.55;
+    arrowLine(ctx, from(hand), tip(hand * Math.max(0.5 * R * v.scale, 22)), C.muted, 1.5);
+    ctx.globalAlpha = 1;
+  } else if (Math.abs(T) > 1e-3) {
+    const len = Math.sign(T) * Math.min(14 * Math.sqrt(Math.abs(T)) + 6, 160);
+    arrowLine(ctx, from(Math.sign(T)), tip(len + Math.sign(T) * 0.18 * R * v.scale), C.force, 2.5);
+  }
 }

@@ -91,6 +91,160 @@ export interface Soundscape {
   traffic: number;
 }
 
+/** What a cue plays on: tones, noise bursts, and the spring's boing. */
+interface CueVoice {
+  tone(t: number, f0: number, dur: number, peak: number, type?: OscillatorType, f1?: number, attack?: number): void;
+  burst(t: number, dur: number, peak: number, type: BiquadFilterType, f0: number, q?: number, f1?: number, attack?: number): void;
+  boing(t: number): void;
+}
+
+/** Each cue's sound, starting at t. */
+const CUES: Record<Cue, (v: CueVoice, t: number) => void> = {
+  select: (v, t) => v.tone(t, 1800, 0.025, 0.035),
+  place: (v, t) => {
+    v.tone(t, 1400, 0.04, 0.12);
+    v.tone(t, 2100, 0.03, 0.05);
+  },
+  bar: (v, t) => { // a wooden knock
+    v.tone(t, 420, 0.09, 0.22, 'triangle', 300);
+    v.burst(t, 0.03, 0.12, 'bandpass', 1300, 2);
+  },
+  rack: (v, t) => { // a ratchet
+    for (let k = 0; k < 4; k++) v.burst(t + k * 0.028, 0.014, 0.16, 'highpass', 3000);
+    v.tone(t, 380, 0.08, 0.12, 'triangle');
+  },
+  spring: (v, t) => v.boing(t), // boing: a wobbling glide down
+  gear: (v, t) => { // a metallic ting (inharmonic partials)
+    v.tone(t, 1568, 0.3, 0.08);
+    v.tone(t, 2351, 0.22, 0.05);
+    v.tone(t, 3920, 0.14, 0.03);
+    v.burst(t, 0.015, 0.08, 'highpass', 4000);
+  },
+  wheel: (v, t) => { // a rubbery bump
+    v.tone(t, 150, 0.16, 0.3, 'sine', 70);
+    v.burst(t, 0.06, 0.1, 'lowpass', 500);
+  },
+  propeller: (v, t) => v.burst(t, 0.32, 0.22, 'bandpass', 400, 1.2, 2400, 0.06), // a whoosh
+  mesh: (v, t) => { // teeth clinking into mesh
+    v.tone(t, 2637, 0.08, 0.06);
+    v.tone(t + 0.04, 3520, 0.08, 0.05);
+  },
+  pin: (v, t) => { // a snap
+    v.burst(t, 0.012, 0.18, 'highpass', 2500);
+    v.tone(t, 1800, 0.035, 0.1);
+    v.tone(t + 0.03, 1200, 0.04, 0.08);
+  },
+  free: (v, t) => {
+    v.tone(t, 1200, 0.04, 0.08);
+    v.tone(t + 0.035, 1800, 0.04, 0.06);
+  },
+  join: (v, t) => { // a solid clunk
+    v.tone(t, 170, 0.14, 0.3, 'sine', 120);
+    v.burst(t, 0.05, 0.15, 'bandpass', 900, 1.5);
+    v.tone(t, 950, 0.05, 0.06, 'triangle');
+  },
+  unjoin: (v, t) => {
+    v.tone(t, 950, 0.05, 0.08, 'triangle');
+    v.tone(t + 0.05, 260, 0.1, 0.16, 'sine', 180);
+  },
+  snap: (v, t) => { // a bar breaking: a sharp crack, then the splintering and a low knock
+    v.burst(t, 0.012, 0.5, 'highpass', 2500, 0.7);
+    v.burst(t + 0.008, 0.09, 0.22, 'bandpass', 1800, 1.2, 600);
+    v.tone(t, 260, 0.12, 0.25, 'triangle', 110);
+  },
+  delete: (v, t) => { // a pop, falling away
+    v.tone(t, 700, 0.15, 0.2, 'sine', 120);
+    v.burst(t, 0.03, 0.08, 'bandpass', 1500, 1);
+  },
+  undo: (v, t) => v.tone(t, 900, 0.1, 0.12, 'triangle', 480),
+  play: (v, t) => {
+    v.tone(t, 523, 0.12, 0.12, 'triangle');
+    v.tone(t + 0.09, 784, 0.18, 0.12, 'triangle');
+  },
+  pause: (v, t) => {
+    v.tone(t, 784, 0.12, 0.1, 'triangle');
+    v.tone(t + 0.09, 523, 0.18, 0.1, 'triangle');
+  },
+  reset: (v, t) => {
+    v.tone(t, 600, 0.22, 0.12, 'sine', 200);
+    v.burst(t, 0.2, 0.05, 'bandpass', 2000, 1, 500, 0.02);
+  },
+  motorOn: (v, t) => { // whirring up
+    v.tone(t, 70, 0.4, 0.12, 'sawtooth', 340, 0.05);
+    v.tone(t, 140, 0.4, 0.05, 'square', 680, 0.05);
+  },
+  motorOff: (v, t) => v.tone(t, 340, 0.4, 0.12, 'sawtooth', 50, 0.01),
+  lever: (v, t) => {
+    for (let k = 0; k < 3; k++) v.burst(t + k * 0.04, 0.012, 0.14, 'highpass', 3200);
+    v.tone(t + 0.12, 660, 0.08, 0.08, 'triangle');
+  },
+  chip: (v, t) => { // a chip seated: a click into its socket and a soft power-on tone
+    v.burst(t, 0.01, 0.25, 'highpass', 2800);
+    v.tone(t + 0.03, 990, 0.09, 0.07, 'sine');
+  },
+  wire: (v, t) => { // a plug pushed home: a short scrape, then a click
+    v.burst(t, 0.05, 0.08, 'bandpass', 1400, 1.5);
+    v.burst(t + 0.05, 0.01, 0.3, 'highpass', 3600);
+  },
+  pid: (v, t) => { // a controller booting: digital beeps
+    v.tone(t, 880, 0.05, 0.08, 'square');
+    v.tone(t + 0.07, 1320, 0.05, 0.07, 'square');
+    v.tone(t + 0.14, 1760, 0.08, 0.06, 'square');
+  },
+  sensor: (v, t) => { // a sensor coming on: a bright blip
+    v.tone(t, 1500, 0.08, 0.1, 'sine', 2600);
+    v.tone(t + 0.09, 2600, 0.12, 0.06);
+  },
+  tick: (v, t) => {
+    v.burst(t, 0.008, 0.09, 'highpass', 3500);
+    v.tone(t, 2600, 0.008, 0.03);
+  },
+  lock: (v, t) => { // a latch
+    v.burst(t, 0.02, 0.2, 'highpass', 2500);
+    v.tone(t, 1200, 0.03, 0.1, 'square');
+    v.tone(t + 0.025, 600, 0.06, 0.12, 'triangle');
+  },
+  unlock: (v, t) => {
+    v.tone(t, 600, 0.04, 0.1, 'triangle');
+    v.tone(t + 0.04, 1200, 0.04, 0.08, 'square');
+  },
+  mass: (v, t) => { // a heavy thunk
+    v.tone(t, 95, 0.22, 0.35, 'sine', 50);
+    v.burst(t, 0.06, 0.12, 'lowpass', 350);
+  },
+  copy: (v, t) => v.tone(t, 1000, 0.05, 0.1),
+  paste: (v, t) => {
+    v.tone(t, 700, 0.08, 0.12, 'sine', 1100);
+    v.tone(t + 0.06, 1400, 0.05, 0.06);
+  },
+  preset: (v, t) => {
+    v.burst(t, 0.3, 0.1, 'bandpass', 500, 1, 2000, 0.05);
+    v.tone(t + 0.12, 659, 0.25, 0.08, 'triangle');
+    v.tone(t + 0.2, 988, 0.3, 0.06, 'triangle');
+  },
+  grab: (v, t) => v.tone(t, 330, 0.12, 0.12, 'triangle', 300), // a pluck
+  error: (v, t) => v.tone(t, 110, 0.2, 0.15, 'square', 90),
+};
+
+/** How the machine's voices are kept going: a voice by its key, made if new, set to these parameters. */
+type Steer = (key: string, make: () => Voice, params: Record<string, number>) => void;
+
+/** A steady background sound: its key, its noise's filter (type, Q, frequency in Hz) and its gain. */
+type SteadySound = [string, BiquadFilterType, number, number, number];
+
+/** The steady background sounds of a soundscape at time `now` (s): rain, hail, wind in gusts, a stream, traffic. */
+function steadySounds(s: Soundscape, now: number): SteadySound[] {
+  return [
+    ['rain-hiss', 'highpass', 0.5, 3500, 0.05 * s.rain],
+    ['rain-body', 'bandpass', 0.6, 900, 0.07 * s.rain],
+    ['hail', 'bandpass', 2.5, 3000 + 600 * Math.random(), 0.06 * s.hail * (0.6 + 0.4 * Math.random())], // (a clatter, never steady)
+    ['wind', 'bandpass', 0.8, 260 + 180 * Math.sin(now * 0.7) + 120 * Math.sin(now * 1.9), (0.06 * s.wind + 0.022 * s.breeze) * (0.6 + 0.4 * Math.sin(now * 0.5))], // gusting
+    ['stream', 'bandpass', 0.35, 1700 + 250 * Math.sin(now * 3.1) * Math.sin(now * 1.3), 0.022 * s.stream],
+    ['traffic', 'lowpass', 0.7, 210, 0.05 * s.traffic],
+    ['traffic-hiss', 'bandpass', 0.5, 750, 0.012 * s.traffic * (0.8 + 0.2 * Math.sin(now * 0.3))],
+  ];
+}
+
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
 
 export class SoundEngine {
@@ -199,6 +353,31 @@ export class SoundEngine {
     src.stop(t + attack + dur + 0.05);
   }
 
+  /** A spring's boing: a glide down from 330 Hz, wobbling at 16 Hz. */
+  private boing(t: number) {
+    const ctx = this.ctx!;
+    const o = ctx.createOscillator();
+    o.frequency.setValueAtTime(330, t);
+    o.frequency.exponentialRampToValueAtTime(170, t + 0.4);
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 16;
+    const depth = ctx.createGain();
+    depth.gain.value = 45;
+    lfo.connect(depth).connect(o.frequency);
+    o.connect(this.envelope(t, 0.005, 0.2, 0.4));
+    o.start(t);
+    lfo.start(t);
+    o.stop(t + 0.5);
+    lfo.stop(t + 0.5);
+  }
+
+  /** What the cues play on. */
+  private readonly cueVoice: CueVoice = {
+    tone: (...a) => this.tone(...a),
+    burst: (...a) => this.burst(...a),
+    boing: (t) => this.boing(t),
+  };
+
   // ---- cues -----------------------------------------------------------------------
 
   /** Play a one-shot sound for an action. */
@@ -208,163 +387,7 @@ export class SoundEngine {
     // the same cue fired twice at once (one action reported twice) plays once
     if (t - (this.lastCue.get(name) ?? -1) < (name === 'tick' ? 0.02 : 0.05)) return;
     this.lastCue.set(name, t);
-    switch (name) {
-      case 'select':
-        this.tone(t, 1800, 0.025, 0.035);
-        break;
-      case 'place':
-        this.tone(t, 1400, 0.04, 0.12);
-        this.tone(t, 2100, 0.03, 0.05);
-        break;
-      case 'bar': // a wooden knock
-        this.tone(t, 420, 0.09, 0.22, 'triangle', 300);
-        this.burst(t, 0.03, 0.12, 'bandpass', 1300, 2);
-        break;
-      case 'rack': // a ratchet
-        for (let k = 0; k < 4; k++) this.burst(t + k * 0.028, 0.014, 0.16, 'highpass', 3000);
-        this.tone(t, 380, 0.08, 0.12, 'triangle');
-        break;
-      case 'spring': {
-        // boing: a wobbling glide down
-        const ctx = this.ctx!;
-        const o = ctx.createOscillator();
-        o.frequency.setValueAtTime(330, t);
-        o.frequency.exponentialRampToValueAtTime(170, t + 0.4);
-        const lfo = ctx.createOscillator();
-        lfo.frequency.value = 16;
-        const depth = ctx.createGain();
-        depth.gain.value = 45;
-        lfo.connect(depth).connect(o.frequency);
-        o.connect(this.envelope(t, 0.005, 0.2, 0.4));
-        o.start(t);
-        lfo.start(t);
-        o.stop(t + 0.5);
-        lfo.stop(t + 0.5);
-        break;
-      }
-      case 'gear': // a metallic ting (inharmonic partials)
-        this.tone(t, 1568, 0.3, 0.08);
-        this.tone(t, 2351, 0.22, 0.05);
-        this.tone(t, 3920, 0.14, 0.03);
-        this.burst(t, 0.015, 0.08, 'highpass', 4000);
-        break;
-      case 'wheel': // a rubbery bump
-        this.tone(t, 150, 0.16, 0.3, 'sine', 70);
-        this.burst(t, 0.06, 0.1, 'lowpass', 500);
-        break;
-      case 'propeller': // a whoosh
-        this.burst(t, 0.32, 0.22, 'bandpass', 400, 1.2, 2400, 0.06);
-        break;
-      case 'mesh': // teeth clinking into mesh
-        this.tone(t, 2637, 0.08, 0.06);
-        this.tone(t + 0.04, 3520, 0.08, 0.05);
-        break;
-      case 'pin': // a snap
-        this.burst(t, 0.012, 0.18, 'highpass', 2500);
-        this.tone(t, 1800, 0.035, 0.1);
-        this.tone(t + 0.03, 1200, 0.04, 0.08);
-        break;
-      case 'free':
-        this.tone(t, 1200, 0.04, 0.08);
-        this.tone(t + 0.035, 1800, 0.04, 0.06);
-        break;
-      case 'join': // a solid clunk
-        this.tone(t, 170, 0.14, 0.3, 'sine', 120);
-        this.burst(t, 0.05, 0.15, 'bandpass', 900, 1.5);
-        this.tone(t, 950, 0.05, 0.06, 'triangle');
-        break;
-      case 'unjoin':
-        this.tone(t, 950, 0.05, 0.08, 'triangle');
-        this.tone(t + 0.05, 260, 0.1, 0.16, 'sine', 180);
-        break;
-      case 'snap': // a bar breaking: a sharp crack, then the splintering and a low knock
-        this.burst(t, 0.012, 0.5, 'highpass', 2500, 0.7);
-        this.burst(t + 0.008, 0.09, 0.22, 'bandpass', 1800, 1.2, 600);
-        this.tone(t, 260, 0.12, 0.25, 'triangle', 110);
-        break;
-      case 'delete': // a pop, falling away
-        this.tone(t, 700, 0.15, 0.2, 'sine', 120);
-        this.burst(t, 0.03, 0.08, 'bandpass', 1500, 1);
-        break;
-      case 'undo':
-        this.tone(t, 900, 0.1, 0.12, 'triangle', 480);
-        break;
-      case 'play':
-        this.tone(t, 523, 0.12, 0.12, 'triangle');
-        this.tone(t + 0.09, 784, 0.18, 0.12, 'triangle');
-        break;
-      case 'pause':
-        this.tone(t, 784, 0.12, 0.1, 'triangle');
-        this.tone(t + 0.09, 523, 0.18, 0.1, 'triangle');
-        break;
-      case 'reset':
-        this.tone(t, 600, 0.22, 0.12, 'sine', 200);
-        this.burst(t, 0.2, 0.05, 'bandpass', 2000, 1, 500, 0.02);
-        break;
-      case 'motorOn': // whirring up
-        this.tone(t, 70, 0.4, 0.12, 'sawtooth', 340, 0.05);
-        this.tone(t, 140, 0.4, 0.05, 'square', 680, 0.05);
-        break;
-      case 'motorOff':
-        this.tone(t, 340, 0.4, 0.12, 'sawtooth', 50, 0.01);
-        break;
-      case 'lever':
-        for (let k = 0; k < 3; k++) this.burst(t + k * 0.04, 0.012, 0.14, 'highpass', 3200);
-        this.tone(t + 0.12, 660, 0.08, 0.08, 'triangle');
-        break;
-      case 'chip': // a chip seated: a click into its socket and a soft power-on tone
-        this.burst(t, 0.01, 0.25, 'highpass', 2800);
-        this.tone(t + 0.03, 990, 0.09, 0.07, 'sine');
-        break;
-      case 'wire': // a plug pushed home: a short scrape, then a click
-        this.burst(t, 0.05, 0.08, 'bandpass', 1400, 1.5);
-        this.burst(t + 0.05, 0.01, 0.3, 'highpass', 3600);
-        break;
-      case 'pid': // a controller booting: digital beeps
-        this.tone(t, 880, 0.05, 0.08, 'square');
-        this.tone(t + 0.07, 1320, 0.05, 0.07, 'square');
-        this.tone(t + 0.14, 1760, 0.08, 0.06, 'square');
-        break;
-      case 'sensor': // a sensor coming on: a bright blip
-        this.tone(t, 1500, 0.08, 0.1, 'sine', 2600);
-        this.tone(t + 0.09, 2600, 0.12, 0.06);
-        break;
-      case 'tick':
-        this.burst(t, 0.008, 0.09, 'highpass', 3500);
-        this.tone(t, 2600, 0.008, 0.03);
-        break;
-      case 'lock': // a latch
-        this.burst(t, 0.02, 0.2, 'highpass', 2500);
-        this.tone(t, 1200, 0.03, 0.1, 'square');
-        this.tone(t + 0.025, 600, 0.06, 0.12, 'triangle');
-        break;
-      case 'unlock':
-        this.tone(t, 600, 0.04, 0.1, 'triangle');
-        this.tone(t + 0.04, 1200, 0.04, 0.08, 'square');
-        break;
-      case 'mass': // a heavy thunk
-        this.tone(t, 95, 0.22, 0.35, 'sine', 50);
-        this.burst(t, 0.06, 0.12, 'lowpass', 350);
-        break;
-      case 'copy':
-        this.tone(t, 1000, 0.05, 0.1);
-        break;
-      case 'paste':
-        this.tone(t, 700, 0.08, 0.12, 'sine', 1100);
-        this.tone(t + 0.06, 1400, 0.05, 0.06);
-        break;
-      case 'preset':
-        this.burst(t, 0.3, 0.1, 'bandpass', 500, 1, 2000, 0.05);
-        this.tone(t + 0.12, 659, 0.25, 0.08, 'triangle');
-        this.tone(t + 0.2, 988, 0.3, 0.06, 'triangle');
-        break;
-      case 'grab': // a pluck
-        this.tone(t, 330, 0.12, 0.12, 'triangle', 300);
-        break;
-      case 'error':
-        this.tone(t, 110, 0.2, 0.15, 'square', 90);
-        break;
-    }
+    CUES[name](this.cueVoice, t);
   }
 
   // ---- impacts ----------------------------------------------------------------------
@@ -543,47 +566,17 @@ export class SoundEngine {
     }
     const now = this.ctx!.currentTime;
     const live = new Set<string>();
-    const steer = (key: string, make: () => Voice, params: Record<string, number>) => {
+    const steer: Steer = (key, make, params) => {
       // start a voice once it is worth hearing, and let it go once it falls silent
       if (params.gain < (this.voices.has(key) ? 1e-4 : 2e-3)) return;
       live.add(key);
       make().set(params, now);
     };
     if (state) {
-      for (const m of state.motors) {
-        const w = Math.abs(m.speed);
-        const strain = clamp(Math.abs(m.torque) / Math.max(m.stall, 1e-3), 0, 1);
-        const on = w > 0.3 || Math.abs(m.torque) > 1e-3;
-        const f = clamp(45 + 14 * w, 45, 2400);
-        steer(`motor:${m.id}`, () => this.motorVoice(`motor:${m.id}`), { f, cutoff: clamp(300 + 3 * f + 1500 * strain, 300, 8000), gain: on ? 0.03 + 0.07 * strain + 0.02 * Math.min(1, w / 50) : 0 });
-      }
-      for (const p of state.propellers) {
-        const w = Math.abs(p.spin);
-        const rate = (p.blades * w) / (2 * Math.PI);
-        const level = Math.min(1, w / 60);
-        steer(`prop:${p.id}`, () => this.propellerVoice(`prop:${p.id}`), {
-          f: clamp(150 + 5 * w, 150, 5000),
-          rate,
-          gain: level * clamp(0.06 + 0.05 * Math.sqrt(Math.abs(p.thrust)), 0, 0.35),
-          humGain: rate > 25 ? 0.12 : 0,
-        });
-      }
-      if (state.mesh) {
-        const { rate, speed } = state.mesh;
-        steer('mesh', () => this.meshVoice(), { f: clamp(rate, 1, 3000), gain: rate > 0.5 ? clamp(0.015 + 0.05 * speed, 0, 0.08) : 0 });
-      }
-      steer('roll', () => this.noiseVoice('roll', 'lowpass', 0.8), { f: clamp(90 + 140 * state.rolling, 90, 1600), gain: clamp(0.3 * (state.rolling / 3), 0, 0.3) });
-      steer('squeal', () => this.squealVoice(), { gain: state.slip > 0.5 ? clamp(0.03 * (state.slip - 0.5), 0, 0.07) : 0 });
-      steer('scrape', () => this.noiseVoice('scrape', 'bandpass', 1.5), { f: clamp(1200 + 400 * state.scrape, 1200, 4000), gain: state.scrape > 0.05 ? clamp(0.1 * state.scrape, 0, 0.18) : 0 });
-      steer('wind', () => this.noiseVoice('wind', 'bandpass', 0.6), { f: clamp(250 + 90 * state.wind, 250, 2500), gain: clamp((0.12 * (state.wind - 1.5)) / 8, 0, 0.12) });
-      steer('fric', () => this.noiseVoice('fric', 'highpass', 0.7), { f: 5000, gain: clamp(0.05 * (state.friction / 5), 0, 0.05) });
-      // impacts, at most one every 15 ms (a whole chain landing at once is one crash, not a buzz)
-      for (const e of state.events) {
-        if (e.speed < 0.08 || now - this.lastImpact < 0.015) continue;
-        this.lastImpact = now;
-        if (e.kind === 'impact') this.thud(e.speed, e.mass);
-        else this.clack(e.speed);
-      }
+      this.steerMotors(state, steer);
+      this.steerPropellers(state, steer);
+      this.steerContacts(state, steer);
+      this.impacts(state.events, now);
       state.events.length = 0;
     }
     // voices nothing drives any more fade out, and go once quiet
@@ -592,6 +585,55 @@ export class SoundEngine {
       v.out.gain.setTargetAtTime(0, now, 0.06);
       this.voices.delete(key);
       for (const s of v.sources) s.stop(now + 0.5);
+    }
+  }
+
+  /** Motors whine with their speed and strain with their torque. */
+  private steerMotors(state: MachineState, steer: Steer) {
+    for (const m of state.motors) {
+      const w = Math.abs(m.speed);
+      const strain = clamp(Math.abs(m.torque) / Math.max(m.stall, 1e-3), 0, 1);
+      const on = w > 0.3 || Math.abs(m.torque) > 1e-3;
+      const f = clamp(45 + 14 * w, 45, 2400);
+      steer(`motor:${m.id}`, () => this.motorVoice(`motor:${m.id}`), { f, cutoff: clamp(300 + 3 * f + 1500 * strain, 300, 8000), gain: on ? 0.03 + 0.07 * strain + 0.02 * Math.min(1, w / 50) : 0 });
+    }
+  }
+
+  /** Propellers whoosh with their spin and chop at their blade-pass rate. */
+  private steerPropellers(state: MachineState, steer: Steer) {
+    for (const p of state.propellers) {
+      const w = Math.abs(p.spin);
+      const rate = (p.blades * w) / (2 * Math.PI);
+      const level = Math.min(1, w / 60);
+      steer(`prop:${p.id}`, () => this.propellerVoice(`prop:${p.id}`), {
+        f: clamp(150 + 5 * w, 150, 5000),
+        rate,
+        gain: level * clamp(0.06 + 0.05 * Math.sqrt(Math.abs(p.thrust)), 0, 0.35),
+        humGain: rate > 25 ? 0.12 : 0,
+      });
+    }
+  }
+
+  /** Gear teeth, wheels rolling and skidding, joints scraping, parts swishing, friction sizzling. */
+  private steerContacts(state: MachineState, steer: Steer) {
+    if (state.mesh) {
+      const { rate, speed } = state.mesh;
+      steer('mesh', () => this.meshVoice(), { f: clamp(rate, 1, 3000), gain: rate > 0.5 ? clamp(0.015 + 0.05 * speed, 0, 0.08) : 0 });
+    }
+    steer('roll', () => this.noiseVoice('roll', 'lowpass', 0.8), { f: clamp(90 + 140 * state.rolling, 90, 1600), gain: clamp(0.3 * (state.rolling / 3), 0, 0.3) });
+    steer('squeal', () => this.squealVoice(), { gain: state.slip > 0.5 ? clamp(0.03 * (state.slip - 0.5), 0, 0.07) : 0 });
+    steer('scrape', () => this.noiseVoice('scrape', 'bandpass', 1.5), { f: clamp(1200 + 400 * state.scrape, 1200, 4000), gain: state.scrape > 0.05 ? clamp(0.1 * state.scrape, 0, 0.18) : 0 });
+    steer('wind', () => this.noiseVoice('wind', 'bandpass', 0.6), { f: clamp(250 + 90 * state.wind, 250, 2500), gain: clamp((0.12 * (state.wind - 1.5)) / 8, 0, 0.12) });
+    steer('fric', () => this.noiseVoice('fric', 'highpass', 0.7), { f: 5000, gain: clamp(0.05 * (state.friction / 5), 0, 0.05) });
+  }
+
+  /** Impacts, at most one every 15 ms (a whole chain landing at once is one crash, not a buzz). */
+  private impacts(events: SimEvent[], now: number) {
+    for (const e of events) {
+      if (e.speed < 0.08 || now - this.lastImpact < 0.015) continue;
+      this.lastImpact = now;
+      if (e.kind === 'impact') this.thud(e.speed, e.mass);
+      else this.clack(e.speed);
     }
   }
 
@@ -630,18 +672,19 @@ export class SoundEngine {
   ambient(s: Soundscape | null) {
     if (!this.ready) return;
     const now = this.ctx!.currentTime;
+    this.steady(s ? steadySounds(s, now) : [], now);
+    if (!s) return;
+    if (this.due('bird', s.birds, 0.8, 4, now)) this.birdSong(now + 0.02, s.birds);
+    this.chirp(s.crickets, now);
+    if (this.due('owl', s.owls, 8, 20, now)) this.hoot(now + 0.02, s.owls);
+    if (this.due('car', s.traffic, 1.5, 6, now)) this.carPass(now + 0.02, s.traffic);
+    if (this.due('horn', s.traffic, 25, 70, now)) this.horn(now + 0.02);
+    if (this.due('siren', s.traffic, 70, 160, now)) this.siren(now + 0.02);
+  }
+
+  /** The steady sounds wanted, each a noise voice; those no longer wanted fade out over seconds. */
+  private steady(want: SteadySound[], now: number) {
     const v = this.ambientVoices;
-    const want: [string, BiquadFilterType, number, number, number][] = s
-      ? [
-          ['rain-hiss', 'highpass', 0.5, 3500, 0.05 * s.rain],
-          ['rain-body', 'bandpass', 0.6, 900, 0.07 * s.rain],
-          ['hail', 'bandpass', 2.5, 3000 + 600 * Math.random(), 0.06 * s.hail * (0.6 + 0.4 * Math.random())], // (a clatter, never steady)
-          ['wind', 'bandpass', 0.8, 260 + 180 * Math.sin(now * 0.7) + 120 * Math.sin(now * 1.9), (0.06 * s.wind + 0.022 * s.breeze) * (0.6 + 0.4 * Math.sin(now * 0.5))], // gusting
-          ['stream', 'bandpass', 0.35, 1700 + 250 * Math.sin(now * 3.1) * Math.sin(now * 1.3), 0.022 * s.stream],
-          ['traffic', 'lowpass', 0.7, 210, 0.05 * s.traffic],
-          ['traffic-hiss', 'bandpass', 0.5, 750, 0.012 * s.traffic * (0.8 + 0.2 * Math.sin(now * 0.3))],
-        ]
-      : [];
     const live = new Set<string>();
     for (const [key, type, q, f, gain] of want) {
       if (gain < (v.has(key) ? 1e-4 : 1e-3)) continue;
@@ -654,33 +697,42 @@ export class SoundEngine {
       v.delete(key);
       for (const src of voice.sources) src.stop(now + 2);
     }
-    if (!s) return;
-    const r = Math.random;
-    const due = (k: keyof typeof this.next, level: number, lo: number, hi: number) => {
-      if (level < 0.03) return false;
-      if (this.next[k] === 0) this.next[k] = now + (lo + r() * (hi - lo)) / level; // (not all at once on starting)
-      if (now < this.next[k]) return false;
-      this.next[k] = now + (lo + r() * (hi - lo)) / level;
-      return true;
-    };
-    if (due('bird', s.birds, 0.8, 4)) this.birdSong(now + 0.02, s.birds);
-    for (const c of s.crickets > 0.03 ? this.crickets.slice(0, Math.ceil(s.crickets * this.crickets.length)) : []) {
-      if (c.at < now - 1) c.at = now + r() * c.period;
+  }
+
+  /** Whether an occasional sound is due now, `lo` to `hi` s apart at full level (rarer when quieter); its next time set. */
+  private due(k: keyof SoundEngine['next'], level: number, lo: number, hi: number, now: number): boolean {
+    if (level < 0.03) return false;
+    const gap = () => (lo + Math.random() * (hi - lo)) / level;
+    if (this.next[k] === 0) this.next[k] = now + gap(); // (not all at once on starting)
+    if (now < this.next[k]) return false;
+    this.next[k] = now + gap();
+    return true;
+  }
+
+  /** The crickets (as many as their level calls for), each chirping three times at its own pace. */
+  private chirp(level: number, now: number) {
+    if (level <= 0.03) return;
+    for (const c of this.crickets.slice(0, Math.ceil(level * this.crickets.length))) {
+      if (c.at < now - 1) c.at = now + Math.random() * c.period;
       if (now < c.at) continue;
-      c.at += c.period * (0.9 + 0.2 * r());
-      for (let i = 0; i < 3; i++) this.blip(c.at + i * 0.045, c.f, c.f, 0.022, 0.012 * Math.min(1, s.crickets * 1.5), c.pan, 'sine', 0.003);
+      c.at += c.period * (0.9 + 0.2 * Math.random());
+      for (let i = 0; i < 3; i++) this.blip(c.at + i * 0.045, c.f, c.f, 0.022, 0.012 * Math.min(1, level * 1.5), c.pan, 'sine', 0.003);
     }
-    if (due('owl', s.owls, 8, 20)) {
-      const [t, pan] = [now + 0.02, r() * 1.4 - 0.7];
-      for (const [dt, len] of [[0, 0.35], [0.55, 0.18], [0.8, 0.45]]) this.blip(t + dt, 390, 350, len, 0.04 * s.owls, pan, 'sine', 0.06);
+  }
+
+  /** An owl's three hoots, from one place. */
+  private hoot(t: number, level: number) {
+    const pan = Math.random() * 1.4 - 0.7;
+    for (const [dt, len] of [[0, 0.35], [0.55, 0.18], [0.8, 0.45]]) this.blip(t + dt, 390, 350, len, 0.04 * level, pan, 'sine', 0.06);
+  }
+
+  /** A car horn, once or twice: two square tones a third apart. */
+  private horn(t: number) {
+    const [pan, f] = [Math.random() * 1.6 - 0.8, 360 + Math.random() * 120];
+    for (const dt of Math.random() < 0.4 ? [0, 0.32] : [0]) {
+      this.blip(t + dt, f, f, 0.22, 0.012, pan, 'square', 0.01, 1400);
+      this.blip(t + dt, f * 1.26, f * 1.26, 0.22, 0.009, pan, 'square', 0.01, 1400);
     }
-    if (due('car', s.traffic, 1.5, 6)) this.carPass(now + 0.02, s.traffic);
-    if (due('horn', s.traffic, 25, 70)) {
-      const [t, pan, f] = [now + 0.02, r() * 1.6 - 0.8, 360 + r() * 120];
-      const twice = r() < 0.4;
-      for (const dt of twice ? [0, 0.32] : [0]) (this.blip(t + dt, f, f, 0.22, 0.012, pan, 'square', 0.01, 1400), this.blip(t + dt, f * 1.26, f * 1.26, 0.22, 0.009, pan, 'square', 0.01, 1400));
-    }
-    if (due('siren', s.traffic, 70, 160)) this.siren(now + 0.02);
   }
 
   /**

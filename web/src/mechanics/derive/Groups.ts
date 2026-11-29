@@ -5,6 +5,7 @@
  * @module
  */
 import { sameBody, type DBodyRef, type DGear, type DLink } from '../model';
+import { UnionFind } from '../UnionFind';
 import type { Topology } from './Topology';
 
 /** A group: its bars and gears, and every joint on them. */
@@ -24,28 +25,19 @@ export class Groups {
   readonly groupOfBody = new Map<string, number>();
   /** The groups each joint is on. */
   readonly groupsAt = new Map<number, number[]>();
-  private readonly parent = new Map<string, string>();
+  private readonly sets = new UnionFind<string>();
 
   constructor(private readonly top: Topology) {
-    for (const j of top.joins) if (!sameBody(j.a, j.b) && top.exists(j.a) && top.exists(j.b)) this.parent.set(this.find(bodyKey(j.a)), this.find(bodyKey(j.b)));
+    for (const j of top.joins) if (!sameBody(j.a, j.b) && top.exists(j.a) && top.exists(j.b)) this.sets.union(bodyKey(j.a), bodyKey(j.b));
     for (const list of this.members().values()) if (list.length >= 2) this.add(list);
     this.list.forEach((g, gi) => g.joints.forEach((pid) => this.groupsAt.set(pid, [...(this.groupsAt.get(pid) ?? []), gi])));
-  }
-
-  /** The root of a body's set (union-find, with path compression). */
-  private find(k: string): string {
-    const p = this.parent.get(k) ?? k;
-    if (p === k) return k;
-    const root = this.find(p);
-    this.parent.set(k, root);
-    return root;
   }
 
   /** The joined bodies, each once, by their set's root. */
   private members(): Map<string, DBodyRef[]> {
     const members = new Map<string, DBodyRef[]>();
     for (const r of this.top.joins.flatMap((j) => [j.a, j.b]).filter((r) => this.top.exists(r))) {
-      const root = this.find(bodyKey(r));
+      const root = this.sets.find(bodyKey(r));
       const list = members.get(root) ?? [];
       if (!list.some((x) => sameBody(x, r))) list.push(r);
       members.set(root, list);

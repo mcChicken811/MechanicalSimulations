@@ -213,14 +213,14 @@ Sizes are lines of code.
 | `SimulationSession.ts` | 402 | A run: start, play and pause, step in real time through its step gate (the chips' ticks), or replay a recorded episode in its place; rebuild on a setting change, break bars and carry on, stop; its events. The run's setup is its `RunCore` |
 | `ChipSession.ts`, `ChipKeyboard.ts` | 274, 78 | The page's side of the chips: compiles their programs, makes the run's `ChipBank` with each chip on the runtime for its kind (policies in TypeScript, Python in the worker) and puts it in as the step gate, follows rebuilds; asks before running programs that came in a file; whether a program listens to the keyboard, and the keys for the run's chips; each chip's ROS graph as its program reports it (a policy's made here: one node); each chip's console; telling the cursor when the run starts and stops waiting for the chips' Python to load (not while asking whether to run a file's programs); what happens (snapped wires, errors with their line, a stuck program pausing the run), the status lights and the chips' real-time factor. `ChipKeyboard`: the keyboard as the chips' teleop node (see [Input](#input)); a key still held when the page loses the keyboard is released |
 | `ReplayDriver.ts` | 57 | Replaying a recorded episode: the simulator set to the recorded state (between ticks, linearly, for drawing), each frame recorded as it passes |
-| `Deriver.ts` | 166 | The current derivation, worked out after each edit (or at once for Play), and typesetting it into the equations panel |
+| `Deriver.ts` | 183 | The current derivation, worked out after each edit (or at once for Play), and typesetting it into the equations panel |
 | `History.ts` | 93 | The run's record, frame by frame, for graphs and the joint forces (a replay's frames recorded as they pass) |
 | `ForceAnalysis.ts` | 227 | Joint forces and loads at any recorded frame, their names and measures, the free-body diagram's arrows |
 | `BeamAnalysis.ts` | 310 | Internal forces and deflection along a bar, bars drawn bent, the beam colouring and its controls |
 | `Viewport.ts` | 114 | The view's scale and origin, the window's size, fitting (or fitting what a mechanism can reach) and following |
-| `SelectionModel.ts` | 34 | The selected part, the hover, the parts chosen together, the clipboard |
+| `SelectionModel.ts` | 35 | The selected part, the hover, the parts chosen together, the clipboard |
 | `JointTrail.ts` | 66 | The selected joint's path while it runs |
-| `FrameLoop.ts` | 252 | The frame loop and the scene it draws |
+| `FrameLoop.ts` | 253 | The frame loop and the scene it draws |
 | `FrameClock.ts` | 95 | The time each frame stands for: whole refresh periods, locked to the clock |
 
 ### `tools/`: input
@@ -274,31 +274,31 @@ Sizes are lines of code.
 | `cursor/cursorArt.ts` | 183 | The cursors' pictures (32 px SVG) with where the click lands: each tool's (arrow or crosshair, its toolbar icon on a plate) and the shapes (arrow, pointing, open and closed hands, move, copy, text bar, two-headed arrows, crosshair, the loading wheel in eight frames), in the page's drawing style (plain, blueprint, pencil) |
 | `StatusBar.ts` | 128 | The status bar (a replay: which episode, how far through; the chips' real-time factor when their programs hold the run back) |
 | `GalleryController.ts` | 211 | The user's saved projects and the examples, as the gallery shows them |
-| `CommandPalette.ts` | 318 | The right-click list's generic and per-part entries, and opening it |
+| `CommandPalette.ts` | 326 | The right-click list's generic and per-part entries, and opening it |
 | `CommandRegistry.ts` | 25 | The sources of the right-click list's other entries |
 
 ### `render/`: drawing the machine
 
 | Module | Lines | Role |
 |---|---:|---|
-| `render.ts` | 395 | The scene and its types, `RenderContext`, `drawScene` (the order of layers), joined bodies' colours and hatching |
+| `render.ts` | 444 | The scene and its types, `RenderContext`, `drawScene` (the order of layers), joined bodies' colours and hatching |
 | `parts/bar.ts`, `rack.ts`, `spring.ts`, `gear.ts`, `propeller.ts`, `joint.ts`, `controls.ts`, `chip.ts` | 70–282 | A renderer per kind of part (gears with wheels, motors and housings; joints with rails, stops and the ground's pins; levers, PID controllers and sensors; chips and their wires, sagging with their slack) |
-| `dimensions.ts` | 186 | Dimensions, and which one is under the mouse |
-| `overlays.ts` | 271 | The grid, scale bar, ground line, selection box, trail, copy being placed, force arrows, the pull |
-| `heat.ts` | 79 | Friction heat glowing |
+| `dimensions.ts` | 205 | Dimensions, and which one is under the mouse |
+| `overlays.ts` | 281 | The grid, scale bar, ground line, selection box, trail, copy being placed, force arrows, the pull |
+| `heat.ts` | 89 | Friction heat glowing |
 | `draw.ts` | 68 | Canvas primitives |
-| `inkstyle.ts` | 385 | Blueprint and pencil styles: a stand-in canvas that re-inks colours and redraws lines |
+| `inkstyle.ts` | 403 | Blueprint and pencil styles: a stand-in canvas that re-inks colours and redraws lines |
 
 ### `background/` and `audio/`
 
 | Module | Lines | Role |
 |---|---:|---|
-| `background/background.ts` | 1,018 | `Backdrop`: scenes, sky, birds, layers by distance, soundscape |
-| `background/weather.ts` | 356 | `Weather`: spells, levels, lightning, falling drops |
+| `background/background.ts` | 1,151 | `Backdrop`: scenes, sky, birds, layers by distance, soundscape |
+| `background/weather.ts` | 353 | `Weather`: spells, levels, lightning, falling drops |
 | `background/painter.ts` | 300 | The drawing interface for backgrounds, and its 2D implementation |
-| `background/backdropgl.ts` | 503 | `GLPainter`: the background in WebGL 2 |
+| `background/backdropgl.ts` | 525 | `GLPainter`: the background in WebGL 2 |
 | `background/bgeditor.ts` | 268 | The custom background editor |
-| `audio/sound.ts` | 792 | `SoundEngine`: cues, machine voices, thunder, the soundscape |
+| `audio/sound.ts` | 854 | `SoundEngine`: cues, machine voices, thunder, the soundscape |
 
 ### `mechanics/`: physics
 
@@ -308,7 +308,7 @@ Sizes are lines of code.
 | `derive.ts` | 277 | Lagrange's equations: the Derivation's types, and `deriveSteps` putting the steps in `derive/` together |
 | `derive/Topology.ts` | 103 | The parts the derivation uses and how they connect: bars and springs between joints that exist, gears with their joints, joins, the joints that take part |
 | `derive/Parameters.ts` | 81 | Every mass, length, radius and constant as a symbol with its value, defined once each in order |
-| `derive/Groups.ts` | 66 | Bodies joined into one, found by union-find, each placed as a single rigid body |
+| `derive/Groups.ts` | 58 | Bodies joined into one, found by union-find, each placed as a single rigid body |
 | `derive/Placement.ts` | 386 | The coordinates and every joint's position in them, placed through bars, gears and groups (a spanning forest), loops closed by constraints; any body's frame afterwards |
 | `derive/Couplings.ts` | 248 | The constraints added once every joint is placed: gears in mesh, gears on racks, joints pinned to or sliding on a body; the slider stops' travel |
 | `derive/Equations.ts` | 304 | The energies body by body, springs, Lagrange's equations, motors, and the independent constraints with Φ_q and γ, yielding progress |
@@ -333,6 +333,7 @@ Sizes are lines of code.
 | `initial.ts` | 389 | `PoseEditor`: the Initial state tool's pull, integrated |
 | `fragment.ts` | 233 | Parts of a Design: box selection, extract, paste (chips go with their body) |
 | `linalg.ts` | 48 | Small dense linear algebra |
+| `UnionFind.ts` | 28 | Disjoint sets with path compression: which bodies are joined, directly or through others (the derivation's groups, the drawing's join colours and hatching) |
 | `chips/anchors.ts` | 121 | Where chips and wire ends are: points fixed on bars, gears, housings or the ground, placed at any pose without allocating |
 | `chips/wiring.ts` | 46 | Dropping chips and wires whose parts are gone; one driver per motor and per PID controller |
 | `chips/WireMonitor.ts` | 106 | Wires during a run: their stretch, and snapping, checked every step |
@@ -358,21 +359,23 @@ Sizes are lines of code.
 | `blocks/blocks.ts`, `blocks/loadBlockly.ts` | 268, 58 | Block programs: the chip's blocks (events, keys, motors, PID, sensors, the chip) and their Python, the toolbox, compiling a workspace (each statement naming its block, `_b(id)`), a new block program, the parameters blocks name; on any Blockly (the page's, by script tag from `vendor/` or the CDN; npm's in tests) |
 | `PythonHost.ts` | 133 | Chips' Python programs on a Pyodide interpreter: the stand-in written into its file system, programs loaded, ticks run (readings and commands as JSON lists); `PythonHostRuntime`, the same answering at once, in this thread (tests) |
 | `PyodideRuntime.ts` | 128 | The chips' worker from the page: loading (with its stages), ticks with a 50 ms limit, Python stopped and restarted when a program does not answer |
-| `worker/chipWorker.ts`, `worker/protocol.ts` | 78, 24 | The worker (a classic one, without `importScripts`, which Pyodide refuses): Pyodide loaded with `import()`, the network taken away before programs run; the messages between it and the page |
+| `worker/chipWorker.ts`, `worker/protocol.ts` | 32, 24 | The worker (a classic one, without `importScripts`, which Pyodide refuses): Pyodide loaded with `import()`, the network taken away before programs run; the messages between it and the page |
+| `worker/ChipWorkerCore.ts` | 84 | What the chips' worker does with each message (`chipWorker.ts` only wires it): loading with the network there only while packages are fetched (`NetworkGuard` takes it away from the scope and its prototypes, and gives it back), ticks, resets |
 | `RoutingRuntime.ts` | 46 | Several runtimes as one, each chip on the runtime for its kind (their results, graphs included, merged) |
 | `ProgramTrust.ts` | 60 | Which programs this browser has run before (fingerprints in its storage), so those that came in a file are asked about first |
 | `assets.ts` | 41 | Where Pyodide and Blockly load from: `vendor/` beside a served page, else the CDN; their versions |
-| `language/PythonAssist.ts`, `language/assistWorker.ts`, `language/PythonAssistHost.ts`, `language/_linkage_assist.py` | 94, 51, 99, 198 (Python) | The code editor's help with Python (Jedi, on a Pyodide of its own): one worker for every code editor, started with the first, apart from the chips' worker; answers null until it is ready (or if it cannot load); the stand-in and its stubs written into its file system, the packages a program imports fetched for it to read; completions (private names only once `_` is typed) with each one's docs on request, the signature of the call at the cursor (its parameter's own description from the docstring: reST, Google or NumPy), what a name is (`def f(x)`, `x: float`), and a definition's `#` comment where it has no docstring |
+| `language/PythonAssist.ts`, `language/assistWorker.ts`, `language/PythonAssistHost.ts`, `language/_linkage_assist.py` | 94, 34, 99, 198 (Python) | The code editor's help with Python (Jedi, on a Pyodide of its own): one worker for every code editor, started with the first, apart from the chips' worker; answers null until it is ready (or if it cannot load); the stand-in and its stubs written into its file system, the packages a program imports fetched for it to read; completions (private names only once `_` is typed) with each one's docs on request, the signature of the call at the cursor (its parameter's own description from the docstring: reST, Google or NumPy), what a name is (`def f(x)`, `x: float`), and a definition's `#` comment where it has no docstring |
+| `language/AssistWorkerCore.ts` | 44 | What the editor's worker does with each message: starting Jedi once, a program's packages fetched before answering |
 | `python/` | 1,325 (Python), 144 (stubs) | The `rclpy` stand-in: `_linkage_host.py` (each chip's program in a namespace of its own; subscriptions, then timers, at its ticks; console, simulated time, errors with their line, key events to `/keyboard`, the chip's ROS graph with a tick when it changed), `rclpy/` (`Node`, publishers, subscriptions, timers, clock, logger, parameters, executors; services and actions refused by name), the messages (`std_msgs`, `sensor_msgs`, `linkage_msgs`, `builtin_interfaces`, each with a `.pyi` stub giving the code editor its fields, types, defaults and units; only the editor's worker reads them), `linkage` (attached files), `linkage_blocks` (what block programs compile to: one node, handlers for the events, display units converted) |
 
 ### `training/` and `panels/training/`: training runs in the app
 
 | Module | Lines | Role |
 |---|---:|---|
-| `training/RunSource.ts` | 118 | `RunSource`: a run's record (run.json, metrics, episodes, package, checkpoints), and `FileBackedRun`, the record read from a run's files |
+| `training/RunSource.ts` | 120 | `RunSource`: a run's record (run.json, metrics, episodes, package, checkpoints), and `FileBackedRun`, the record read from a run's files |
 | `training/FileSource.ts` | 62 | `FolderRun` (a picked folder) and `ZipRun` (a zip of one) |
-| `training/ServerSource.ts` | 123 | The training server the app was opened from (`ServerConnection`): runs listed, started, controlled, followed live over a WebSocket; `ServerRun`, a run's files fetched as a folder's are read |
-| `training/TrainingSpec.ts` | 120 | The training spec as the app writes it; parts by name, value shaping for rewards, a spec to start from for a chip, the checks made before sending |
+| `training/ServerSource.ts` | 133 | The training server the app was opened from (`ServerConnection`): runs listed, started, controlled, followed live over a WebSocket; `ServerRun`, a run's files fetched as a folder's are read |
+| `training/TrainingSpec.ts` | 123 | The training spec as the app writes it; parts by name, value shaping for rewards, a spec to start from for a chip, the checks made before sending |
 | `training/checkInBrowser.ts` | 56 | Check in browser: a checkpoint's policy run in the app from a recorded episode's start, and how far the two runs part |
 | `panels/training/TrainingPanel.ts` | 273 | The Training panel: the run in brief, its learning curve (growing live on the server), its episodes to replay or check, its checkpoints to load onto the chip; on the server, the runs list, starting a run, Stop, Pause and Resume; the Training block's buttons |
 | `panels/training/SpecEditor.ts` | 432 | The spec editor: observations, commands, reward terms and endings (templates or expressions), episodes, variation, engine, algorithm and network, in forms; started on the server or saved |
@@ -384,12 +387,13 @@ Built into `web/dist/headless.mjs` by `npm run build` (`vite.headless.config.ts`
 
 | Module | Lines | Role |
 |---|---:|---|
-| `main.ts` | 118 | The command line: `examples`, `design` (an example's design as JSON), `export` (a design, project or example to a `.llpkg`; a project with its own Simulation block settings, flags over them), `serve` (the engine), `policy` (a policy's commands, to check against Python) |
+| `main.ts` | 38 | The command line: `examples`, `design` (an example's design as JSON), `export` (a design, project or example to a `.llpkg`; a project with its own Simulation block settings, flags over them), `serve` (the engine), `policy` (a policy's commands, to check against Python) |
+| `commands.ts` | 132 | The commands (examples, design, export with its package settings, policy, serve), given what they read and write so tests can run them; `main.ts` only wires them to Node |
 | `EngineServer.ts` | 218 | The training engine over a byte stream: frames, OPEN (checking the package's fingerprint by deriving again), RESET, STEP, STATE, CLOSE |
 | `HeadlessEnv.ts` | 134 | One training environment: a `RunCore` and its `ChipBank`, one chip driven by an agent; reset to the chip's first tick, step to its next |
 | `AgentRuntime.ts` | 46 | The chip's runtime whose program is an agent's actions: each tick waits on a promise the next action settles |
-| `probes.ts` | 73 | Values beyond what the chip senses, for rewards: any part's quantity, energies, contacts, a wire's stretch, the time |
-| `node.d.ts` | 19 | The few Node APIs used, declared without @types/node (whose globals would change the browser code's types) |
+| `probes.ts` | 91 | Values beyond what the chip senses, for rewards: any part's quantity, energies, contacts, a wire's stretch, the time |
+| `node.d.ts` | 45 | The few Node APIs used, declared without @types/node (whose globals would change the browser code's types) |
 
 ### `ui/` and `cas/`
 
@@ -400,10 +404,10 @@ Built into `web/dist/headless.mjs` by `npm run build` (`vite.headless.config.ts`
 | `ui/gallery.ts` | 408 | The gallery panel |
 | `ui/palette.ts` | 246 | The right-click search list |
 | `ui/eomPanel.ts`, `ui/eomLatex.ts` | 204, 151 | The equations panel, typeset in slices; a Derivation as LaTeX |
-| `ui/autohide.ts` | 180 | Panels that slide away and come back; reports when the user leaves and truly comes back |
+| `ui/autohide.ts` | 195 | Panels that slide away and come back; reports when the user leaves and truly comes back |
 | `ui/hideTiming.ts` | 198 | When a panel goes: `HideTiming`, fixed or `AdaptiveHideTiming` (rent-or-buy over the user's recent away times, kept by an `AwayStore`) |
 | `ui/messages.ts`, `ui/dialog.ts`, `ui/files.ts` (with folder picking), `ui/scrub.ts`, `ui/dom.ts` | 11–144 | The message bar, dialogs, files, number boxes, DOM helpers |
-| `cas/poly.ts`, `cas/codegen.ts`, `cas/latex.ts` | 393, 121, 139 | Symbolic polynomials; compiling them to JavaScript; typesetting them |
+| `cas/poly.ts`, `cas/codegen.ts`, `cas/latex.ts` | 377, 121, 138 | Symbolic polynomials; compiling them to JavaScript; typesetting them |
 
 `npm run docs` lists every module with its members.
 
@@ -453,6 +457,8 @@ Its tests (`python/tests/`, pytest) cover the package header, specs and rewards,
 
 Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.spec.ts` (Playwright), opens every example and runs it, and works the inspector (every kind of part), the side bar learning when to hide, the run strip while it is away (Play, Pause, Reset, the keyboard; clear of the edge and the message bar), graphs, phase plots, a beam diagram, drawing, undo, pulling, the right-click list (every block's entries), the gallery, the drawing styles, the cursor (each tool's from the set, at once for a tool key and Play, the blueprint style's by the stylesheet alone; the set on the panels, a button, a menu, a number box and a field, in the code editor and on blocks), the tool's name beside it (and not for the right-click list's one-click use of a tool), a run's cursors (arrow, open and closed hand), a replay's (a pointing hand over a part), the loading wheel while the chips' Python loads (on the panels too, turning, with its text, gone once the program runs), a chip wired to a joint whose wire snaps, the code editor (Tab, suggestions, errors) and its Python help (signatures while typing a call, hover, suggestions' docs), a chip driven by the keyboard (and Option for the shortcuts meanwhile), a running chip's ROS graph (and its wire snapping; a chip clicked while it runs), exporting a mechanism package, opening a training run, replaying its episode and loading its checkpoint onto the chip, describing a training run in the spec editor and saving its spec, and (with the Python environment) training on the local server through the editor, followed live, on the built page. It reaches the app through `window.linkageLab`, set at the end of `main.ts`.
 
+Test helpers live in `web/src/testing/` (left out of coverage): `canvas.ts`, a canvas 2D context recording every call (and jsdom's canvases made to hand them out); `audio.ts`, a Web Audio context whose nodes accept anything; `scenes.ts`, every example in every drawing style, editing and running, with each selection, preview and overlay; `backdrops.ts`, every background scene at times of day and in every weather, drawn frame after frame.
+
 | Test | Lines | Covers |
 |---|---:|---|
 | `mechanics/derive.test.ts` | 1,740 | Derivation and simulation of every kind of part and example |
@@ -472,8 +478,8 @@ Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.
 | `panels/program/program.test.ts` | 24 | Completing a chip's program: its topics in strings, fields and methods after a dot |
 | `programs/policy.test.ts` | 89 | A policy's evaluation against the formula; binding to a chip; programs as attachments; a policy driving the chip, and a run checked against its own record parting by nothing |
 | `mechanics/integrators.test.ts` | 92 | Each integrator's order and energy behaviour |
-| `cas/poly.test.ts` | 57 | Symbolic algebra |
-| `background/weather.test.ts` | 159 | Weather spells, triggers, snow |
+| `cas/poly.test.ts` | 60 | Symbolic algebra |
+| `background/weather.test.ts` | 176 | Weather spells, triggers, snow |
 | `background/soundscape.test.ts` | 57 | Background sounds |
 | `render/inkstyle.test.ts` | 130 | Drawing styles and joined-body hover, propellers included |
 | `panels/cursor/cursorArt.test.ts` | 72 | A picture per form in each drawing style, where its click lands, the wheel's frames, the icon's classes made attributes; the set: a custom property per form and frame in each style, hotspots and fallbacks |
@@ -481,13 +487,23 @@ Unit tests (Vitest) sit beside the code. The browser smoke test, `web/e2e/smoke.
 | `ui/measure.test.ts` | 53 | Engineering units: prefixes, rounding, fixed width |
 | `ui/hideTiming.test.ts` | 88 | The best delay for given away times; learning, bounds, memory, the cap |
 | `ui/eomLatex.test.ts` | 33 | Typesetting |
-| `e2e/smoke.spec.ts` | 1,052 | The built page in Chromium (above), with Pyodide served from `node_modules` in place of the CDN |
+| `e2e/smoke.spec.ts` | 991 | The built page in Chromium (above), with Pyodide served from `node_modules` in place of the CDN |
 | `mechanics/derive.examples.test.ts` | 78 | Every example derives: sizes, a symmetric mass matrix with no negative inertia, the drawing satisfying every constraint; progress reported in order; joints riding on gears and housings, groups without a bar |
 | `mechanics/initial.test.ts` | 73 | Setting the initial state: material points on joints, bars and gears; pulling a four-bar's crank with the loop kept closed; rates set by the mouse |
 | `mechanics/model.test.ts` | 46 | What a chip is wired to; what a sensor measures and its names; a waypoint's share of the ground's height |
 | `mechanics/io/npz.test.ts` | 50 | `.npy` round trips of every type, 64-bit integers and version-2 headers as NumPy writes them, what it refuses; `.npz` archives |
 | `mechanics/run/RunCore.test.ts` | 24 | A run carrying on with a bar broken, time and energy kept |
 | `mechanics/simulate/GrabSpring.test.ts` | 59 | The mouse's pull on a gear and along a bar; sensing a gear's turn and rate |
+| `render/render.test.ts` | 19 | Every example drawn in every style, still and running, with every selection, preview and overlay (no throw, no infinite coordinate) |
+| `render/dimensions.test.ts` | 40 | Picking a dimension up by its line or its text; lengths upright, on the bar's upper side |
+| `render/inkedContext.test.ts` | 52 | Every path method drawn in each style; colours in every notation; where a sensor sits |
+| `background/background.test.ts` | 78 | Every scene at every time of day, in every weather, frame after frame; custom images loading and drawn; an image file kept or redrawn smaller; shooting stars |
+| `audio/sound.test.ts` | 87 | Every cue sounds (once if fired twice at once); settings kept; the machine's voices and the background's sounds, steady and occasional, on a fake audio context |
+| `headless/commands.test.ts` | 66 | The headless commands: examples, a design, export (by name, from a project with its settings, a design file, refused ones), serve, the usage |
+| `programs/worker/ChipWorkerCore.test.ts` | 65 | The network taken away from a scope and its prototypes and given back; loading, ticks and resets; failures answered |
+| `programs/language/AssistWorkerCore.test.ts` | 26 | Jedi started once, a program's packages fetched, requests answered or refused before it starts |
+| `training/TrainingSpec.test.ts` | 46 | Reward shapes, the default spec, the spec's problems in order, parts named as the trainer names them |
+| `training/ServerSource.test.ts` | 48 | The server's calls with the token and JSON, what it says went wrong, a run's files through it |
 
 ## API reference
 

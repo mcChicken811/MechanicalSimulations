@@ -38,7 +38,7 @@ describe('equation tables', () => {
       }
       expect(n).toBeGreaterThan(0);
     }
-  });
+  }, 60_000); // (every example compiled and evaluated: slow under coverage)
 });
 
 describe('mechanism packages', () => {

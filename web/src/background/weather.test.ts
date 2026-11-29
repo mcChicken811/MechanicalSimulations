@@ -157,3 +157,20 @@ describe('weather', () => {
     expect(isWeatherMode(3)).toBe(false);
   });
 });
+
+describe('lightning drawn', () => {
+  it('a bolt is drawn as a glow and a core while it flashes, placed in view once, then gone', () => {
+    const w = new Weather();
+    expect(w.boltLines(0, 0, 1, 0, 100)).toEqual([]);
+    w.strikeNow();
+    w.step(0.05, 'clear');
+    const lines = w.boltLines(10, 20, 2, 0, 100);
+    expect(lines.length).toBeGreaterThan(1);
+    expect(lines.length % 2).toBe(0); // each path twice: glow, then core
+    expect(lines.at(-1)!.color.slice(0, 3)).toEqual([255, 255, 255]);
+    const x = lines[0].pts[0][0];
+    expect(w.boltLines(10, 20, 2, 50, 300)[0].pts[0][0]).toBe(x); // where it struck stays put
+    for (let t = 0; t < 1; t += 0.05) w.step(0.05, 'clear');
+    expect(w.boltLines(10, 20, 2, 0, 100)).toEqual([]); // faded
+  });
+});

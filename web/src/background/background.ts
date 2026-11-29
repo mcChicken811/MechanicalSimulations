@@ -22,7 +22,7 @@
  * @module
  */
 import { toWorld, type View } from '../render/render';
-import { Weather, type WeatherMode } from './weather';
+import { Weather, type WeatherLevels, type WeatherMode } from './weather';
 import { Painter2D, type Light, type Painter, type RGBA, type ShapeBatch } from './painter';
 import type { GLPainter } from './backdropgl';
 import type { Soundscape } from '../audio/sound';
@@ -190,67 +190,77 @@ class Flock {
     this.birds = Array.from({ length: n }, () => ({ x: cx + (this.rnd() - 0.5) * 220, y: 150 + this.rnd() * 120, vx: 45 + this.rnd() * 20, vy: (this.rnd() - 0.5) * 10, flap: this.rnd() * 6.28, size: 0.8 + this.rnd() * 0.5 }));
   }
 
+  /** The flocking force on a bird (reused: no garbage). */
+  private readonly force = { x: 0, y: 0 };
+
   /** One step of dt s; u0…u1 the units in view across, the sky's band top…bottom down. */
   step(dt: number, u0: number, u1: number, top: number, bottom: number) {
-    // (plain scalars throughout: this runs for every pair of birds every frame, and array
-    // destructuring here made megabytes of garbage a second)
-    const B = this.birds;
-    const SEP = 24;
-    const ALIGN = 70;
-    const COH = 95;
-    for (const b of B) {
-      let sx = 0, sy = 0, ax = 0, ay = 0, cx = 0, cy = 0, na = 0, nc = 0;
-      for (const o of B) {
-        if (o === b) continue;
-        const dx = o.x - b.x;
-        const dy = o.y - b.y;
-        const d = Math.sqrt(dx * dx + dy * dy);
-        if (d < SEP && d > 0) {
-          sx -= dx / d / d;
-          sy -= dy / d / d;
-        }
-        if (d < ALIGN) {
-          ax += o.vx;
-          ay += o.vy;
-          na++;
-        }
-        if (d < COH) {
-          cx += o.x;
-          cy += o.y;
-          nc++;
-        }
-      }
-      let fx = sx * 1800; // separation
-      let fy = sy * 1800;
-      if (na) {
-        fx += (ax / na - b.vx) * 0.9; // alignment
-        fy += (ay / na - b.vy) * 0.9;
-      }
-      if (nc) {
-        fx += (cx / nc - b.x) * 0.35; // cohesion
-        fy += (cy / nc - b.y) * 0.35;
-      }
+    for (const b of this.birds) {
+      const f = this.flocking(b);
       // stay in the sky's band (a soft wall), and wander
-      if (b.y < top) fy += (top - b.y) * 2;
-      if (b.y > bottom) fy -= (b.y - bottom) * 2;
-      fx += (this.rnd() - 0.5) * 30;
-      fy += (this.rnd() - 0.5) * 30;
-      b.vx += fx * dt;
-      b.vy += fy * dt;
+      if (b.y < top) f.y += (top - b.y) * 2;
+      if (b.y > bottom) f.y -= (b.y - bottom) * 2;
+      f.x += (this.rnd() - 0.5) * 30;
+      f.y += (this.rnd() - 0.5) * 30;
+      b.vx += f.x * dt;
+      b.vy += f.y * dt;
       const v = Math.sqrt(b.vx * b.vx + b.vy * b.vy) || 1;
       const k = v > 85 ? 85 / v : v < 38 ? 38 / v : 1;
       b.vx *= k;
       b.vy *= k * (1 - 1.5 * dt); // (birds fly level more than not)
     }
-    for (const b of B) {
-      b.x += b.vx * dt;
-      b.y += b.vy * dt;
-      b.flap += dt * (9 + Math.abs(b.vy) * 0.1);
-      // round the view sideways: out on one side, in on the other
-      const span = u1 - u0 + 160;
-      if (b.x > u1 + 80) b.x -= span;
-      if (b.x < u0 - 80) b.x += span;
+    for (const b of this.birds) this.fly(b, dt, u0, u1);
+  }
+
+  /**
+   * Separation from birds within 24 units, alignment with those within 70, cohesion with those
+   * within 95. (Plain scalars: this runs for every pair of birds every frame, and array
+   * destructuring here made megabytes of garbage a second.)
+   */
+  private flocking(b: Bird): { x: number; y: number } {
+    let sx = 0, sy = 0, ax = 0, ay = 0, cx = 0, cy = 0, na = 0, nc = 0;
+    for (const o of this.birds) {
+      if (o === b) continue;
+      const dx = o.x - b.x;
+      const dy = o.y - b.y;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      if (d < 24 && d > 0) {
+        sx -= dx / d / d;
+        sy -= dy / d / d;
+      }
+      if (d < 70) {
+        ax += o.vx;
+        ay += o.vy;
+        na++;
+      }
+      if (d < 95) {
+        cx += o.x;
+        cy += o.y;
+        nc++;
+      }
     }
+    const f = this.force;
+    f.x = sx * 1800; // separation
+    f.y = sy * 1800;
+    if (na) {
+      f.x += (ax / na - b.vx) * 0.9; // alignment
+      f.y += (ay / na - b.vy) * 0.9;
+    }
+    if (nc) {
+      f.x += (cx / nc - b.x) * 0.35; // cohesion
+      f.y += (cy / nc - b.y) * 0.35;
+    }
+    return f;
+  }
+
+  /** A bird moved on, its wings beating, round the view sideways (out on one side, in on the other). */
+  private fly(b: Bird, dt: number, u0: number, u1: number) {
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+    b.flap += dt * (9 + Math.abs(b.vy) * 0.1);
+    const span = u1 - u0 + 160;
+    if (b.x > u1 + 80) b.x -= span;
+    if (b.x < u0 - 80) b.x += span;
   }
 }
 
@@ -477,28 +487,35 @@ function buildings(c: CanvasRenderingContext2D, w: number, h: number, seed: numb
   // (glowOnly: just the windows lit at night, in the same places: the same random draws, nothing else painted)
   const rnd = seeded(seed);
   const night = seeded(seed + 1000); // which windows are lit at night
-  let x = 0;
-  while (x < w) {
-    const bw = Math.min(40 + rnd() * 70, w - x);
-    const bh = h * (1 - top) * (0.35 + 0.65 * rnd());
-    const y = h - bh;
-    c.fillStyle = color;
-    if (!glowOnly) c.fillRect(x, y, bw, bh);
-    if (rnd() < 0.3 && !glowOnly) c.fillRect(x + bw * 0.4, y - 18, 3, 18);
-    for (let wy = y + 10; wy < h - 12; wy += lit ? 16 : 22)
-      for (let wx = x + 7; wx < x + bw - 10; wx += lit ? 13 : 17) {
-        const day = lit ? rnd() : 1;
-        if (glowOnly) {
-          if (night() < (lit ? 0.45 : 0.25)) {
-            c.fillStyle = lit ? 'rgba(255,214,120,0.95)' : 'rgba(255,220,150,0.7)';
-            c.fillRect(wx, wy, lit ? 6 : 4, lit ? 8 : 5);
-          }
-        } else if (lit) {
-          c.fillStyle = day < 0.35 ? 'rgba(255,233,160,0.85)' : 'rgba(225,232,240,0.45)';
-          c.fillRect(wx, wy, 6, 8);
-        }
-      }
+  for (let x = 0; x < w; ) {
+    const bw = building(c, { x, w, h, color, top, lit, glowOnly, rnd, night });
     x += bw + 2 + rnd() * 10;
+  }
+}
+
+/** One building at x (its width returned) with an aerial now and then, and its windows. */
+function building(c: CanvasRenderingContext2D, o: { x: number; w: number; h: number; color: string; top: number; lit: boolean; glowOnly: boolean; rnd: () => number; night: () => number }): number {
+  const { x, h, rnd, glowOnly } = o;
+  const bw = Math.min(40 + rnd() * 70, o.w - x);
+  const bh = h * (1 - o.top) * (0.35 + 0.65 * rnd());
+  const y = h - bh;
+  c.fillStyle = o.color;
+  if (!glowOnly) c.fillRect(x, y, bw, bh);
+  if (rnd() < 0.3 && !glowOnly) c.fillRect(x + bw * 0.4, y - 18, 3, 18);
+  for (let wy = y + 10; wy < h - 12; wy += o.lit ? 16 : 22) for (let wx = x + 7; wx < x + bw - 10; wx += o.lit ? 13 : 17) windowAt(c, wx, wy, o);
+  return bw;
+}
+
+/** A window: by day (lit buildings) bright or pale; at night (glowOnly) lit or dark. The same random draws either way. */
+function windowAt(c: CanvasRenderingContext2D, wx: number, wy: number, { lit, glowOnly, rnd, night }: { lit: boolean; glowOnly: boolean; rnd: () => number; night: () => number }) {
+  const day = lit ? rnd() : 1;
+  if (glowOnly) {
+    if (night() >= (lit ? 0.45 : 0.25)) return;
+    c.fillStyle = lit ? 'rgba(255,214,120,0.95)' : 'rgba(255,220,150,0.7)';
+    c.fillRect(wx, wy, lit ? 6 : 4, lit ? 8 : 5);
+  } else if (lit) {
+    c.fillStyle = day < 0.35 ? 'rgba(255,233,160,0.85)' : 'rgba(225,232,240,0.45)';
+    c.fillRect(wx, wy, 6, 8);
   }
 }
 
@@ -581,21 +598,30 @@ export const SCENES = Object.entries(SCENE_DEFS).map(([id, s]) => ({ id, name: s
  * transparency to keep, else JPEG. Its shape too.
  */
 export async function imageFileToDataUrl(file: File, most = 2048): Promise<{ url: string; aspect: number }> {
-  const raw = await new Promise<string>((res, rej) => {
+  const raw = await readDataUrl(file);
+  const img = await loadImage(raw);
+  const [w0, h0] = [img.naturalWidth || 1000, img.naturalHeight || 750];
+  const k = Math.min(1, most / Math.max(w0, h0));
+  // kept as it is: a drawing (SVG), or one small enough
+  if (file.type === 'image/svg+xml' || /\.svg$/i.test(file.name) || (k === 1 && file.size < 1.5e6)) return { url: raw, aspect: h0 / w0 };
+  return shrunk(img, file.type, w0 * k, h0 * k);
+}
+
+function readDataUrl(file: File): Promise<string> {
+  return new Promise<string>((res, rej) => {
     const r = new FileReader();
     r.onload = () => res(String(r.result));
     r.onerror = () => rej(new Error(`could not read ${file.name}`));
     r.readAsDataURL(file);
   });
-  const img = await loadImage(raw);
-  const [w0, h0] = [img.naturalWidth || 1000, img.naturalHeight || 750];
-  if (file.type === 'image/svg+xml' || /\.svg$/i.test(file.name)) return { url: raw, aspect: h0 / w0 };
-  const k = Math.min(1, most / Math.max(w0, h0));
-  if (k === 1 && file.size < 1.5e6) return { url: raw, aspect: h0 / w0 };
+}
+
+/** An image redrawn at w × h: as a PNG if it may have transparency (PNG, WebP, GIF), else a JPEG. */
+function shrunk(img: HTMLImageElement, type: string, w: number, h: number): { url: string; aspect: number } {
   const cv = document.createElement('canvas');
-  [cv.width, cv.height] = [Math.round(w0 * k), Math.round(h0 * k)];
+  [cv.width, cv.height] = [Math.round(w), Math.round(h)];
   cv.getContext('2d')!.drawImage(img, 0, 0, cv.width, cv.height);
-  const png = file.type === 'image/png' || file.type === 'image/webp' || file.type === 'image/gif';
+  const png = ['image/png', 'image/webp', 'image/gif'].includes(type);
   return { url: cv.toDataURL(png ? 'image/png' : 'image/jpeg', 0.86), aspect: cv.height / cv.width };
 }
 
@@ -656,6 +682,39 @@ function overcast(c: CanvasRenderingContext2D, w: number, h: number, seed: numbe
     }
   }
   c.fill();
+}
+
+/** What a frame of the background is drawn with (Backdrop.frame). */
+interface Frame {
+  w: number;
+  h: number;
+  v: View;
+  /** Time since the last frame (s, at most 0.05), and now (s). */
+  dt: number;
+  secs: number;
+  dpr: number;
+  sceneId: string;
+  scene: SceneDef | undefined;
+  /** Whether it moves; whether its sky turns with the time of day. */
+  anim: boolean;
+  turning: boolean;
+  hour: number;
+  dark: number;
+  warm: number;
+  /** Whether weather is falling or clouding it now. */
+  wet: boolean;
+  lightOf: (cloud: boolean) => Light | null;
+}
+
+/** How quiet the weather makes birds and crickets, 1 (as ever) to 0: they fall quiet in the rain, hail and snow. */
+function hushOf(wx: WeatherLevels | null): number {
+  return wx ? Math.max(0, 1 - 1.6 * (wx.rain + wx.hail) - 1.2 * wx.snow) : 1;
+}
+
+/** The weather heard: rain, hail, and the wind under the clouds; none without weather. */
+function weatherSounds(wx: WeatherLevels | null): Pick<Soundscape, 'rain' | 'hail' | 'wind'> {
+  if (!wx) return { rain: 0, hail: 0, wind: 0 };
+  return { rain: wx.rain, hail: wx.hail, wind: Math.max(0, wx.wind - 0.15) * wx.cover };
 }
 
 /** Where the weather goes among the layers (distances): its clouds, the bolt, and the rain, hail and snow far and near. */
@@ -751,6 +810,32 @@ export class Backdrop {
    * Whether there was anything to paint.
    */
   private render(p: Painter, w: number, h: number, v: View): boolean {
+    const f = this.frame(w, h, v);
+    const items: Item[] = [];
+    this.skyItems(f, items);
+    this.sceneryItems(f, items);
+    this.birdItems(f, items);
+    if (f.wet) this.weatherItems(items, v, w, h, f.dt, f.dark);
+    this.imageItems(f, items);
+    if (!items.length) return false;
+    p.begin(w, h); // the layers at full strength, then the whole at its strength
+    items.sort((x, y) => y.depth - x.depth || x.k - y.k);
+    for (const it of items) it.run(p);
+    // lightning: a flash over everything
+    if (f.wet && this.weather.flash > 0.01) p.fill([232, 238, 255, 1], 0.28 * this.weather.flash);
+    p.end(this.state.opacity);
+    return true;
+  }
+
+  /** A turning sky (and its shooting stars moving on); the night scene's own twinkling and shooting stars, just in front of it. */
+  private skyItems(f: Frame, items: Item[]) {
+    if (f.turning) items.push(this.skyItem(f));
+    if (f.anim && f.dark > 0.3) this.stepMeteor(f.w, f.h, f.dt);
+    if (f.anim && !f.turning && f.dark > 0.3) items.push({ depth: Infinity, k: 0.5, run: (q) => q.shapes((b) => this.nightSky(b, f.w, f.h, f.dark)) });
+  }
+
+  /** What this frame is drawn with: the time passed, the scene, the time of day, the weather (stepped on), the light. */
+  private frame(w: number, h: number, v: View): Frame {
     const s = this.state;
     const now = performance.now();
     const dt = Math.min(0.05, Math.max(0, (now - this.lastDraw) / 1000));
@@ -762,93 +847,101 @@ export class Backdrop {
     const hour = this.hour;
     const dark = turning ? darkness(hour) : sceneId === 'night' ? 1 : 0;
     const warm = turning ? warmth(hour) : 0;
-    const dpr = window.devicePixelRatio || 1;
-    const secs = now / 1000;
-    // the weather: where the scene has it and it is animated
-    const weatherOn = anim && !!scene?.weather;
-    const wx = this.weather;
-    if (weatherOn) wx.step(dt, s.anim.weather);
-    else wx.clear();
-    const wet = weatherOn && wx.active;
-    // the light the scenery is in (null: as it is): the time of day, the weather, lying snow
-    const lightOf = (cloud: boolean): Light | null =>
-      turning || wet ? { warm, gloom: wet ? wx.now.gloom : 0, cloud: cloud && wet ? wx.now.cover : 0, snow: !cloud && wet ? wx.settled : 0, dark } : null;
-    const items: Item[] = [];
+    const wet = this.stepWeather(anim && !!scene?.weather, dt);
+    return { w, h, v, dt, secs: now / 1000, dpr: window.devicePixelRatio || 1, sceneId, scene, anim, turning, hour, dark, warm, wet, lightOf: this.lighting(turning, wet, warm, dark) };
+  }
 
-    if (turning)
+  /** The weather stepped on where the scene has it and moves (else cleared); whether there is weather now. */
+  private stepWeather(on: boolean, dt: number): boolean {
+    if (on) this.weather.step(dt, this.state.anim.weather);
+    else this.weather.clear();
+    return on && this.weather.active;
+  }
+
+  /** The light the scenery is in (null: as it is): the time of day, the weather, lying snow (none on clouds). */
+  private lighting(turning: boolean, wet: boolean, warm: number, dark: number): (cloud: boolean) => Light | null {
+    const wx = this.weather;
+    return (cloud) => (turning || wet ? { warm, gloom: wet ? wx.now.gloom : 0, cloud: cloud && wet ? wx.now.cover : 0, snow: !cloud && wet ? wx.settled : 0, dark } : null);
+  }
+
+  /** The sky itself, then (in front) its stars, the sun or moon, shooting stars. */
+  private skyItem(f: Frame): Item {
+    const { w, h, hour, dark } = f;
+    return {
+      depth: Infinity,
+      k: -1,
+      run: (p) => {
+        const [top, mid, low] = skyAt(hour).map(rgbOf);
+        p.fill([[0, top], [0.55, mid], [1, low]]);
+        if (dark > 0.02) p.screen(this.starCanvas(w, h), { alpha: dark });
+        p.shapes((b) => {
+          this.sunMoon(b, w, h, hour);
+          if (dark > 0.3) this.nightSky(b, w, h, dark);
+        });
+      },
+    };
+  }
+
+  /** The scene's layers, each at its distance (its sky left out under a turning sky). */
+  private sceneryItems(f: Frame, items: Item[]) {
+    f.scene?.layers.forEach((layer, i) => {
+      if (f.turning && layer.sky) return; // the moving sky above stands in for it
+      const z = layer.depth ?? Infinity;
+      if (Number.isFinite(z)) items.push(this.tileItem(f, layer, i, z));
+      else items.push({ depth: z, k: i, run: (p) => p.screen(this.sceneCanvas(f.sceneId, i, f.w, f.h, f.dpr)) }); // infinitely far: the screen
+    });
+  }
+
+  /**
+   * A scene layer at distance z, in the scene's own space: its tile placed in the world like an
+   * image at that distance (so it pans by 1/z and zooms by (s/s₀)^(1/z)), repeating across, its
+   * ground running on below; drifting if it does, lit, its windows glowing by night.
+   */
+  private tileItem(f: Frame, layer: SceneLayer, i: number, z: number): Item {
+    const r = layerRect(sceneTile(z), f.v, f.w, f.h);
+    const unit = r.w / TILE_W;
+    if (f.anim && layer.drift) r.x += ((f.secs * layer.drift) % TILE_W) * unit; // drifting along
+    const res = tileRes(unit, f.dpr);
+    const glows = f.anim && !!layer.glow && f.dark > 0.02;
+    return {
+      depth: z,
+      k: i,
+      run: (p) =>
+        p.tile(this.sceneCanvas(f.sceneId, i, TILE_W, TILE_H, res), r.x, r.y, r.w, r.h, {
+          below: layer.below ? rgbOf(layer.below) : null,
+          light: f.lightOf(!!layer.drift), // (the scene's clouds: greyed as the sky clouds over)
+          // lit windows: over its darkening, as bright as it is dark (and under anything nearer)
+          glow: glows ? { src: this.sceneCanvas(f.sceneId, -1 - i, TILE_W, TILE_H, res, layer.glow), amount: f.dark } : null,
+        }),
+    };
+  }
+
+  /** Birds by day, flying at their distance in the scene's space (sheltering from the rain, hail and snow). */
+  private birdItems(f: Frame, items: Item[]) {
+    const n = this.weather.now;
+    const shelter = f.wet ? Math.min(1, 1.6 * (n.rain + n.hail) + 1.1 * n.snow) : 0;
+    if (!f.anim || !f.scene?.birds || !this.state.anim.birds || f.dark >= 0.9 || shelter >= 0.98) return;
+    const birds = this.stepBirds(f.v, f.w, f.h, f.dt);
+    const ink: RGBA = [38, 42, 52, 0.85 * (1 - f.dark) * (1 - shelter)];
+    items.push({ depth: BIRD_DEPTH, k: 1000, run: (p) => p.shapes((b) => birds.forEach((l) => b.line(l.pts, l.width, ink))) });
+  }
+
+  /** A custom background's images, each at its distance, in the scenery's light (the first in the editor's list on top at its distance). */
+  private imageItems(f: Frame, items: Item[]) {
+    const s = this.state;
+    if (s.kind !== 'custom') return;
+    s.layers.forEach((l, n) => {
+      const img = this.images.get(l.image);
+      if (!img) return;
       items.push({
-        depth: Infinity,
-        k: -1,
+        depth: l.depth ?? Infinity,
+        k: 2000 + (s.layers.length - 1 - n),
         run: (p) => {
-          // the sky itself, then (in front) its stars, the sun or moon, shooting stars
-          const [top, mid, low] = skyAt(hour).map(rgbOf);
-          p.fill([[0, top], [0.55, mid], [1, low]]);
-          if (dark > 0.02) p.screen(this.starCanvas(w, h), { alpha: dark });
-          p.shapes((b) => {
-            this.sunMoon(b, w, h, hour);
-            if (dark > 0.3) this.nightSky(b, w, h, dark);
-          });
+          const r = layerRect(l, f.v, f.w, f.h);
+          p.image(img, r.x, r.y, r.w, r.h, { light: f.lightOf(false) });
         },
       });
-    if (anim && dark > 0.3) this.stepMeteor(w, h, dt);
-    scene?.layers.forEach((layer, i) => {
-      const z = layer.depth ?? Infinity;
-      if (turning && layer.sky) return; // the moving sky above stands in for it
-      if (!Number.isFinite(z)) {
-        items.push({ depth: z, k: i, run: (p) => p.screen(this.sceneCanvas(sceneId, i, w, h, dpr)) }); // infinitely far: the screen
-        return;
-      }
-      // in the scene's own space: its tile placed in the world like an image at that distance
-      // (so it pans by 1/z and zooms by (s/s₀)^(1/z)), repeating across, its ground running on below
-      const r = layerRect(sceneTile(z), v, w, h);
-      const unit = r.w / TILE_W;
-      if (anim && layer.drift) r.x += ((secs * layer.drift) % TILE_W) * unit; // drifting along
-      const res = tileRes(unit, dpr);
-      items.push({
-        depth: z,
-        k: i,
-        run: (p) =>
-          p.tile(this.sceneCanvas(sceneId, i, TILE_W, TILE_H, res), r.x, r.y, r.w, r.h, {
-            below: layer.below ? rgbOf(layer.below) : null,
-            light: lightOf(!!layer.drift), // (the scene's clouds: greyed as the sky clouds over)
-            // lit windows: over its darkening, as bright as it is dark (and under anything nearer)
-            glow: anim && layer.glow && dark > 0.02 ? { src: this.sceneCanvas(sceneId, -1 - i, TILE_W, TILE_H, res, layer.glow), amount: dark } : null,
-          }),
-      });
     });
-    // the night scene's sky: twinkling and shooting stars, just in front of it
-    if (anim && !turning && dark > 0.3) items.push({ depth: Infinity, k: 0.5, run: (p) => p.shapes((b) => this.nightSky(b, w, h, dark)) });
-    // birds by day, flying at their distance in the scene's space (sheltering from the rain, hail and snow)
-    const shelter = wet ? Math.min(1, 1.6 * (wx.now.rain + wx.now.hail) + 1.1 * wx.now.snow) : 0;
-    if (anim && scene?.birds && s.anim.birds && dark < 0.9 && shelter < 0.98) {
-      const birds = this.stepBirds(v, w, h, dt);
-      const light = (1 - dark) * (1 - shelter);
-      const ink: RGBA = [38, 42, 52, 0.85 * light];
-      items.push({ depth: BIRD_DEPTH, k: 1000, run: (p) => p.shapes((b) => birds.forEach((l) => b.line(l.pts, l.width, ink))) });
-    }
-    if (wet) this.weatherItems(items, v, w, h, dt, dark);
-    if (s.kind === 'custom')
-      s.layers.forEach((l, n) => {
-        const img = this.images.get(l.image);
-        if (!img) return;
-        items.push({
-          depth: l.depth ?? Infinity,
-          k: 2000 + (s.layers.length - 1 - n), // first in the editor's list: on top of the others at its distance
-          run: (p) => {
-            const r = layerRect(l, v, w, h);
-            p.image(img, r.x, r.y, r.w, r.h, { light: lightOf(false) }); // in the same light as the scenery
-          },
-        });
-      });
-    if (!items.length) return false;
-
-    p.begin(w, h); // the layers at full strength, then the whole at its strength
-    items.sort((a, b) => b.depth - a.depth || a.k - b.k);
-    for (const it of items) it.run(p);
-    // lightning: a flash over everything
-    if (wet && wx.flash > 0.01) p.fill([232, 238, 255, 1], 0.28 * wx.flash);
-    p.end(s.opacity);
-    return true;
   }
 
   /**
@@ -1027,25 +1120,26 @@ export class Backdrop {
     const id = s.kind === 'custom' ? s.base : s.kind;
     const scene = SCENE_DEFS[id];
     if (!scene?.sounds || !s.anim.on) return null;
-    const turning = !!scene.cycle;
-    const hour = this.hour;
-    // how much it is day (the night scene: night; the sunset: dusk), and the dawn chorus
-    const day = turning ? 1 - darkness(hour) : id === 'night' ? 0 : id === 'sunset' ? 0.5 : 1;
-    const dawn = turning ? Math.exp(-(((hour - 6.6) / 1.1) ** 2)) : 0;
+    const { day, dawn } = this.daylight(id, !!scene.cycle);
     const wx = scene.weather ? this.weather.now : null;
-    const hush = wx ? Math.max(0, 1 - 1.6 * (wx.rain + wx.hail) - 1.2 * wx.snow) : 1;
     const so = scene.sounds;
+    const creatures = (level: number | undefined, when: number, after = 1) => (level ?? 0) * when * hushOf(wx) * after;
     return {
-      rain: wx?.rain ?? 0,
-      hail: wx?.hail ?? 0,
-      wind: wx ? Math.max(0, wx.wind - 0.15) * wx.cover : 0,
+      ...weatherSounds(wx),
       breeze: so.breeze ?? 0,
-      birds: (so.birds ?? 0) * (s.anim.birds ? 1 : 0) * Math.min(1, day * (0.7 + 0.6 * dawn)) * hush,
-      crickets: (so.crickets ?? 0) * (1 - day) * hush * (wx ? 1 - Math.min(1, wx.snow * 2) : 1),
-      owls: (so.owls ?? 0) * (1 - day) * hush,
+      birds: creatures(so.birds, (s.anim.birds ? 1 : 0) * Math.min(1, day * (0.7 + 0.6 * dawn))),
+      crickets: creatures(so.crickets, 1 - day, wx ? 1 - Math.min(1, wx.snow * 2) : 1),
+      owls: creatures(so.owls, 1 - day),
       stream: so.stream ?? 0,
       traffic: (so.traffic ?? 0) * (0.4 + 0.6 * day),
     };
+  }
+
+  /** How much it is day (the night scene: night; the sunset: dusk), and the dawn chorus (for a turning sky). */
+  private daylight(id: string, turning: boolean): { day: number; dawn: number } {
+    if (!turning) return { day: id === 'night' ? 0 : id === 'sunset' ? 0.5 : 1, dawn: 0 };
+    const hour = this.hour;
+    return { day: 1 - darkness(hour), dawn: Math.exp(-(((hour - 6.6) / 1.1) ** 2)) };
   }
 
   /** The time of day now (hours, 0–24). */

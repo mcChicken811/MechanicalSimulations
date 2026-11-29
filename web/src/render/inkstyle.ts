@@ -44,29 +44,44 @@ const LETTERING: Record<InkStyleName, string> = {
 // ---- colours ----
 let parser: CanvasRenderingContext2D | null = null;
 const parsed = new Map<string, RGBA>();
+/** A colour in one CSS notation (lower case, its numbers given), or null if it is another. */
+type ColorParser = (t: string, n: number[]) => RGBA | null;
+
+/** hsl(h, s%, l%[, a]) as red, green, blue. */
+function hsl(n: number[]): RGBA {
+  const [h, S, L] = [((n[0] % 360) + 360) % 360, n[1] / 100, n[2] / 100];
+  const k = (m: number) => (m + h / 30) % 12;
+  const a = S * Math.min(L, 1 - L);
+  const f = (m: number) => 255 * (L - a * Math.max(-1, Math.min(k(m) - 3, 9 - k(m), 1)));
+  return [f(0), f(8), f(4), n[3] ?? 1];
+}
+
+const COLOR_PARSERS: ColorParser[] = [
+  (t) => (/^#[0-9a-f]{6}$/.test(t) ? [parseInt(t.slice(1, 3), 16), parseInt(t.slice(3, 5), 16), parseInt(t.slice(5, 7), 16), 1] : null),
+  (t) => (/^#[0-9a-f]{3}$/.test(t) ? ([1, 2, 3].map((i) => parseInt(t[i] + t[i], 16)).concat(1) as RGBA) : null),
+  (t, n) => (t.startsWith('rgb') && n.length >= 3 ? [n[0], n[1], n[2], n[3] ?? 1] : null),
+  (t, n) => (t.startsWith('hsl') && n.length >= 3 ? hsl(n) : null),
+];
+
+/** A colour by name: as the browser reads it (black without a page). */
+function namedColor(c: string): RGBA {
+  if (typeof document === 'undefined') return [0, 0, 0, 1];
+  parser ??= document.createElement('canvas').getContext('2d')!;
+  parser.fillStyle = '#000';
+  parser.fillStyle = c;
+  const read = String(parser.fillStyle);
+  return read === c ? [0, 0, 0, 1] : parseColor(read); // (a page that keeps the name as it is: black, not a loop)
+}
+
 /** Any CSS colour as red, green, blue (0–255) and alpha (0–1). */
 export function parseColor(c: string): RGBA {
-  let v = parsed.get(c);
-  if (v) return v;
+  const known = parsed.get(c);
+  if (known) return known;
   const t = c.trim().toLowerCase();
   const n = t.match(/-?[\d.]+/g)?.map(Number) ?? [];
-  if (/^#[0-9a-f]{6}$/.test(t)) v = [parseInt(t.slice(1, 3), 16), parseInt(t.slice(3, 5), 16), parseInt(t.slice(5, 7), 16), 1];
-  else if (/^#[0-9a-f]{3}$/.test(t)) v = [1, 2, 3].map((i) => parseInt(t[i] + t[i], 16)).concat(1) as RGBA;
-  else if (t.startsWith('rgb') && n.length >= 3) v = [n[0], n[1], n[2], n[3] ?? 1];
-  else if (t.startsWith('hsl') && n.length >= 3) {
-    // hsl(h, s%, l%[, a])
-    const [h, S, L] = [((n[0] % 360) + 360) % 360, n[1] / 100, n[2] / 100];
-    const k = (m: number) => (m + h / 30) % 12;
-    const a = S * Math.min(L, 1 - L);
-    const f = (m: number) => 255 * (L - a * Math.max(-1, Math.min(k(m) - 3, 9 - k(m), 1)));
-    v = [f(0), f(8), f(4), n[3] ?? 1];
-  } else if (typeof document !== 'undefined') {
-    // a colour by name: as the browser reads it
-    parser ??= document.createElement('canvas').getContext('2d')!;
-    parser.fillStyle = '#000';
-    parser.fillStyle = c;
-    v = parseColor(String(parser.fillStyle));
-  } else v = [0, 0, 0, 1];
+  let v: RGBA | null = null;
+  for (const p of COLOR_PARSERS) if ((v = p(t, n))) break;
+  v ??= namedColor(c);
   if (parsed.size > 4000) parsed.clear();
   parsed.set(c, v);
   return v;
@@ -90,12 +105,15 @@ export function reink(c: string, use: Use, ink: InkStyleName, G: RGBA, seeThroug
   const o = parseColor(c);
   const a = o[3];
   const { L } = lightness(o);
-  const d = 1 - L;
   const K = ink === 'blueprint' ? BLUEPRINT_INK : GRAPHITE;
   // a highlight, or a faint tint: in the ink (a light one, lightening, stays the paper's)
   if ((seeThrough || a < 0.6) && L < 0.75) return { color: css(K, a), hatch: 0 };
-  if (use === 'line' || d > 0.72 || a < 0.6) return { color: css(mix(K, G, Math.min(0.95, L * L * L)), a), hatch: 0 }; // dark → ink, white (a halo) → paper
-  // a body: the paper, washed a little with ink (and in pencil, hatched), the darker the more
+  if (use === 'line' || 1 - L > 0.72 || a < 0.6) return { color: css(mix(K, G, Math.min(0.95, L * L * L)), a), hatch: 0 }; // dark → ink, white (a halo) → paper
+  return bodyInk(ink, K, G, 1 - L, a);
+}
+
+/** A body in a style: the paper, washed a little with ink (and in pencil, hatched), the darker (d) the more. */
+function bodyInk(ink: InkStyleName, K: RGBA, G: RGBA, d: number, a: number): { color: string; hatch: number } {
   const base = ink === 'blueprint' ? mix(G, K, 0.1 + 0.32 * d) : mix(G, K, 0.05 + 0.2 * d);
   return { color: css(base, a), hatch: ink === 'sketch' && d > 0.15 ? 0.1 + 0.35 * d : 0 };
 }

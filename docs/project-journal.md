@@ -170,6 +170,10 @@ Research conclusions, measurements, and things learned about the physics or the 
 
 ## Bugs resolved
 
+**29 Nov · Blockly missing beside the built page** — two block-program browser tests failed: the build copied `vendor/` relative to `web/` instead of the build's root (`src/`), so it landed outside `dist/`. Fixed by resolving the output folder against the root.
+
+**29 Nov · `parseColor` looping on a colour name** — found by the new drawing tests in jsdom, which keeps a named colour as given: reading it back sent `parseColor` round for ever. A name read back unchanged is now black.
+
 Each bug with its symptom, its cause and the fix.
 
 **29 Nov · The cursor vanished on Play, and sometimes went back to the system's arrow**
@@ -365,6 +369,16 @@ Each bug with its symptom, its cause and the fix.
 ## Change log
 
 ### Saturday 29 November: chips and training
+
+**16:10 · CRAP under 10 in the drawing, the backgrounds, the sound, the workers and the headless app** → [docs/code-structure.md](code-structure.md)
+- Drawing (`render/`): `drawScene` (46) into the paper, the machine, the part being drawn (a drawer per kind), the overlays (a list, each drawing what the scene has of it) and the cursor's label; each part's drawing split the same way: joints and rails (a function per kind of rail), gears (the tooth phases as a `ToothPhases` class, breadth first), housings, propellers, chips and wires, dimensions (one per kind, and the text hit by a table), heat, the grid and scale bar, the ground line, the ghost; colours parsed by a list of parsers. Checked against the drawing before: a fingerprint of every call made on a recording canvas, for every example in every style, still and running, with every selection, preview and overlay (over 900 scenes), identical throughout.
+- Union–find was written out three times (the derivation's groups, the drawing's join colours and its hatching): now one `mechanics/UnionFind`.
+- Backgrounds (`background/`): `Backdrop.render` (29) into the frame (time, scene, daylight, weather stepped, light) and an item list per kind of layer (sky, scenery, birds, weather, images); the soundscape, the flock, the city's buildings and windows, the weather's step and its falls (each kind's numbers far and near as a table) likewise. Checked the same way, every scene at four times of day in every weather over 30 frames, with seeded randomness: identical.
+- Sound: `SoundEngine.cue` (42) a table of cues on a small voice interface; the machine's and the background's sounds into a method per group. Tested on a fake audio context (`testing/audio.ts`).
+- The workers' logic moved into classes that tests can drive (`ChipWorkerCore` with its `NetworkGuard`, `AssistWorkerCore`); the worker files only wire them. The headless app's commands are `headless/commands.ts`, tested with what they read and write in memory. In `main.ts`, putting a policy on a chip split (`policyMisfit`, `adoptRunDesign`), undo kept where it was.
+- Bugs found: a colour name the page keeps as it is (as jsdom does) sent `parseColor` round in a loop, now black; a status light's colours read before the module that defines them had loaded (a cycle), now read when drawn.
+- Test helpers in `web/src/testing/`: a recording canvas, a fake audio context, scenes and backgrounds to draw. The equation-tables test given 60 s (it ran past 5 s under coverage).
+- Tests: 407 unit (from 382), 68 in the browser, 123 Python.
 
 **15:40 · Blockly beside the built page again** 
 - Found by the browser tests (two block-program tests failing): since 14:30 the build copied `vendor/` relative to `web/` rather than to the build's root (`src/`), so `npm run build` put Pyodide and Blockly in a `dist/vendor/` above `web/`, and a page opened from disk found no Blockly beside it. The coverage build passed because it names its output folder in full. The copy now resolves the output folder against the build's root; the stray folder was removed.

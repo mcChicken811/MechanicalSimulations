@@ -54,54 +54,64 @@ export function dimNormal(pa: Vec, pb: Vec): Vec {
 export const DIM_OFFSET_PX = 20;
 
 export function dimGeom(v: View, s: DimScene, d: DDimension): DimGeom | null {
-  const has = (id: number) => s.design.points.some((p) => p.id === id);
-  const m = (x: number, pre = '') => (digits: number) => `${pre}${x.toFixed(digits)} m`;
-  if (d.kind === 'point') {
-    if (!has(d.id)) return null;
-    const p = s.pos(d.id);
-    const sp = toScreen(v, p);
-    const at: Vec = d.dx !== undefined && d.dy !== undefined ? toScreen(v, [p[0] + d.dx, p[1] + d.dy]) : [sp[0] + 9, sp[1] + 8];
-    const far = Math.hypot(at[0] - sp[0], at[1] - sp[1]) > 18;
-    return {
-      lines: [],
-      faint: far ? [[sp, at]] : [],
-      heads: [],
-      text: { at, rot: 0, align: 'left', base: 'top', value: (digits) => `(${p[0].toFixed(digits)}, ${p[1].toFixed(digits)})` },
-    };
-  }
-  if (d.kind === 'link' || d.kind === 'spring') {
-    const seg = (d.kind === 'link' ? s.design.links : s.design.springs).find((x) => x.id === d.id);
-    if (!seg || !has(seg.a) || !has(seg.b)) return null;
-    const [pa, pb] = [s.pos(seg.a), s.pos(seg.b)];
-    const [A, B] = [toScreen(v, pa), toScreen(v, pb)];
-    if (Math.hypot(B[0] - A[0], B[1] - A[1]) < 4) return null;
-    const nw = dimNormal(pa, pb);
-    const [nx, ny] = [nw[0], -nw[1]]; // on screen
-    const off = d.offset !== undefined ? d.offset * v.scale : DIM_OFFSET_PX;
-    const sg = off >= 0 ? 1 : -1;
-    const [a2, b2]: [Vec, Vec] = [[A[0] + nx * off, A[1] + ny * off], [B[0] + nx * off, B[1] + ny * off]];
-    const ext = (P: Vec): [Vec, Vec] => [[P[0] + nx * sg * 5, P[1] + ny * sg * 5], [P[0] + nx * (off + sg * 4), P[1] + ny * (off + sg * 4)]];
-    let ang = Math.atan2(B[1] - A[1], B[0] - A[0]);
-    if (ang > Math.PI / 2) ang -= Math.PI; // keep the text upright
-    else if (ang < -Math.PI / 2) ang += Math.PI;
-    // the text sits on the line's outer side (above it when the line is above the part)
-    const textUp = ny * sg <= 0;
-    const len = Math.hypot(pb[0] - pa[0], pb[1] - pa[1]);
-    return {
-      lines: [[a2, b2]],
-      faint: Math.abs(off) > 6 ? [ext(A), ext(B)] : [],
-      heads: [[b2, a2], [a2, b2]],
-      text: {
-        at: [(a2[0] + b2[0]) / 2 + nx * sg * 2, (a2[1] + b2[1]) / 2 + ny * sg * 2],
-        rot: ang,
-        align: 'center',
-        base: textUp ? 'bottom' : 'top',
-        value: (digits) => `${d.kind === 'spring' ? 'ℓ ' : ''}${m(len)(digits)}`,
-      },
-    };
-  }
+  if (d.kind === 'point') return jointDim(v, s, d);
+  if (d.kind === 'link' || d.kind === 'spring') return lengthDim(v, s, d);
+  return radiusDim(v, s, d);
+}
+
+const hasJoint = (s: DimScene, id: number) => s.design.points.some((p) => p.id === id);
+
+/** A length or radius in metres, to a number of decimals. */
+const metres = (x: number, pre = '') => (digits: number) => `${pre}${x.toFixed(digits)} m`;
+
+/** A joint's position: (x, y) beside it, or where it was dragged to with a faint leader. */
+function jointDim(v: View, s: DimScene, d: DDimension): DimGeom | null {
+  if (!hasJoint(s, d.id)) return null;
+  const p = s.pos(d.id);
+  const sp = toScreen(v, p);
+  const at: Vec = d.dx !== undefined && d.dy !== undefined ? toScreen(v, [p[0] + d.dx, p[1] + d.dy]) : [sp[0] + 9, sp[1] + 8];
+  const far = Math.hypot(at[0] - sp[0], at[1] - sp[1]) > 18;
+  return { lines: [], faint: far ? [[sp, at]] : [], heads: [], text: { at, rot: 0, align: 'left', base: 'top', value: (digits) => `(${p[0].toFixed(digits)}, ${p[1].toFixed(digits)})` } };
+}
+
+/** A bar's or spring's length: a dimension line beside it, `offset` away, with extension lines and its value along it. */
+function lengthDim(v: View, s: DimScene, d: DDimension): DimGeom | null {
+  const seg = (d.kind === 'link' ? s.design.links : s.design.springs).find((x) => x.id === d.id);
+  if (!seg || !hasJoint(s, seg.a) || !hasJoint(s, seg.b)) return null;
+  const [pa, pb] = [s.pos(seg.a), s.pos(seg.b)];
+  const [A, B] = [toScreen(v, pa), toScreen(v, pb)];
+  if (Math.hypot(B[0] - A[0], B[1] - A[1]) < 4) return null;
+  const nw = dimNormal(pa, pb);
+  const [nx, ny] = [nw[0], -nw[1]]; // on screen
+  const off = d.offset !== undefined ? d.offset * v.scale : DIM_OFFSET_PX;
+  const sg = off >= 0 ? 1 : -1;
+  const [a2, b2]: [Vec, Vec] = [[A[0] + nx * off, A[1] + ny * off], [B[0] + nx * off, B[1] + ny * off]];
+  const ext = (P: Vec): [Vec, Vec] => [[P[0] + nx * sg * 5, P[1] + ny * sg * 5], [P[0] + nx * (off + sg * 4), P[1] + ny * (off + sg * 4)]];
+  const len = Math.hypot(pb[0] - pa[0], pb[1] - pa[1]);
+  return {
+    lines: [[a2, b2]],
+    faint: Math.abs(off) > 6 ? [ext(A), ext(B)] : [],
+    heads: [[b2, a2], [a2, b2]],
+    text: {
+      at: [(a2[0] + b2[0]) / 2 + nx * sg * 2, (a2[1] + b2[1]) / 2 + ny * sg * 2],
+      rot: upright(Math.atan2(B[1] - A[1], B[0] - A[0])),
+      align: 'center',
+      base: ny * sg <= 0 ? 'bottom' : 'top', // on the line's outer side (above it when the line is above the part)
+      value: (digits) => `${d.kind === 'spring' ? 'ℓ ' : ''}${metres(len)(digits)}`,
+    },
+  };
+}
+
+/** An angle turned by half a turn if need be, so text along it reads upright. */
+function upright(ang: number): number {
+  if (ang > Math.PI / 2) return ang - Math.PI;
+  return ang < -Math.PI / 2 ? ang + Math.PI : ang;
+}
+
+/** A gear's, wheel's or propeller's radius: an arrow from the centre to the rim, at the angle dragged to, with a leader out to the text. */
+function radiusDim(v: View, s: DimScene, d: DDimension): DimGeom | null {
   const g = s.design.gears.find((x) => x.id === d.id);
-  if (!g || !has(g.center)) return null;
+  if (!g || !hasJoint(s, g.center)) return null;
   const c = s.pos(g.center);
   // the angle chosen by dragging, else along a propeller's blade line, else up and to the right
   const a = d.angle ?? (g.propeller ? g.propeller.angle + s.gearAngle(g.id) : Math.PI / 4);
@@ -111,11 +121,11 @@ export function dimGeom(v: View, s: DimScene, d: DDimension): DimGeom | null {
   const T = toScreen(v, [c[0] + Math.max(dist, g.radius) * Math.cos(a), c[1] + Math.max(dist, g.radius) * Math.sin(a)]);
   const [ux, uy] = [Math.cos(a), -Math.sin(a)];
   return {
-    lines: [[C, E], ...(dist > g.radius ? ([[E, T]] as [Vec, Vec][]) : [])], // a leader out to the text
+    lines: [[C, E], ...(dist > g.radius ? ([[E, T]] as [Vec, Vec][]) : [])],
     faint: [],
     heads: [[C, E]],
     dot: C,
-    text: { at: [T[0] + ux * 6, T[1] + uy * 6], rot: 0, align: ux >= 0 ? 'left' : 'right', base: 'middle', value: m(g.radius, 'R ') },
+    text: { at: [T[0] + ux * 6, T[1] + uy * 6], rot: 0, align: ux >= 0 ? 'left' : 'right', base: 'middle', value: metres(g.radius, 'R ') },
   };
 }
 
@@ -129,18 +139,23 @@ export function dimensionAt(v: View, s: DimScene, sp: Vec, digits = 2): number |
   const list = s.design.dimensions ?? [];
   for (let k = list.length - 1; k >= 0; k--) {
     const g = dimGeom(v, s, list[k]);
-    if (!g) continue;
-    if (g.lines.some(([a, b]) => segmentDistanceScreen(sp, a, b) < 6)) return k;
-    // the text's box, in its own turned frame
-    const w = ctx.measureText(g.text.value(digits)).width;
-    const [dx, dy] = [sp[0] - g.text.at[0], sp[1] - g.text.at[1]];
-    const [u, vv] = [dx * Math.cos(g.text.rot) + dy * Math.sin(g.text.rot), -dx * Math.sin(g.text.rot) + dy * Math.cos(g.text.rot)];
-    const [x0, x1] = g.text.align === 'center' ? [-w / 2, w / 2] : g.text.align === 'left' ? [0, w] : [-w, 0];
-    const [y0, y1] = g.text.base === 'bottom' ? [-14, 0] : g.text.base === 'top' ? [0, 14] : [-7, 7];
-    if (u >= x0 - 4 && u <= x1 + 4 && vv >= y0 - 4 && vv <= y1 + 4) return k;
+    if (g && (g.lines.some(([a, b]) => segmentDistanceScreen(sp, a, b) < 6) || onText(g.text, ctx.measureText(g.text.value(digits)).width, sp))) return k;
   }
   return null;
 }
+
+/** Whether sp is on a dimension's text (`w` px wide), within 4 px, in the text's own turned frame. */
+function onText(t: DimGeom['text'], w: number, sp: Vec): boolean {
+  const [dx, dy] = [sp[0] - t.at[0], sp[1] - t.at[1]];
+  const [u, vv] = [dx * Math.cos(t.rot) + dy * Math.sin(t.rot), -dx * Math.sin(t.rot) + dy * Math.cos(t.rot)];
+  const [x0, x1] = TEXT_SPAN[t.align as 'center' | 'left' | 'right'](w);
+  const [y0, y1] = TEXT_RISE[t.base as 'bottom' | 'top' | 'middle'];
+  return u >= x0 - 4 && u <= x1 + 4 && vv >= y0 - 4 && vv <= y1 + 4;
+}
+
+/** A text's horizontal span from its anchor, by alignment; and its vertical (14 px tall), by baseline. */
+const TEXT_SPAN = { center: (w: number) => [-w / 2, w / 2], left: (w: number) => [0, w], right: (w: number) => [-w, 0] };
+const TEXT_RISE = { bottom: [-14, 0], top: [0, 14], middle: [-7, 7] };
 
 export function segmentDistanceScreen(p: Vec, a: Vec, b: Vec): number {
   const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
@@ -163,24 +178,28 @@ export function drawDimensions(ctx: CanvasRenderingContext2D, v: View, s: Scene,
   ctx.lineWidth = 1.2;
   for (const d of s.design.dimensions ?? []) {
     const g = dimGeom(v, s, d);
-    if (!g) continue;
-    ctx.globalAlpha = 0.6;
-    for (const [a, b] of g.faint) line(ctx, a, b);
-    ctx.globalAlpha = 1;
-    for (const [a, b] of g.lines) line(ctx, a, b);
-    for (const [a, b] of g.heads) dimHead(ctx, a, b);
-    if (g.dot) {
-      ctx.beginPath();
-      ctx.arc(g.dot[0], g.dot[1], 2, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.save();
-    ctx.translate(g.text.at[0], g.text.at[1]);
-    ctx.rotate(g.text.rot);
-    ctx.textAlign = g.text.align;
-    ctx.textBaseline = g.text.base;
-    haloText(ctx, g.text.value(digits), 0, g.text.base === 'bottom' ? -1 : g.text.base === 'top' ? 1 : 0);
-    ctx.restore();
+    if (g) drawDimension(ctx, g, digits);
   }
+  ctx.restore();
+}
+
+/** One dimension: its faint extension lines, its lines and arrowheads, the centre dot of a radius, and its value. */
+function drawDimension(ctx: CanvasRenderingContext2D, g: DimGeom, digits: number) {
+  ctx.globalAlpha = 0.6;
+  for (const [a, b] of g.faint) line(ctx, a, b);
+  ctx.globalAlpha = 1;
+  for (const [a, b] of g.lines) line(ctx, a, b);
+  for (const [a, b] of g.heads) dimHead(ctx, a, b);
+  if (g.dot) {
+    ctx.beginPath();
+    ctx.arc(g.dot[0], g.dot[1], 2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.save();
+  ctx.translate(g.text.at[0], g.text.at[1]);
+  ctx.rotate(g.text.rot);
+  ctx.textAlign = g.text.align;
+  ctx.textBaseline = g.text.base;
+  haloText(ctx, g.text.value(digits), 0, g.text.base === 'bottom' ? -1 : g.text.base === 'top' ? 1 : 0);
   ctx.restore();
 }
