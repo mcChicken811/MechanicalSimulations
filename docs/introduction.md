@@ -29,7 +29,7 @@
 | [code-style.md](code-style.md) | The coding style rules to follow in new and changed code. |
 | [project-journal.md](project-journal.md) | The project's history, newest first: key findings, bugs resolved with their causes, and every change by date. |
 | [refactoring-proposal.md](refactoring-proposal.md) | The plan that split `main.ts` and the other large modules into classes with one job each, and how far it has been carried out. |
-| [gpu-acceleration-design.md](gpu-acceleration-design.md) | The design for simulating large structures (bridges of thousands to millions of bars) with a GPU backend in a module of its own, and the GPU acceleration setting. Not yet built. |
+| [gpu-acceleration-design.md](gpu-acceleration-design.md) | The design for simulating large structures with a GPU backend and a GPU acceleration setting: built, then set aside as not worth it (kept on the branch `gpu-acceleration`), with the measurements that decided it. |
 | [eom-automation-report.md](eom-automation-report.md) | The research behind the automatic equations of motion: the method, the tools that use it, and how it was validated. |
 | `api/index.html` | The API reference: every module, class, function and type, generated from the code's doc comments. Run `npm run docs` first. |
 

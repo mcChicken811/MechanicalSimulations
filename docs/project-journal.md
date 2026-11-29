@@ -27,6 +27,15 @@ Contents: [At a glance](#at-a-glance) · [Key findings](#key-findings) · [Bugs 
 
 Research conclusions, measurements, and things learned about the physics or the platform that shaped the design.
 
+**28 Nov · Neither the GPU nor threads speed up the rigid simulator**
+- *GPU, one mechanism:* the whole RK4 step in one WebGPU workgroup (sines and cosines, the polynomial terms, the KKT matrix and its Gaussian elimination in workgroup memory, 200 steps a dispatch, no readback between): 109 µs a step for the Strandbeest leg against the CPU's 12, 1,029 against 546 for a 40-link ring, 2,621 against 1,190 for a 20-cell ladder. Many copies at once: 1.0, 28 and 137 µs per mechanism-step with 512 (12×, 20× and 8.7× the CPU).
+- *32-bit:* the state rounded to 32-bit after each 1 ms step: energy drift over 10 s 5 × 10⁻¹³ → 4 × 10⁻⁶ (simple pendulum), 2 × 10⁻⁹ → 10⁻⁴ (double pendulum), 6 × 10⁻¹⁰ → 6 × 10⁻⁶ (Strandbeest leg); constraint error 10⁻¹² → 10⁻⁷. The motion still looks right; the energy and integrator readouts would not.
+- *Threads:* from a file (how the app ships) neither Chrome nor WebKit gives shared memory; a message round trip to a worker is 12 µs (Chrome) or 33 µs (WebKit). Served with cross-origin isolation, a barrier costs 2 µs (sleeping) or 0.1–0.2 µs (spinning). The real simulator with its equations shared out to threads (Node, same results bit for bit): 40-link ring 1.53× (2 threads), 1.73× (4), 1.08× (8); 80-link ring 1.24×, 1.22×, 0.68×. The rest of a step is serial (42 % at 80 links, 18 % at 160), and each thread recomputes the sines and cosines its share needs.
+- *Size:* deriving and the equations grow about 14× and 7× per doubling of a ring (40 links: 0.5 s, 15,000 terms; 80: 6 s, 93,000; 160: 86 s, 630,000, 37 ms a step). And V8 needs seconds to optimise big generated code: the 80-link ring stepped in 43 ms after 1.5 s of running, 2.4 ms after 10 s.
+
+**28 Nov · The structure engine, as built on the branch `gpu-acceleration`**
+- A 99,999-element truss bridge ran in real time at 60 frames a second on the M2's GPU (0.61 ms step), and editing it held 60. Check on CPU: 32-bit on the GPU and 64-bit on the CPU agreed within 2–5 µm and 0.3–0.4 % in stress. It needed a second physics engine and its own UI, drawing and tests (about 4,000 lines); see [gpu-acceleration-design.md](gpu-acceleration-design.md#set-aside-why-this-path-is-not-worth-it) for why it was set aside.
+
 **28 Nov · Where a GPU pays off here, and where it does not**
 - *The mechanism simulator:* even a 40-link chain is only about 15,000 terms per evaluation, its 4 stages × 1,000 steps a second depend on each other, a step takes 5–50 µs against about 4 µs of GPU overhead per dispatch, and WGSL has no 64-bit floats. 75 % of its time is evaluating the equations (a quarter of it sines and cosines recomputed by each function), and big mechanisms run at half speed for their first seconds while V8 optimises the generated code.
 - *Large elastic structures:* a truss stepped explicitly, each node summing its bars, ran at 1.3 × 10⁸ bar-steps a second on one CPU thread and 3 × 10⁹ on the M2's GPU (WebGPU, Chromium, headed; headless falls back to a software adapter). The GPU wins from about 2,000 bars. In 32-bit, absolute positions lost 5 cm over a 31 km truss: store displacements instead.
@@ -256,6 +265,9 @@ Each bug with its symptom, its cause and the fix.
 ## Change log
 
 ### Friday 28 November: interface, files, backgrounds and rendering
+
+**22:55 · GPU acceleration set aside** → [docs/gpu-acceleration-design.md](gpu-acceleration-design.md#set-aside-why-this-path-is-not-worth-it)
+- The implementation (`baf98e7`: the structure engine on the CPU and the GPU) is moved off `main` to the branch `gpu-acceleration`; `main` is back at the design. Measured afterwards: the GPU is slower than the CPU for one rigid mechanism and its 32-bit floats too coarse for it; threads gain at most 1.7×, and nothing from a file, where there is no shared memory; the GPU's real gain was for elastic structures, a second engine outside the app's purpose. The single-thread speed-ups (shared sines and cosines, one function per stage, warming up before Play) remain open.
 
 **21:30 · GPU acceleration design: decisions taken** → [docs/gpu-acceleration-design.md](gpu-acceleration-design.md#decisions-taken)
 - The model is chosen per design, with Auto as the default: Mechanism for anything with gears, racks, motors, propellers, wheels, slider rails or the ground; Structure when the bars leave nothing free to move (Maxwell's count) or there are more than 60; Mechanism otherwise. Decided at Play from counts alone, with its reason shown; every example stays a mechanism.

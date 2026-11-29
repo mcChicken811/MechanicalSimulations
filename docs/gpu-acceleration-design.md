@@ -1,10 +1,30 @@
 # GPU acceleration: design
 
-*Design, 28 November 2026; revised the same day after a survey of industry practice, and the open decisions taken. Not yet built. See [Decisions taken](#decisions-taken).*
+*Design, 28 November 2026; revised the same day after a survey of industry practice, and the open decisions taken. Built the same day, then **set aside**: the implementation is kept on the branch `gpu-acceleration` (commit `baf98e7`), not on `main`. See [Set aside](#set-aside-why-this-path-is-not-worth-it) for why.*
 
 How to add GPU-accelerated simulation for large structures, such as a bridge of thousands to millions of beams, as a module of its own, with a setting that chooses between the GPU and the CPU. It covers what is accelerated and why, the modules and their interfaces, how a frame runs, the setting, precision and testing, and the order of the work.
 
-Contents: [What is accelerated, and why](#what-is-accelerated-and-why) · [Industry practice](#industry-practice) · [Principles](#principles) · [Overview](#overview) · [Modules](#modules) · [Interfaces](#interfaces) · [One frame](#one-frame) · [The model](#the-model) · [The setting](#the-setting) · [The design file](#the-design-file) · [Drawing](#drawing) · [Precision](#precision) · [Testing](#testing) · [Phases](#phases) · [Risks](#risks) · [Decisions taken](#decisions-taken)
+Contents: [Set aside](#set-aside-why-this-path-is-not-worth-it) · [What is accelerated, and why](#what-is-accelerated-and-why) · [Industry practice](#industry-practice) · [Principles](#principles) · [Overview](#overview) · [Modules](#modules) · [Interfaces](#interfaces) · [One frame](#one-frame) · [The model](#the-model) · [The setting](#the-setting) · [The design file](#the-design-file) · [Drawing](#drawing) · [Precision](#precision) · [Testing](#testing) · [Phases](#phases) · [Risks](#risks) · [Decisions taken](#decisions-taken)
+
+## Set aside: why this path is not worth it
+
+The design was built in full (phases 0 to 4) and works, and then the path was abandoned. Measured, both what it achieved and what it would cost; the figures are on the M2 unless noted, and the details are in the [project journal](project-journal.md)'s key findings for 28 November.
+
+**What was built** (branch `gpu-acceleration`, 55 source files, about 4,000 lines added): the model choice with Auto, the structure engine (truss bars, co-rotational beam-columns, springs, pins, rollers, clamps) with a 64-bit CPU backend and a WebGPU backend in `src/gpu/`, the GPU acceleration setting, mass scaling, linear statics, modes, Check on CPU, a truss-bridge generator, one-pass drawing and picking for large designs, three examples and their tests (237 unit, 54 in the browser). A 99,999-element bridge ran in real time at 60 frames a second on the GPU, and the GPU agreed with the CPU within micrometres.
+
+**Why it is not worth it:**
+
+1. **It does not accelerate this app's simulator.** Linkage Lab derives Lagrange's equations of rigid mechanisms and integrates them; the GPU's gain came only from a second, different engine (elastic finite elements, explicit, no equations derived). Measured for the rigid simulator itself:
+   - *One mechanism on the GPU is slower:* the whole RK4 step in one workgroup, nothing read back between steps, took 109 µs a step for the Strandbeest leg (CPU 12 µs, 9× slower), 1,029 µs for a 40-link ring (CPU 546 µs) and 2,621 µs for a 20-cell ladder (CPU 1,190 µs). A step is a chain of dependent stages with a dense solve: one GPU core at a lower clock, waiting at barriers.
+   - *32-bit is not enough for it:* rounding the state to 32-bit alone raised the energy drift over 10 s from 5 × 10⁻¹³ to 4 × 10⁻⁶ (simple pendulum) and from 2 × 10⁻⁹ to 10⁻⁴ (double pendulum), and the constraint error from 10⁻¹² to 10⁻⁷: the energy check and the integrator comparison, which the app shows, would read noise. WGSL has no 64-bit floats; emulating them costs 10–20×.
+   - *Only many copies at once gain* (8.7–20× per mechanism with 512 at once): a feature the app does not have.
+2. **Multi-threading the CPU does not either.** The app ships as one file opened from disk, where browsers give no shared memory (Chrome and WebKit, measured); threads could only message each other, at 12–33 µs a round trip. With shared memory (a served page) and the real simulator, its equations shared out bit for bit: a 40-link ring gained 1.53× with 2 threads and 1.73× with 4, an 80-link ring 1.24× and 1.22×, and 8 threads were slower than one. The KKT solve, the projection and the bookkeeping stay serial (42 % of an 80-link step), and each thread recomputes the sines and cosines its share needs.
+3. **The mechanisms it would matter for are not practical anyway.** Deriving grows about 14× and the equations about 7× for every doubling of a ring: 0.5 s and 15,000 terms at 40 links, 6 s and 93,000 at 80, 86 s and 630,000 at 160; 320 links would take about 20 minutes, 640 hours. Every example already runs in under a quarter of real time.
+4. **The cost is a second application inside this one.** A second physics model with its own UI (model choice, Structure block, inspector section, status lines), analyses, drawing paths (2D canvas, one-pass canvas, WebGPU canvas), asynchronous GPU readback, device loss and fallback, 32-bit results that need a 64-bit check, WebGPU only in recent browsers (Safari 26), and every existing tool and panel taught to tell a mechanism's run from a structure's (95 places read the run). That is more to maintain than the app's purpose, mechanisms, justifies.
+
+**What would be worth doing instead,** for large mechanisms, all on one CPU thread and keeping 64-bit: compute each sine and cosine once per state (741 of them took 7.2 µs, by angle addition 1.3 µs); one compiled function per stage instead of five; and warming the compiled code before Play, since V8 needs seconds to optimise big generated code (the 80-link ring stepped in 43 ms after 1.5 s, 2.4 ms after 10 s).
+
+**When to come back to it:** if the app is to simulate structures (bridges, trusses) as a goal of its own, or to run many copies of a mechanism at once (sweeps, Monte Carlo, chaos fans). The branch is the starting point; it also has fixes for very large designs (join colours and normalising without quadratic time or deep recursion, zooming out to 100 km, bounds without spreading arrays) that `main` does not need at its sizes.
 
 ## What is accelerated, and why
 
