@@ -268,16 +268,22 @@ Other controls:
   - **Summaries:** a folded heading still says what matters: the tool in use, the beam colouring, deflection and breaking that are on, and whether friction or the ground is on.
   - **Still reachable:** tool keys and the right-click list work whether or not their block is open.
 - **Panels that get out of the way.** The equations panel starts folded (its open state is remembered).
-  - **Sliding away:** every panel slides off its edge of the screen once the mouse has been away from it for 3 seconds, and a thin tab at that edge marks where it went:
+  - **Sliding away:** every panel slides off its edge of the screen once the mouse has been away from it for a while (3 seconds at first; see *Learning when to go*), and a thin tab at that edge marks where it went:
     - the side bar to the left;
     - the equations panel to the right;
     - the inspector to the right;
     - the message bar up;
     - the status bar down.
-  - **Bringing them back:** move the mouse to the panel's part of its edge and it slides back in, going again 3 seconds after the mouse leaves. Each part:
+  - **Bringing them back:** move the mouse to the panel's part of its edge and it slides back in, going again the same while after the mouse leaves. Each part:
     - the side bar and the equations panel: the top of their edge, down to the panel's height or 40% of the screen;
     - the inspector: the bottom of the right edge;
     - the message bar and the status bar: the stretch of the top or bottom edge alongside them.
+  - **Learning when to go:** the side bar, the equations panel and the inspector learn how long to wait from how you use them. Each keeps how long you stay away after leaving it (your last 60 times, in the browser; an hour away counts as a minute), and waits as long as is worth it:
+    - **The trade-off:** a panel left out while you are away is in the way a little all the time; one that has gone costs you a trip to the edge if you come back. Coming back once is counted as worth 5 seconds of a panel in the way. So if you usually come back within a few seconds, it waits for you; if you usually go off and work on the drawing, it goes sooner.
+    - **How:** it picks the wait with the least expected cost over your recent times, the latest counting most (half as much after 20 more), as for deciding when to spin down an idle disk (Krishnan, Long and Vitter, 1995).
+    - **Bounds:** 1.5 to 12 seconds (the inspector never less than 3, as you read it without the mouse). It keeps 3 seconds until it has 8 times to go on.
+    - **What counts as coming back:** resting on the panel for 0.3 s, pressing on it, or reaching it within 1.5 s of bringing it out from the edge. Passing over it, or flinging the mouse against the edge, does not.
+    - **Fixed:** the message bar and the status bar keep 3 seconds: they are read, not used with the mouse, so how long you stay away from them says nothing.
   - **Coming out by themselves:** the message bar comes out whenever there's something new to say, and the inspector whenever you pick a different part to inspect.
   - **Messages:** every message goes through one place, the message system (`src/ui/messages.ts`). There is the standing instruction for what you are doing (the tool, a pick half done, running or paused) and passing notices (copied, a bar broke, warnings), shown long enough to read before the instruction returns. Simulation errors also appear there in red, besides in the status bar.
   - **Never while in use:** a panel stays while the mouse is over it, while a press that began on it is held (dragging a slider or number box out past its edge), and while the keyboard is in one of its boxes or menus.

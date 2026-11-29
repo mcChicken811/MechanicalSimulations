@@ -1,6 +1,9 @@
 /**
  * A panel that slides away off its edge of the screen when the mouse has not been over it for a
- * while (3 s), and slides back when the mouse comes to its part of that edge.
+ * while, and slides back when the mouse comes to its part of that edge. How long is up to its
+ * `HideTiming` (ui/hideTiming.ts): 3 s, or learned from this user's habits with the panel. The
+ * panel tells it when the user leaves and when they truly come back: a pointer passing over it,
+ * or flung against the edge, is not coming back.
  *
  *  - It stays while in use: the mouse over it, a press that began on it still held (a slider or
  *    number box being dragged), or the keyboard in one of its boxes or menus.
@@ -15,16 +18,23 @@
  *
  * @module
  */
+import { FixedHideTiming, type HideTiming } from './hideTiming';
+
 export interface AutoHide {
-  /** Bring it back now, and away again 3 s after (unless the mouse comes over it). */
+  /** Bring it back now, and away again after the delay (unless the mouse comes over it). */
   show(): void;
   readonly hidden: boolean;
 }
 
 type Side = 'left' | 'right' | 'top' | 'bottom';
 
-export function autoHide(el: HTMLElement, side: Side, opts: { delay?: number; reach?: number; part?: 'start' | 'end' | 'span' } = {}): AutoHide {
-  const delay = opts.delay ?? 3000;
+/** How long the pointer stays on a shown panel before that counts as coming back to it (ms). */
+const DWELL_MS = 300;
+/** How soon after the edge brings a hidden panel back the pointer must reach it, for that to count (ms). */
+const REACH_MS = 1500;
+
+export function autoHide(el: HTMLElement, side: Side, opts: { timing?: HideTiming; reach?: number; part?: 'start' | 'end' | 'span' } = {}): AutoHide {
+  const timing = opts.timing ?? new FixedHideTiming();
   const reach = opts.reach ?? 24;
   const vertical = side === 'left' || side === 'right'; // the edge runs up and down
   const part = opts.part ?? (vertical ? 'start' : 'span');
@@ -39,6 +49,24 @@ export function autoHide(el: HTMLElement, side: Side, opts: { delay?: number; re
   let pressed = false;
   let timer = 0;
   let pointer: [number, number] | null = null;
+  /** A return to confirm: when it began, and whether the panel had hidden (see DWELL_MS, REACH_MS). */
+  let returning: { t: number; hidden: boolean; timer: number } | null = null;
+
+  const confirmReturn = () => {
+    if (!returning) return;
+    clearTimeout(returning.timer);
+    timing.back(returning.t, returning.hidden);
+    returning = null;
+  };
+  const dropReturn = () => {
+    if (returning) clearTimeout(returning.timer);
+    returning = null;
+  };
+  /** The user stopped using it: an away period starts (the timing learns from how long it lasts). */
+  const leave = () => {
+    dropReturn();
+    timing.away(performance.now());
+  };
 
   /** Where the panel is when shown (its rectangle less the slide it may be part-way through). */
   const home = () => {
@@ -78,7 +106,7 @@ export function autoHide(el: HTMLElement, side: Side, opts: { delay?: number; re
     timer = window.setTimeout(() => {
       if (busy()) arm();
       else hide();
-    }, delay);
+    }, timing.delay());
   };
   const hide = () => {
     if (hidden) return;
@@ -99,22 +127,46 @@ export function autoHide(el: HTMLElement, side: Side, opts: { delay?: number; re
   el.addEventListener('pointerenter', () => {
     over = true;
     clearTimeout(timer);
+    // brought back from the edge and reached: that was coming back; else wait to see it stays
+    if (returning?.hidden) confirmReturn();
+    else if (!returning) {
+      const t = performance.now();
+      returning = { t, hidden: false, timer: window.setTimeout(confirmReturn, DWELL_MS) };
+    }
   });
   el.addEventListener('pointerleave', () => {
     over = false;
+    if (returning && !returning.hidden) dropReturn(); // only passing over
+    leave();
     arm();
   });
-  el.addEventListener('pointerdown', () => (pressed = true));
+  el.addEventListener('pointerdown', () => {
+    pressed = true;
+    confirmReturn(); // a press is coming back, however brief
+  });
   window.addEventListener('pointerup', () => {
     if (!pressed) return;
     pressed = false;
-    if (!over) arm();
+    if (!over) {
+      leave();
+      arm();
+    }
   });
-  el.addEventListener('focusout', () => arm());
-  tab.addEventListener('pointerenter', show);
+  el.addEventListener('focusout', () => {
+    if (!over) leave();
+    arm();
+  });
+  /** Brought back by the user from the edge: coming back, if they go on to reach it. */
+  const summon = () => {
+    if (!hidden) return;
+    dropReturn();
+    returning = { t: performance.now(), hidden: true, timer: window.setTimeout(dropReturn, REACH_MS) };
+    show();
+  };
+  tab.addEventListener('pointerenter', summon);
   window.addEventListener('pointermove', (e) => {
     pointer = [e.clientX, e.clientY];
-    if (hidden && inZone(e.clientX, e.clientY)) show();
+    if (hidden && inZone(e.clientX, e.clientY)) summon();
   });
   document.addEventListener('pointerleave', () => (pointer = null));
   arm(); // at first: there, then away unless the mouse comes to it

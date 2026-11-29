@@ -192,3 +192,34 @@ test('the right-click list has every block\'s entries, and they work', async ({ 
   await expect(page.locator('#integrator')).toHaveValue('verlet');
   expect(errors).toEqual([]);
 });
+
+test('the side bar learns when to hide from how long the user stays away', async ({ page }) => {
+  // a user who comes back to the side bar after about 5 s: worth staying for (see ui/hideTiming.ts)
+  await page.addInitScript(() => localStorage.setItem('linkage-lab:away:side-bar', JSON.stringify(Array(12).fill(5))));
+  const errors = await open(page);
+  const bar = page.locator('#toolbar');
+  const box = (await bar.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + 30);
+  await page.waitForTimeout(500); // on it long enough to count as coming back
+  await page.mouse.move(800, 450); // and away
+  await page.waitForTimeout(3500);
+  await expect(bar).not.toHaveClass(/away-left/); // a fixed 3 s would have hidden it by now
+  await page.waitForTimeout(3500);
+  await expect(bar).toHaveClass(/away-left/); // but it does go
+  // coming back from the edge, onto it: an away period of about 7 s is recorded
+  await page.mouse.move(4, box.y + 30);
+  await page.waitForTimeout(400); // it slides back in
+  await page.mouse.move(box.x + box.width / 2, box.y + 30, { steps: 4 });
+  await page.waitForTimeout(200);
+  const times = await page.evaluate(() => JSON.parse(localStorage.getItem('linkage-lab:away:side-bar') ?? '[]') as number[]);
+  expect(times.length).toBe(13);
+  expect(times[times.length - 1]).toBeGreaterThan(6);
+  // passing over it is not coming back
+  await page.mouse.move(800, 450);
+  await page.waitForTimeout(1000);
+  await page.mouse.move(box.x + box.width / 2, box.y + 40);
+  await page.mouse.move(800, 460);
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('linkage-lab:away:side-bar') ?? '[]').length)).toBe(13);
+  expect(errors).toEqual([]);
+});

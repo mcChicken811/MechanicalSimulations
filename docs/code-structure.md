@@ -304,7 +304,9 @@ Sizes are lines of code.
 | `ui/gallery.ts` | 408 | The gallery panel |
 | `ui/palette.ts` | 246 | The right-click search list |
 | `ui/eomPanel.ts`, `ui/eomLatex.ts` | 204, 151 | The equations panel, typeset in slices; a Derivation as LaTeX |
-| `ui/messages.ts`, `ui/autohide.ts`, `ui/dialog.ts`, `ui/files.ts`, `ui/scrub.ts`, `ui/dom.ts` | 11–144 | The message bar, sliding panels, dialogs, files, number boxes, DOM helpers |
+| `ui/autohide.ts` | 180 | Panels that slide away and come back; reports when the user leaves and truly comes back |
+| `ui/hideTiming.ts` | 198 | When a panel goes: `HideTiming`, fixed or `AdaptiveHideTiming` (rent-or-buy over the user's recent away times, kept by an `AwayStore`) |
+| `ui/messages.ts`, `ui/dialog.ts`, `ui/files.ts`, `ui/scrub.ts`, `ui/dom.ts` | 11–144 | The message bar, dialogs, files, number boxes, DOM helpers |
 | `cas/poly.ts`, `cas/codegen.ts`, `cas/latex.ts` | 393, 121, 139 | Symbolic polynomials; compiling them to JavaScript; typesetting them |
 
 `npm run docs` lists every module with its members.
@@ -320,7 +322,7 @@ Sizes are lines of code.
 
 ## Tests
 
-Unit tests (Vitest) sit beside the code. The browser smoke test, `e2e/smoke.spec.ts` (Playwright), opens every example and runs it, and works the inspector (every kind of part), graphs, phase plots, a beam diagram, drawing, undo, pulling, the right-click list (every block's entries), the gallery and the drawing styles on the built page. It reaches the app through `window.linkageLab`, set at the end of `main.ts`.
+Unit tests (Vitest) sit beside the code. The browser smoke test, `e2e/smoke.spec.ts` (Playwright), opens every example and runs it, and works the inspector (every kind of part), the side bar learning when to hide, graphs, phase plots, a beam diagram, drawing, undo, pulling, the right-click list (every block's entries), the gallery and the drawing styles on the built page. It reaches the app through `window.linkageLab`, set at the end of `main.ts`.
 
 | Test | Lines | Covers |
 |---|---:|---|
@@ -335,6 +337,7 @@ Unit tests (Vitest) sit beside the code. The browser smoke test, `e2e/smoke.spec
 | `background/soundscape.test.ts` | 57 | Background sounds |
 | `render/inkstyle.test.ts` | 130 | Drawing styles and joined-body hover, propellers included |
 | `ui/measure.test.ts` | 53 | Engineering units: prefixes, rounding, fixed width |
+| `ui/hideTiming.test.ts` | 88 | The best delay for given away times; learning, bounds, memory, the cap |
 | `ui/eomLatex.test.ts` | 33 | Typesetting |
 | `e2e/smoke.spec.ts` | 194 | The built page in Chromium (above) |
 

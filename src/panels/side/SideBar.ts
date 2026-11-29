@@ -28,6 +28,7 @@ import type { Messages } from '../../ui/messages';
 import type { Command } from '../../ui/palette';
 import { textOf, usable } from '../CommandPalette';
 import type { BackgroundBlock } from './BackgroundBlock';
+import { AdaptiveHideTiming, LocalAwayStore, type AdaptiveOptions } from '../../ui/hideTiming';
 
 // ---- the side bar's blocks: each one folds to its heading (folded at first; remembered) ----
 export const BLOCKS_KEY = 'linkage-lab:blocks';
@@ -145,11 +146,15 @@ export class SideBar {
       this.showEomFolded(folded);
       localStorage.setItem(EOM_KEY, String(!folded));
     });
-    autoHide(this.eomWrap, 'right', { part: 'start' });
-    autoHide($<HTMLElement>('#toolbar'), 'left');
+    // the panels used with the mouse learn when to go from how long this user stays away from them
+    // (ui/hideTiming.ts); the inspector is read without the mouse too, so never sooner than 3 s;
+    // the message bar and status bar, only read, keep 3 s
+    const learned = (name: string, o: Partial<AdaptiveOptions> = {}) => new AdaptiveHideTiming(new LocalAwayStore(`linkage-lab:away:${name}`), o);
+    autoHide(this.eomWrap, 'right', { part: 'start', timing: learned('equations') });
+    autoHide($<HTMLElement>('#toolbar'), 'left', { timing: learned('side-bar') });
     // the status bar (down, off the bottom edge) and the inspector (the bottom of the right edge)
     autoHide(this.app.statusEl, 'bottom');
-    this.app.inspectorPanel = autoHide(this.app.inspectorEl, 'right', { part: 'end' });
+    this.app.inspectorPanel = autoHide(this.app.inspectorEl, 'right', { part: 'end', timing: learned('inspector', { min: 3 }) });
     this.hints = {
       select: 'Drag joints to reshape (hold Alt / Option to move on the grid), or drag on empty space to box-select. Ctrl/⌘+D duplicates; Ctrl/⌘+C and V copy and paste.',
       bar: 'Drag, or click twice, to draw a bar. Start or end on an existing joint to pin bars together.',

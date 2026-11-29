@@ -6,7 +6,7 @@ A record of how Linkage Lab was built, from the first research question to the c
 
 - **Times** are local time (UTC−5), as in the git log. Change-log entries give the time of the request.
 - **Commits** are listed where a commit matches the work. Everything built on the morning of 24 Nov is in the first commit (15:07), so those entries have no separate hash.
-- **Tests** gives the size of the automated test suite after a change, where it was reported. It grew from 28 to 206.
+- **Tests** gives the size of the automated test suite after a change, where it was reported. It grew from 28 to 216.
 - The [project description](project-description.md) describes how each feature works today. This journal records when and why it arrived.
 
 Contents: [At a glance](#at-a-glance) · [Key findings](#key-findings) · [Bugs resolved](#bugs-resolved) · [Change log](#change-log) · [Decisions that recur](#decisions-that-recur)
@@ -26,6 +26,10 @@ Contents: [At a glance](#at-a-glance) · [Key findings](#key-findings) · [Bugs 
 ## Key findings
 
 Research conclusions, measurements, and things learned about the physics or the platform that shaped the design.
+
+**28 Nov · When to hide a panel is a rent-or-buy decision**
+- Keeping a panel out costs a little all the time; hiding it costs once if the user comes back. With no knowledge, waiting the one-off cost's worth (3 s) is never worse than twice the best (Karlin et al., 1994); knowing the distribution of away times, the threshold with the least expected cost is best (Krishnan, Long and Vitter, 1995), and weighting recent times follows changing habits (Douglis et al., 1995; Helmbold et al. learn over fixed timeouts as experts instead).
+- The one knob is the cost of a return in seconds of panel in the way (5 s). With 3 s, the model hid a panel early even for a user back in 5 s, which felt wrong.
 
 **28 Nov · Smoothness is about garbage and timing, not frame rate**
 - At 60 fps the app spent only 1–2 ms of each 16.7 ms frame; the jumps were collector pauses from garbage made 60 to 1,000 times a second in small hot loops, where V8 did not optimise away array destructuring (`[a, b] = [x, y]`) or per-call closures.
@@ -238,6 +242,10 @@ Each bug with its symptom, its cause and the fix.
 ## Change log
 
 ### Friday 28 November: interface, files, backgrounds and rendering
+
+**20:05 · Panels learn when to slide away** (`ui/hideTiming.ts`)
+- The side bar, the equations panel and the inspector choose their delay from how long this user stays away after leaving them: the wait with the least expected cost, where a panel in the way costs a little all the time and coming back to a hidden one costs 5 s' worth, over the last 60 away times (recent ones weighted most). 3 s until it has 8 to go on; 1.5–12 s (the inspector at least 3 s). The message and status bars keep 3 s.
+- `autoHide` delegates the timing to a `HideTiming` (fixed or adaptive) and only reports leaving and real returns (a pointer passing over, or flung at the edge, does not count). Tests: 216, and a smoke test of the side bar learning.
 
 **19:35 · Smooth running: no garbage in the hot paths, frames drawn at their own time** — see *Bugs resolved*.
 - The birds, the WebGL painter's shapes, the integrators and the motors' torque make no garbage per frame or step; drawing uses `Simulator.drawnState`; Play reuses a current derivation. The console's `linkageLab.drawn` gives the joints as drawn. Tests: 206.
