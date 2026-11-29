@@ -269,6 +269,14 @@ test('the code editor: editing and saving a program, undo, completion, and an er
   await page.keyboard.press('r');
   await panel.locator('.pp-close').click();
   await expect(panel).toBeHidden();
+  // Remove takes the program off the chip, and a wire's × the wire: the inspector shows each at once
+  await lab(page, (l) => l.select({ kind: 'chip', id: 0 })); // (the clicks on the drawing above chose nothing)
+  await page.locator('#i-noprogram').click();
+  await expect(page.locator('#i-editprog')).toHaveCount(0);
+  await expect(page.locator('#i-newprog')).toBeVisible();
+  await expect(page.locator('[data-unwire]')).toHaveCount(1);
+  await page.locator('[data-unwire]').click();
+  await expect(page.locator('[data-unwire]')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 

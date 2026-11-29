@@ -128,7 +128,7 @@ export class ChipSection {
         this.app.doc.pushUndo();
         this.app.doc.design.wires = (this.app.doc.design.wires ?? []).filter((w) => w.id !== Number(b.dataset.unwire));
         this.app.sfx('delete');
-        this.app.designChanged({ keepInspector: true });
+        this.app.designChanged();
       }),
     );
     el.querySelector('#i-wire')?.addEventListener('click', () => this.app.startWiring(id));
@@ -161,19 +161,19 @@ export class ChipSection {
         const parameters = { ...c.program.parameters };
         if (inp.value.trim()) parameters[inp.dataset.param!] = inp.value.trim();
         else delete parameters[inp.dataset.param!];
-        this.setProgram(c, { ...c.program, parameters });
+        this.setProgram(c, { ...c.program, parameters }, false); // (as typed: redrawing would move the focus off the next field)
       }),
     );
     el.querySelector('#i-clearconsole')?.addEventListener('click', () => this.app.chips.clearConsole(id));
     return true;
   }
 
-  /** Put a program on a chip (one undo step); a program the user gives is trusted. */
-  setProgram(c: DChip, p: DProgram | null) {
+  /** Put a program on a chip (one undo step), and show it in the inspector unless `redraw` is false; a program the user gives is trusted. */
+  setProgram(c: DChip, p: DProgram | null, redraw = true) {
     this.app.doc.pushUndo();
     c.program = p;
     if (p) this.app.chips.trust.trust(p);
-    this.app.designChanged({ keepInspector: true });
+    this.app.designChanged({ keepInspector: !redraw });
   }
 
   private async upload(c: DChip) {

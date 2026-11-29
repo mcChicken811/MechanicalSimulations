@@ -149,6 +149,11 @@ Research conclusions, measurements, and things learned about the physics or the 
 
 Each bug with its symptom, its cause and the fix.
 
+**29 Nov · The chip's inspector not showing a removed program**
+- *Symptom:* pressing Remove on a chip's program took the program off the chip, but the inspector still showed it (its Edit, Download and Files buttons, its console) until something else redrew it. Uploading a program, attaching or removing a file, and deleting a wire with its × did the same.
+- *Cause:* each passed `keepInspector: true` to `designChanged`, which skips redrawing the inspector. That option is for edits typed into the inspector's own fields, where redrawing would take the focus away; these were buttons.
+- *Fix:* they redraw the inspector; only a program parameter typed into its field still does not.
+
 **29 Nov · Code suggestions cut off by the program window**
 - *Symptom:* the list of suggestions in a program window was cut off at the window's edge.
 - *Cause:* CodeMirror puts its pop-ups inside the editor, and the window hides what overflows it (it must, to resize).
@@ -307,6 +312,10 @@ Each bug with its symptom, its cause and the fix.
 ## Change log
 
 ### Saturday 29 November: chips and training
+
+**09:05 · The chip's inspector updates when a program is removed**
+- Remove on a chip's program, Upload, attaching or removing a file, and a wire's × now show in the inspector at once (see Bugs resolved).
+- Tests: 282 unit, 62 in the browser (the editor test removes the program and deletes a wire, checking the inspector each time).
 
 **08:45 · Python help in the code editor: signatures, docs on hover and beside suggestions** → [docs/project-description.md](project-description.md#chips-and-wires), [docs/code-structure.md](code-structure.md#programs-running-chips-programs)
 - Asked for VS Code's help while typing a call and on hover. Investigated first: Jedi runs in Pyodide and answers in milliseconds (see Key findings), so it was built.
