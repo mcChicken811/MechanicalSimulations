@@ -934,6 +934,7 @@ test('the run strip: whether it runs, Play / Pause and Reset, while the side bar
   await expect(strip).toBeVisible();
   await expect(strip.locator('.rs-word')).toHaveText('Editing');
   await expect(strip.locator('#rs-reset')).toBeDisabled();
+  await expect(strip.locator('#rs-play svg')).toBeVisible(); // its icon from the start, before anything has run
   const box = (await strip.boundingBox())!;
   expect(box.x).toBeGreaterThan(24); // clear of the edge that brings the side bar back
   expect(box.x + box.width).toBeLessThan(236); // and of the message bar

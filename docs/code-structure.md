@@ -264,7 +264,7 @@ Sizes are lines of code.
 | `graphs/Plotter.ts` | 477 | Drawing a time graph, a phase plot or a beam diagram on a canvas, each from steps (axes, the curve, the cursor and its tooltip; a phase plot's 2D axes or turnable box, its fading path) |
 | `graphs/plotting.ts` | 181 | What graphs are drawn from: a plot box and its scales, gridlines with labelled ticks, a range fitted to the data, a line through points with holes, the cursor and its tooltip |
 | `side/SideBar.ts` | 319 | The top block, tool buttons, foldable blocks, the equations panel's fold, sliding panels, the message bar's instruction; keeps the run strip current |
-| `side/RunStrip.ts` | 57 | The run strip: whether the simulation runs (a light and a word), Play / Pause and Reset as icons, at the top left while the side bar is away (shown by the stylesheet, clear of the edge that brings the side bar back and of the message bar) |
+| `side/RunStrip.ts` | 60 | The run strip: whether the simulation runs (a light and a word), Play / Pause and Reset as icons, at the top left while the side bar is away (shown by the stylesheet, clear of the edge that brings the side bar back and of the message bar) |
 | `side/SimulationBlock.ts` | 129 | Integrator, step, tolerance, drag, pull stiffness, speed, friction, gravity |
 | `side/BackgroundBlock.ts` | 270 | The background, its animation and weather, and the drawing style it gives |
 | `side/validBackground.ts` | 70 | A background read from storage or a project made safe: the animation's settings, the image layers that can be drawn, the drawing style by paper, the earlier single image |
@@ -492,7 +492,7 @@ Test helpers live in `web/src/testing/` (left out of coverage): `canvas.ts`, a c
 | `ui/measure.test.ts` | 53 | Engineering units: prefixes, rounding, fixed width |
 | `ui/hideTiming.test.ts` | 88 | The best delay for given away times; learning, bounds, memory, the cap |
 | `ui/eomLatex.test.ts` | 33 | Typesetting |
-| `e2e/smoke.spec.ts` | 1,021 | The built page in Chromium (above), with Pyodide served from `node_modules` in place of the CDN |
+| `e2e/smoke.spec.ts` | 1,022 | The built page in Chromium (above), with Pyodide served from `node_modules` in place of the CDN |
 | `mechanics/derive.examples.test.ts` | 78 | Every example derives: sizes, a symmetric mass matrix with no negative inertia, the drawing satisfying every constraint; progress reported in order; joints riding on gears and housings, groups without a bar |
 | `mechanics/initial.test.ts` | 73 | Setting the initial state: material points on joints, bars and gears; pulling a four-bar's crank with the loop kept closed; rates set by the mouse |
 | `mechanics/model.test.ts` | 46 | What a chip is wired to; what a sensor measures and its names; a waypoint's share of the ground's height |
@@ -513,6 +513,7 @@ Test helpers live in `web/src/testing/` (left out of coverage): `canvas.ts`, a c
 | `e2e/panels.spec.ts` | 159 | Settings kept in the browser read back (good and odd ones); number boxes dragged; levers dragged and centred; a PID controller's sensor picked; deleting a gear with its lever and controller; the right-click list by keyboard and its sliders; the beam colouring; panning |
 | `e2e/graphs.spec.ts` | 92 | The graph's mouse in the browser: the wheel, drags and double clicks on each axis and the plot, enlarged, phase plots built, turned and taken apart, a bar's diagram, while running; every energy figure on the status bar |
 | `panels/graphs/GraphPanel.test.ts` | 15 | Which part of a graph a point is over; the place along a bar under the mouse |
+| `panels/side/RunStrip.test.ts` | 30 | The run strip's Play button: its icon from the first render; Pause, Resume and the state in words; its buttons |
 | `ui/palette.test.ts` | 51 | The right-click list's rows: hovered, clicked (not on their own control); a row's slider and number box moved, set with Enter, up and down from a slider, Esc |
 | `panels/side/ProjectFiles.test.ts` | 25 | A project's settings put back on the side panel as if by hand (events only for those that change; the wrong kind of value, settings kept elsewhere and controls elsewhere left alone); its beam colouring |
 | `panels/training/LearningCurve.test.ts` | 29 | A training run's curve: no metrics, the returns as a line and evaluations as dots (not a number: none), steps shortened, the legend; a flat curve |

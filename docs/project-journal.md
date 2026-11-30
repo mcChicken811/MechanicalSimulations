@@ -170,6 +170,8 @@ Research conclusions, measurements, and things learned about the physics or the 
 
 ## Bugs resolved
 
+**29 Nov · The run strip's Play button blank after a reload** — after loading the page, the strip's Play / Pause button showed no icon until the first Play. The strip redraws the button only when its action changes, and it checked that against the button's `aria-label`; the page's markup already labels the button "Play" (with no icon), so the first render, editing, saw nothing to change. It now remembers what it drew itself.
+
 **29 Nov · "Failed to fetch" while following a training run** — the browser test of training on the local server failed about one time in three: a live event reloaded the run without catching a failed read, an unhandled rejection. Now caught, and the run read again at its next event.
 
 **29 Nov · Blockly missing beside the built page** — two block-program browser tests failed: the build copied `vendor/` relative to `web/` instead of the build's root (`src/`), so it landed outside `dist/`. Fixed by resolving the output folder against the root.
@@ -371,6 +373,10 @@ Each bug with its symptom, its cause and the fix.
 ## Change log
 
 ### Saturday 29 November: chips and training
+
+**20:40 · The run strip's Play button drawn from the start**
+- Reported: the Play / Pause button on the run strip (shown at the top left while the side bar is away) had no icon after reloading the page until it was first used. Cause and fix under [Bugs resolved](#bugs-resolved). `RunStrip.test.ts` (fails on the code before), and the browser test checks the icon right after the page opens.
+- Tests: 470 unit, 102 in the browser.
 
 **20:15 · Every function at a CRAP score of 10 or under** → [docs/crap-exceptions.md](crap-exceptions.md)
 - The last ones: a wire's refusal, a measure's row, a joint's trail, moving a joint with what is pinned round it, a dimension's place, a number box's press, a graph's zones and a bar's place under the mouse, and the Training panel's live events (a table of handlers) and run controls, each split; `GraphPanel.test.ts` and `palette.test.ts` added; the browser tests reach a PID controller's box with the Lever tool, a sensor on a gear, its live line, rain and snow in WebGL, the ground's sliders, an initial state chosen from its menu on a rail with stops, deleting springs with the rest, a training run paused and resumed (waiting up to 30 s for it to start under load) and an evaluation checked in the browser.

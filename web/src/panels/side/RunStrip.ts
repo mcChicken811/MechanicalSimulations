@@ -28,6 +28,8 @@ export class RunStrip {
   private readonly play = $<HTMLButtonElement>('#rs-play');
   private readonly reset = $<HTMLButtonElement>('#rs-reset');
   private readonly word = this.el.querySelector<HTMLElement>('.rs-word')!;
+  /** The action the Play button shows (null: none drawn yet; the page's own markup has a label but no icon). */
+  private action: string | null = null;
 
   constructor(app: RunStripApp) {
     // (a click leaves no focus behind: Space would press the button again besides playing)
@@ -47,7 +49,8 @@ export class RunStrip {
     this.word.textContent = WORDS[state];
     const going = state === 'running' || state === 'replaying';
     const action = going ? 'Pause' : state === 'editing' ? 'Play' : 'Resume';
-    if (this.play.getAttribute('aria-label') !== action) {
+    if (this.action !== action) {
+      this.action = action;
       this.play.innerHTML = going ? PAUSE : PLAY;
       this.play.setAttribute('aria-label', action);
       this.play.title = `${action} (Space)`;
