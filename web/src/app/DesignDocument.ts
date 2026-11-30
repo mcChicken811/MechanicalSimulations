@@ -104,6 +104,14 @@ export interface DesignDocumentApp {
   readonly session: SimulationSession;
 }
 
+/** What a design is, as text: everything but its dimensions (where they are drawn), an empty list the same as none, whatever order its data is written in. */
+export function designSignature(d: Design): string {
+  return JSON.stringify(d, (key, v: unknown) => {
+    if (key === 'dimensions' || (Array.isArray(v) && !v.length)) return undefined;
+    return v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v;
+  });
+}
+
 /** The design, its undo history and its saved state. */
 export class DesignDocument {
   unsaved: boolean;
@@ -139,10 +147,10 @@ export class DesignDocument {
     }
   }
 
-  /** Open another drawing in this one's place. */
+  /** Open another drawing in this one's place (the same one, if it is: a file saved from it, opened again). */
   open(d: Design) {
+    if (designSignature(d) !== designSignature(this.persistable())) this.drawing = ++this.drawings;
     this.design = d;
-    this.drawing = ++this.drawings;
   }
 
   pushUndo() {

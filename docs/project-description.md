@@ -191,7 +191,7 @@ Pick a tool in the left toolbar (or press its key) and click or drag on the canv
   - **Save** writes a design file.
   - **Load** opens one in place of the drawing (one undo step).
   - **Import** adds one to the drawing: like a duplicate, its outline follows the mouse, a click places it (selected, ready to drag) and Esc cancels. Its ground isn't imported.
-- **Project** (the drawing plus every side-panel setting, the beam colouring, the view, the background, and the graph panels with the run they show):
+- **Project** (the drawing plus every side-panel setting, the beam colouring, the view, the background, the graph panels with the run they show, and the pinned inspectors):
   - **Save** writes a project file (Ctrl/⌘+S).
   - **Load** opens one, restoring the drawing, gravity, drag, pull stiffness, speed, labels, dimensions, follow, sound, friction, beam colouring, deflection with its E and I, breaking, the pan and zoom, and the graph panels in place of those open (none from a project without them).
   - **Graph panels:** each one's corner in the drawing, the zoom it is drawn at its own size at, its size, whether it is collapsed, which is in front, and its quantities (an enlarged one: the place it goes back to). Not its axes' ranges or a 3D plot's turn. Moving a graph does not count as a change to save, as panning does not. Program windows are not saved.
@@ -287,8 +287,9 @@ Other controls:
   - **Inspectors:** the pin is beside a selected part's title (a joint, bar, rack, spring, gear, wheel, propeller, lever, PID controller, chip or wire; not the ground, nor a group). It pins that part's inspector, left of the side one, at 300 × 360 px; any number can be pinned. It stays that part's whatever is selected: its settings while editing, its measurements, live, while running. The side inspector stays: for a part that is pinned it says so, with **Show it** (brought forward, and into view), and shows any other part as usual. Closed (×), its part is at the side again.
   - **Links:** a dashed line runs from a pinned inspector to its part, and from a graph to each part it graphs (none for the whole mechanism), following them as they move: to a joint, the middle of a bar, spring or wire, a gear's centre (its motor's lever and controller too), a chip.
   - **Graphing from them:** a quantity clicked or shift-clicked in a pinned inspector or status bar goes to the selected graph, which stays selected.
-  - **Deprecated:** a pinned inspector whose part is removed is stamped **Deprecated**, as it last was; nothing in it works, and it has no link. Undo brings it back. Another part that takes the number is not it, nor one in another drawing (an example or project opened, Clear): it comes back when its own drawing does.
-  - The right-click list pins and unpins them too. What is pinned is not kept in projects, nor over a reload.
+  - **Deprecated:** a pinned inspector whose part is removed is stamped **Deprecated**, as it last was; nothing in it works, and it has no link. Undo brings it back. Another part that takes the number is not it, nor one in another drawing (another example or design opened, Clear): it comes back when its own drawing does. The same drawing opened again, unchanged, is the same drawing.
+  - **In projects:** a project (file or gallery) keeps the pinned inspectors, not those deprecated: whose each is, its corner, zoom and size, whether collapsed, which is in front. Opening it puts them in place of those pinned (none from a project without them). A design keeps none. The pinned equations and status bar are not kept, nor is anything pinned over a reload of the page.
+  - The right-click list pins and unpins them too.
 - **Panels that get out of the way.** The equations panel starts folded (its open state is remembered).
   - **Sliding away:** every panel slides off its edge of the screen once the mouse has been away from it for a while (3 seconds at first; see *Learning when to go*), and a thin tab at that edge marks where it went:
     - the side bar to the left;

@@ -189,6 +189,11 @@ Research conclusions, measurements, and things learned about the physics or the 
 
 ## Bugs resolved
 
+**29 Nov · Pinned inspectors deprecated when their project was opened again**
+- *Symptom:* a project saved and opened again (a design, or from the gallery too) left its pinned inspectors stamped "in another drawing"; after a reload they were gone.
+- *Cause:* opening any file made a new drawing (`DesignDocument.open`), the same one included, and a project did not keep what was pinned, so the panels left over were all there was. Only opening a *different* drawing had been tested.
+- *Fix:* a project keeps the pinned inspectors and puts them back; a drawing the same as the one open (`designSignature`) is not another. Tested with every example.
+
 **29 Nov · A graph went on following the whole bar after it broke** — a bar's x_G read 0.489 m where its piece was at −0.201 m. A measure keeps the bar's end joints and mass from when it was made. The graphs now find their quantities again when the run is rebuilt.
 
 **29 Nov · Forces and diagrams after a run were worked out with the drawing as edited since** — which is why deprecated graphs were frozen, and an undeprecated one was right only because nothing had changed. They go by a copy of the design that ran; graphs need no freezing.
@@ -404,6 +409,11 @@ Each bug with its symptom, its cause and the fix.
 ## Change log
 
 ### Saturday 29 November: chips and training
+
+**23:05 · Pinned inspectors kept in projects, not deprecated when one is opened again** → [docs/project-description.md](project-description.md#building-a-mechanism)
+- Reported: the inspection panel deprecated whenever the project was saved and reopened. Cause and fix under [Bugs resolved](#bugs-resolved). `savedPins.ts`, `savedPlacement.ts` (the graphs' places read by it too); `designSignature` moved to `DesignDocument`, whatever order a design's data is in.
+- Tests: `savedPins.test.ts`, `drawing.test.ts`; `pins.spec.ts`, failing without either half of the fix. `inspector.spec.ts` no longer presses the pin (it opens the same example again, which no longer unpins). Two tests made to hold under load: the gallery's room (a slow run is small enough to fit what was left), and measuring a bar (its rows pressed as the inspector slid away).
+- `crap:changed`: 302 lines since the full run, 813 functions, none above 10. 577 unit, 115 in the browser.
 
 **22:38 · The equations, the status bar and inspectors pinned on the drawing; links from inspectors and graphs to their parts** → [docs/project-description.md](project-description.md#building-a-mechanism), [docs/code-structure.md](code-structure.md#panels-in-the-drawing)
 - Asked: the equations of motion pinnable as a canvas panel, the side panel not showing meanwhile and back when it is closed; the same for the bottom data panel (the status bar); an inspector pinnable for its part, the side inspector staying, deprecated on the part's removal; a dashed link from it to the part, and from graphs.

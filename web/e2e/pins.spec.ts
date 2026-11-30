@@ -1,4 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
+import { Buffer } from 'node:buffer';
+import { readFile } from 'node:fs/promises';
 import { barMid, expect, lab, open, openExample, test } from './lab';
 
 /** Panels pinned on the drawing: the equations, the status bar, inspectors of parts (linked to them, deprecated when they go). */
@@ -303,5 +305,84 @@ test('every kind of part’s inspector pinned, editing and running: levers, cont
     while (await pinned(page).count()) await press(page, '.pinned-inspector .cp-close');
   }
   await expect(page.locator('#canvas-panels .cp-line')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('pinned inspectors saved in a project, and not deprecated when it is opened again: at once, edited since, from the gallery, after a reload; nor when the same design is', async ({ page }) => {
+  const errors = await open(page);
+  const asDownloads = () => page.evaluate(() => delete (window as unknown as { showSaveFilePicker?: unknown }).showSaveFilePicker);
+  await asDownloads();
+  await loadDesign(page, bars);
+  const save = async (sel: string) => {
+    const [d] = await Promise.all([page.waitForEvent('download'), press(page, sel)]);
+    return readFile((await d.path())!, 'utf8');
+  };
+  const load = async (sel: string, text: string) => {
+    const [c] = await Promise.all([page.waitForEvent('filechooser'), press(page, sel)]);
+    await c.setFiles({ name: 'mine.json', mimeType: 'application/json', buffer: Buffer.from(text) });
+    await expect(page.locator('#hint')).toContainText('Loaded');
+    await page.waitForTimeout(200);
+  };
+  const stamps = page.locator('.pinned-inspector .cp-stamp:visible');
+  const where = () => pinned(page).evaluateAll((es) => es.map((e) => [e.querySelector('.cp-name')!.textContent, e.classList.contains('collapsed'), ...[e.getBoundingClientRect()].flatMap((r) => [r.x, r.y, r.width, r.height].map(Math.round))]));
+  // two pinned: one moved and resized, one collapsed; a third of a part since removed
+  await pinPart(page, 'link', 2);
+  await select(page, 'link', 2);
+  await page.keyboard.press('Delete');
+  await moveTo(page, pinned(page).nth(0), 900, 120);
+  await pinPart(page, 'link', 0);
+  await moveTo(page, pinned(page).nth(1), 300, 480);
+  await pinned(page).nth(1).evaluate((e) => Object.assign((e as HTMLElement).style, { width: '340px', height: '250px' }));
+  await pinPart(page, 'point', 1);
+  await moveTo(page, pinned(page).nth(2), 700, 560);
+  await pinned(page).nth(2).locator('.cp-head').click({ position: { x: 12, y: 8 } });
+  await deselect(page);
+  await page.waitForTimeout(150);
+  const places = (await where()).slice(1); // (not the deprecated one's)
+  await expect(stamps).toHaveCount(1);
+  const project = await save('#save-project');
+  const design = await save('#save-design');
+  await expect(stamps).toHaveCount(1); // (saving changes nothing)
+  // opened again at once: those of parts in the drawing, where they were, live
+  const back = async (view = true) => {
+    await expect(pinned(page)).toHaveCount(2);
+    await expect(stamps).toHaveCount(0);
+    if (view) expect(await where()).toEqual(places);
+    await expect(page.locator('.canvas-panel.selected')).toHaveCount(0);
+    expect(await linkEnds(page)).toHaveLength(2);
+  };
+  await load('#load-project', project);
+  await back();
+  const mass = pinned(page).nth(0).locator('#i-mass');
+  await mass.fill('8');
+  await mass.dispatchEvent('change');
+  expect(await lab(page, (l) => (l.design.links[0] as unknown as { mass: number }).mass)).toBe(8);
+  // edited since: as the project has it
+  await load('#load-project', project);
+  await back();
+  await expect(mass).toHaveValue('1');
+  // the same design opened again: the same drawing (fitted in view)
+  await load('#load-design', design);
+  await back(false);
+  await load('#load-project', project);
+  // the gallery, with another drawing between
+  await press(page, '#gallery-btn');
+  await page.locator('#gallery .g-save').click();
+  await openExample(page, 1);
+  await expect(page.locator('.pinned-inspector .cp-stamp:not([hidden])')).toHaveCount(2); // (a collapsed one's is not seen)
+  await press(page, '#gallery-btn');
+  await page.locator('#gallery .g-own-section .g-card:not(.g-save)').first().click();
+  await page.locator('#gallery .g-open').click();
+  await page.waitForTimeout(200);
+  await back();
+  // a project without them has none
+  await load('#load-project', JSON.stringify({ ...JSON.parse(project), pins: undefined }));
+  await expect(pinned(page)).toHaveCount(0);
+  // after a reload
+  await page.reload();
+  await page.waitForFunction(() => 'linkageLab' in window);
+  await asDownloads();
+  await load('#load-project', project);
+  await back();
   expect(errors).toEqual([]);
 });

@@ -16,6 +16,7 @@
  */
 import type { Vec } from '../../render/render';
 import { DRAG_START } from '../../tools/SelectTool';
+import type { Placement } from './savedPlacement';
 
 /** What a canvas panel needs from the rest of the app. */
 export interface CanvasPanelApp {
@@ -42,15 +43,6 @@ export function detailAt(k: number): Detail {
 /** An enlarged panel's size on screen (px): 84 % of the window, at most 960 × 600. */
 export function enlargedSize(): Vec {
   return [Math.min(960, innerWidth * 0.84), Math.min(600, innerHeight * 0.74)];
-}
-
-/** Where a panel is, to keep: its corner (world, m), the zoom it is drawn at its own size at (px per m), its size if resized (px), whether collapsed. */
-export interface Placement {
-  at: Vec;
-  zoom: number;
-  width?: number;
-  height?: number;
-  collapsed?: boolean;
 }
 
 /** One panel in the drawing. */

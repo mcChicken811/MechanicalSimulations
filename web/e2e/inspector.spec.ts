@@ -65,7 +65,7 @@ async function workControls(page: Page, sel: Sel, example: number | null): Promi
         if (!(l.design[list] ?? []).some((x) => x.id === s.id)) break; // deleted
         l.select(s);
         if (ex === null) (document.querySelector('#m-settings') as HTMLElement | null)?.click();
-        const all = [...document.querySelectorAll<HTMLInputElement>('#inspector input, #inspector select, #inspector button')].filter((c) => !c.disabled && !skip.has(c.id));
+        const all = [...document.querySelectorAll<HTMLInputElement>('#inspector input, #inspector select, #inspector button')].filter((c) => !c.disabled && !skip.has(c.id) && !c.classList.contains('pin')); // (pinned, it would leave the side: pins.spec.ts)
         if (i >= all.length) break;
         const c = all[i];
         if (c.tagName === 'BUTTON' || c.type === 'checkbox') c.click();

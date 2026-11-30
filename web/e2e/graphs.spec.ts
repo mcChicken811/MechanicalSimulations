@@ -398,7 +398,7 @@ test('the gallery keeps a project’s run if the browser has room for it, else t
       }
       localStorage.setItem('fill', 'x'.repeat(n - left));
     }, room);
-  await fill(8000);
+  await fill(3500); // (the project takes 2,100, a run of as few as 7 frames 2,700 more)
   await page.locator('#gallery .g-save').click();
   await expect(page.locator('#hint')).toContainText('without the run its graphs show');
   expect(await stored()).toEqual([[false, 1], [true, 1]]);

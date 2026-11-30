@@ -30,6 +30,8 @@ import type { Messages } from '../../ui/messages';
 import type { Command } from '../../ui/palette';
 import type { GraphPanels } from '../graphs/GraphPanels';
 import { validGraphs } from '../graphs/savedGraphs';
+import type { PinnedInspectors } from '../inspector/PinnedInspectors';
+import { validPins } from '../inspector/savedPins';
 import { type BackgroundBlock, validBackground } from './BackgroundBlock';
 import type { SideBar } from './SideBar';
 
@@ -47,6 +49,7 @@ export interface ProjectFilesApp {
   readonly duplicator: DuplicatePlacement;
   readonly friction: FrictionSettings;
   readonly graphs: GraphPanels;
+  readonly pins: PinnedInspectors;
   readonly history: History;
   /** The gravity the record's run had (m/s²). */
   readonly runGravity: () => number;
@@ -169,9 +172,9 @@ export class ProjectFiles {
     return ok;
   }
 
-  /** The project as it is now: the drawing, the side panel's settings, the beam colouring, the view, the background, the graph panels with the run they show. */
+  /** The project as it is now: the drawing, the side panel's settings, the beam colouring, the view, the background, the graph panels with the run they show, the pinned inspectors. */
   buildProject(): ProjectFile {
-    return { format: PROJECT_FORMAT, version: 1, savedAt: new Date().toISOString(), design: cloneDesign(this.app.doc.persistable()), controls: this.captureControls(), beamColour: { ...this.app.beamAnalysis.colour, fixed: { ...this.app.beamAnalysis.colour.fixed } }, view: { ...this.app.viewport.view }, background: this.app.bgBlock.backgroundNow(), graphs: this.app.graphs.saved(), run: this.runToSave() };
+    return { format: PROJECT_FORMAT, version: 1, savedAt: new Date().toISOString(), design: cloneDesign(this.app.doc.persistable()), controls: this.captureControls(), beamColour: { ...this.app.beamAnalysis.colour, fixed: { ...this.app.beamAnalysis.colour.fixed } }, view: { ...this.app.viewport.view }, background: this.app.bgBlock.backgroundNow(), graphs: this.app.graphs.saved(), pins: this.app.pins.saved(), run: this.runToSave() };
   }
 
   /** The record of the run the graphs show, with the settings it had if they have changed since; none with no graphs, or no run. */
@@ -262,7 +265,7 @@ export class ProjectFiles {
     this.app.messages.notify(`Loaded project ${f.name}: its drawing, settings and view.${shown ? '' : ' Its last run could not be read, or this version simulates it differently: Play to fill its graphs.'}`);
   }
 
-  /** Put a project in place of everything: its drawing, its settings, its beam colouring, its view, its background and its graphs with the run they show. Whether a run it has could be shown. */
+  /** Put a project in place of everything: its drawing, its settings, its beam colouring, its view, its background, its graphs with the run they show and its pinned inspectors. Whether a run it has could be shown. */
   applyProject(project: ProjectFile, d: Design, title: string): boolean {
     this.replaceDesign(d, title);
     this.app.doc.setUnsaved(false);
@@ -281,6 +284,7 @@ export class ProjectFiles {
     this.app.session.setRecord(run?.record ?? null, run?.saved.frames ?? []);
     const then = (project.run as { settingsThen?: unknown } | undefined)?.settingsThen;
     this.app.graphs.restore(validGraphs(project.graphs), typeof then === 'string' ? then : null);
+    this.app.pins.restore(validPins(project.pins));
     this.app.sfx('preset');
     return !project.run || !!run;
   }

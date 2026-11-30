@@ -9,7 +9,8 @@
  *
  * It is deprecated (stamped, as it last was, not to be worked) once its part is removed, or another
  * drawing is opened. Parts' numbers are used again, so it comes back only for the same part: in its
- * own drawing (Undo), and after a removal, as it was.
+ * own drawing (Undo, or the same one opened again), and after a removal, as it was. A project keeps
+ * the pinned inspectors and their places (`saved`, `restore`), not those deprecated.
  *
  * @module
  */
@@ -19,6 +20,7 @@ import type { Selection, Vec } from '../../render/render';
 import { CanvasPanel, type CanvasPanelApp } from '../canvas/CanvasPanel';
 import type { CanvasPanels } from '../canvas/CanvasPanels';
 import { Inspector, type InspectorApp } from './Inspector';
+import type { SavedPin } from './savedPins';
 
 /** What the pinned inspectors need from the rest of the app. */
 export interface PinnedInspectorsApp extends CanvasPanelApp {
@@ -181,13 +183,33 @@ export class PinnedInspectors {
     if (this.has(s)) return this.show(s);
     const step = 28 * (this.panels.length % 6);
     const at: Vec = [Math.max(8, beside.left - 300 - 16 - step), Math.max(8, Math.min(beside.top, innerHeight - 380) - step)];
-    const p = new PinnedInspector(this.app, { ...s }, this.app.toWorld(at), (but) => this.refresh(but));
+    this.add(s, this.app.toWorld(at));
+    this.app.layer.place();
+    this.app.sfx('select');
+    this.app.picked();
+  }
+
+  private add(s: Selection, at: Vec): PinnedInspector {
+    const p = new PinnedInspector(this.app, { ...s }, at, (but) => this.refresh(but));
     p.onClose = () => this.close(p);
     this.panels.push(p);
     this.app.layer.add(p);
     p.draw();
+    return p;
+  }
+
+  /** The pinned inspectors as a project keeps them, back to front. */
+  saved(): SavedPin[] {
+    const live = this.panels.filter((p) => p.watch.gone() === null);
+    return live.sort((a, b) => Number(a.el.style.zIndex) - Number(b.el.style.zIndex)).map((p) => ({ ...p.placement(), part: p.part }));
+  }
+
+  /** The pinned inspectors of a project in place of those open (those whose parts are in the drawing); none selected. */
+  restore(saved: SavedPin[]) {
+    for (const p of [...this.panels]) this.remove(p);
+    for (const s of saved) if (partOf(this.app.doc.design, s.part)) this.add(s.part, s.at).setPlacement(s);
+    this.app.layer.select(null);
     this.app.layer.place();
-    this.app.sfx('select');
     this.app.picked();
   }
 
@@ -202,9 +224,13 @@ export class PinnedInspectors {
     this.app.layer.place();
   }
 
-  private close(p: PinnedInspector) {
+  private remove(p: PinnedInspector) {
     this.panels.splice(this.panels.indexOf(p), 1);
     this.app.layer.remove(p);
+  }
+
+  private close(p: PinnedInspector) {
+    this.remove(p);
     this.app.picked(); // (its part, if selected, shows at the side again)
   }
 

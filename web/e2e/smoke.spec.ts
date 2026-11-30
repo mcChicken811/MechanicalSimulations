@@ -27,17 +27,17 @@ test.describe('every example opens and runs', () => {
 test('measuring a bar, its graphs, a phase plot and a beam diagram', async ({ page }) => {
   const errors = await open(page);
   await openExample(page, 0);
-  await page.getByRole('button', { name: 'Step' }).click();
+  await page.locator('#step').dispatchEvent('click'); // (pressed itself: the side bar may have slid away)
   const id = await lab(page, (l) => l.design.links[l.design.links.length - 1].id);
   await page.mouse.click(...(await barMid(page, id)));
   const rows = page.locator('#inspector .m-row');
   await expect(rows.first()).toBeVisible();
   expect(await rows.count()).toBeGreaterThan(10);
-  await rows.nth(0).click();
+  await rows.nth(0).dispatchEvent('click'); // (pressed themselves: the inspector may have slid away)
   await expect(page.locator('.graph-panel')).toBeVisible();
-  await rows.nth(1).click({ modifiers: ['Shift'] });
+  await rows.nth(1).dispatchEvent('click', { shiftKey: true });
   await expect(page.locator('.graph-panel .g-title')).toContainText('2D phase');
-  await page.locator('#inspector .m-row.m-beam').first().click();
+  await page.locator('#inspector .m-row.m-beam').first().dispatchEvent('click');
   await expect(page.locator('.graph-panel .g-title')).toContainText('along');
   await page.keyboard.press('Space');
   await page.waitForTimeout(500);

@@ -25,6 +25,8 @@ export interface ProjectFile {
   background?: unknown;
   /** The graph panels: where each is and what it shows (panels/graphs/savedGraphs.ts). */
   graphs?: unknown;
+  /** The inspectors pinned on the drawing: whose, and where (panels/inspector/savedPins.ts). */
+  pins?: unknown;
   /** The last run's record, which the graphs are worked out from (app/savedRun.ts): only with graphs. */
   run?: unknown;
 }

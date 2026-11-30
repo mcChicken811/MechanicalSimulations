@@ -52,7 +52,7 @@ import { blockContext } from './programs/blocks/blocks';
 import { ChipSession } from './app/ChipSession';
 import { SimulationSession } from './app/SimulationSession';
 import { $, esc } from './ui/dom';
-import { DesignDocument, STORAGE_KEY, normaliseDesign } from './app/DesignDocument';
+import { DesignDocument, designSignature, STORAGE_KEY, normaliseDesign } from './app/DesignDocument';
 import { Viewport } from './app/Viewport';
 import { SelectionModel } from './app/SelectionModel';
 import { InitialStateTool } from './tools/InitialStateTool';
@@ -572,6 +572,7 @@ const projectFiles: ProjectFiles = new ProjectFiles({
   get duplicator() { return duplicator; },
   get friction() { return friction; },
   get graphs() { return graphs; },
+  get pins() { return pins; },
   get history() { return history; },
   get runGravity() { return () => forceAnalysis.gravity(); },
   get derive() {
@@ -1012,7 +1013,7 @@ const graphs: GraphPanels = new GraphPanels({
   get zoom() { return () => viewport.view.scale; },
   get partExists() { return (kind: GraphKind, id: number) => partExists(kind, id); },
   get remeasure() { return remeasure; },
-  get designSignature() { return (which: 'run' | 'now') => recordSignature(which === 'run' ? (session.record?.design ?? doc.design) : doc.design); },
+  get designSignature() { return (which: 'run' | 'now') => designSignature(which === 'run' ? (session.record?.design ?? doc.design) : doc.design); },
   get settingsSignature() { return () => JSON.stringify([settings.gravity, settings.damping, friction, session.stepping]); },
 });
 
@@ -1024,11 +1025,6 @@ function partsOf(d: Design, kind: Exclude<GraphKind, 'system'>): readonly { id: 
 /** Whether a part is in the drawing ('system', the whole mechanism: always). */
 function partExists(kind: GraphKind, id: number): boolean {
   return kind === 'system' || partsOf(doc.design, kind).some((x) => x.id === id);
-}
-
-/** What a run's record depends on in a design, as text: everything but its dimensions (where they are drawn), an empty list the same as none. */
-function recordSignature(d: Design): string {
-  return JSON.stringify(d, (key, v) => (key === 'dimensions' || (Array.isArray(v) && !v.length) ? undefined : v));
 }
 
 /** A part's quantity in the mechanism the record is of (the run's, or the last one's), or null if it has no such part or quantity. A force that does not act at the latest frame is found by its key, with no label. */
