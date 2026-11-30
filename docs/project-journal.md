@@ -374,51 +374,51 @@ Each bug with its symptom, its cause and the fix.
 
 ### Saturday 29 November: chips and training
 
-**20:40 · The run strip's Play button drawn from the start**
+**19:20 · The run strip's Play button drawn from the start**
 - Reported: the Play / Pause button on the run strip (shown at the top left while the side bar is away) had no icon after reloading the page until it was first used. Cause and fix under [Bugs resolved](#bugs-resolved). `RunStrip.test.ts` (fails on the code before), and the browser test checks the icon right after the page opens.
 - Tests: 470 unit, 102 in the browser.
 
-**20:15 · Every function at a CRAP score of 10 or under** → [docs/crap-exceptions.md](crap-exceptions.md)
+**19:12 · Every function at a CRAP score of 10 or under** → [docs/crap-exceptions.md](crap-exceptions.md)
 - The last ones: a wire's refusal, a measure's row, a joint's trail, moving a joint with what is pinned round it, a dimension's place, a number box's press, a graph's zones and a bar's place under the mouse, and the Training panel's live events (a table of handlers) and run controls, each split; `GraphPanel.test.ts` and `palette.test.ts` added; the browser tests reach a PID controller's box with the Lever tool, a sensor on a gear, its live line, rain and snow in WebGL, the ground's sliders, an initial state chosen from its menu on a rail with stops, deleting springs with the rest, a training run paused and resumed (waiting up to 30 s for it to start under load) and an evaluation checked in the browser.
 - `npm run crap`: 0 of the app's 5,243 functions above 10, 94 % of statements run; the Python's none either. No exceptions were needed ([crap-exceptions.md](crap-exceptions.md)).
 - Seen once in a full parallel run and not again (the next full run, and each alone, passed): the ROS graph and replay tests timing out while the live training test trained alongside.
 - Tests: 468 unit, 102 in the browser, 123 Python.
 
-**19:55 · The live training test measured too; every inspector control on the part as it was; the stragglers tested**
+**18:43 · The live training test measured too; every inspector control on the part as it was; the stragglers tested**
 - The live training test (a run on the local Python server, followed live) now loads the coverage build when `npm run crap` measures: the page's own files are served from it by Playwright, the server's API left as it is. Chromium's local network checks then took the page for another site's and blocked the run's live WebSocket (the run started but never finished on the page), so those checks are off in the browser while coverage is measured (`playwright.config.ts`).
 - `e2e/inspector.spec.ts` opened each example once and worked every control in turn, so an early one (Free, the motor off, a rack) changed the part and later ones were never reached (a rail's angle, a lever's settings); while editing, the example is now opened again before each control.
 - `e2e/leftovers.spec.ts`: a chip's Python program uploaded with parameters, files attached (one large) and removed, a parameter set and cleared, downloaded; its wires renamed (a bad name, a name taken, a good one); a policy's files asked for; deflection settings; lightning with its thunder; a waypoint added by double click and edited; an initial state on a rail with stops; everything chosen and deleted; a bar pulled as it breaks; the right-click list by mouse.
 - The app: 22 functions over 10, from 42; 93 % of statements run. Tests: 464 unit, 101 in the browser.
 
-**19:30 · The page's untested features driven in the browser: files, the gallery, the background editor, the smaller controls**
+**18:28 · The page's untested features driven in the browser: files, the gallery, the background editor, the smaller controls**
 - `e2e/files.spec.ts`: a project saved (as a download) and loaded back with other settings, beam colouring, view and background; designs loaded (a design file, a bare design, a project's drawing), refused (not a design, not JSON, a design as a project) and imported with a click; a mechanism package exported; the gallery's own projects saved, previewed (dragged, zoomed, labels), renamed, updated, imported, opened with unsaved changes (cancelled, then opened and not asked again), an example opened after saving to the gallery first, deleted; the background editor with images added (one refused), moved, resized, set nearer and farther, filled, reordered, deleted by key and by button. Files are chosen through Playwright's file chooser with contents of the test's own.
 - `e2e/panels.spec.ts`: settings kept in the browser (deflection, beam colouring, integrator, breaking, background) read back, good and odd; number boxes dragged sideways with and without Alt and Shift, put back with Esc, clicked to type; levers dragged and centred, editing and running, and a PID controller's; a PID controller's sensor picked on a bar, a joint and a gear; a lever, a controller and a gear deleted; the right-click list by keyboard with a slider set in its row; every beam colouring switch and a scale by hand; panning with a right drag.
 - The app: 42 functions over 10, from 105; 92 % of statements run. Tests: 464 unit, 97 in the browser.
 
-**19:05 · Every function's complexity at 10 or under**
+**18:13 · Every function's complexity at 10 or under**
 - The last above 10 by complexity alone: `ProjectFiles.applyControls` (15) and `applyProject` (13), into setting a select or an input as if by hand, a project's beam colouring (`beamColourFrom`) and whether its view can be shown, the first two tested in `ProjectFiles.test.ts`; `GalleryController.confirmReplace` (11), asking apart from going ahead after the answer; `LeverDock.setPosition` (11), the torque set and the position shown apart; a background layer's checks (`goodPlace`, 11) each a function.
 - No function in the app is above 10 by complexity now; the 105 still over 10 are so for want of tests (a run of `npm run crap`: 88 % of statements run).
 - Bug found (in a test): the smoke test clicked the side bar's Gallery button for real, and under a load of tests in parallel the side bar had sometimes slid away first; it now presses the button itself and checks the gallery opened.
 - Tests: 464 unit, 88 in the browser.
 
-**18:50 · CRAP under 10 in the ROS graph, the measures, the cursors' pictures, the constraints' LaTeX and the learning curve**
+**18:06 · CRAP under 10 in the ROS graph, the measures, the cursors' pictures, the constraints' LaTeX and the learning curve**
 - `rosGraphSvg` (17): the topics shown, a topic's and a node's item, ranking the layers, laying out rows (wrapped lines, each placed) and the SVG of an item and an arrow, each a function; snapshots of two graphs taken first.
 - `measuresOf` (16): a function per kind (a joint, a spring, a bar's or a gear's body), a rigid body's quantities shared. Checked against the code before: every quantity of every part of every example, its name, unit and value at a state after a short run, identical.
 - `cursorArt` (12): the arrow, the copy and the wheel in a table, then the line forms and the hands by lookup; `constraintLatex` (11): a function per kind of constraint (a loop, gears, a rack), the shared factor and aligned lines apart; `drawLearningCurve` (14): the range, the axes, the curves and the legend. Checked against before: every cursor form in every style (and the wheel's frames), the equations panel of every example, and the curve's canvas calls, identical. `LearningCurve.test.ts` added.
 - Tests: 462 unit, 88 in the browser.
 
-**18:30 · CRAP under 10 in the background block, the side bar and the equations panel**
+**18:00 · CRAP under 10 in the background block, the side bar and the equations panel**
 - `validBackground` (23, with `okLayer` 14) moved to `panels/side/validBackground.ts`: the animation's settings, a layer's image and place, and the drawing style each checked apart; tested first against the code before (`validBackground.test.ts`). `setBackground` (17) into the animation's rows (a table of each row and what the scene needs for it), the drawing style, the day's length and keeping it.
 - `SideBar.refreshControls` (24): the instruction is the first that applies of an ordered list of what is under way (the background editor, a run, the initial state, a copy, a PID's sensor, a rail, a wire, a join), else the tool's hint; the run strip's state a function. `blockSummaries` (14): the tool's name and the background's words apart.
 - `eomPanelSteps` (26): a function per section (coordinates, the forces' note, friction, ground contact, propellers, slider stops, springs, parameters and warnings), the generator yielding only around the equations, springs and constraints. Checked against the panel before for every example, with and without friction and ground: identical HTML and progress. `eomPanel.test.ts` added.
 - Tests: 458 unit, 88 in the browser.
 
-**18:10 · CRAP under 10 in the graph panel; its mouse driven in the browser**
+**17:53 · CRAP under 10 in the graph panel; its mouse driven in the browser**
 - `GraphPanel`: the canvas's handlers (the wheel, 14; the press, the move, 11; the double click, 10) are methods (zooming the values or the time, turning a 3D phase plot, back to now), the cursor's form a function; `energySeries` (12) a table of the history's energy records with the budget's symbol apart; `zone` (12) from two tests, across and down; `update` (18) into filling a phase plot's path or a graph's window, and the readout.
 - `e2e/graphs.spec.ts`: the wheel both ways, a drag and a double click on each axis and the plot, enlarged, running and paused; phase plots in 2D and 3D built, turned and taken apart; a bar's diagram; every energy figure on the status bar graphed, added with shift and closed. Its clicks on the inspector are dispatched: the inspector slides away when the mouse leaves it, and a real click then missed.
 - Tests: 450 unit, 89 in the browser.
 
-**17:50 · CRAP under 10 in the inspector; every control of it worked in the browser** → [docs/code-structure.md](code-structure.md#panels-the-page)
+**17:45 · CRAP under 10 in the inspector; every control of it worked in the browser** → [docs/code-structure.md](code-structure.md#panels-the-page)
 - `Inspector.renderPanel` (28): a lever's or PID controller's panel, the ground's or a group's while editing, then a table of each kind of part's section; `render` (12) into coming out for a new part and choosing what to measure; `renderMeasure` (16) with the bar's and the forces' notes apart; the propeller's motor HTML apart. `GearSection.render` (21) into its motor, its meshes and their bindings, the motor's torque line shared with the propeller's; `JointSection` (how a joint is held, its rail's stops: `setStop`, `setStops`, tested), `BarSection` (stiffness, rack), `ChipSection` (its program's sections, a wire's row, the bindings) likewise.
 - Checked against the page before: the inspector's HTML for every part of every example, editing and while running (measurements and settings, chips, wires, levers and controllers), 1,518 states recorded in the browser from a build of the code before and after, identical (measured values blanked).
 - `e2e/inspector.spec.ts`: for eight examples with every kind of part, each control of the inspector worked in turn, editing and while it runs, and the measurements clicked; nothing may fail.
@@ -429,11 +429,11 @@ Each bug with its symptom, its cause and the fix.
 - Checked by tests written first against the code before, as snapshots: every status line, and every part's entries editing and running, with what running each does and setting each number (`StatusBar.test.ts`, `CommandPalette.test.ts`).
 - Tests: 448 unit.
 
-**17:10 · CRAP under 10 in the spec editor** → [docs/code-structure.md](code-structure.md#panels-the-page)
+**17:25 · CRAP under 10 in the spec editor** → [docs/code-structure.md](code-structure.md#panels-the-page)
 - `SpecEditor.change` (complexity 49) is a table of setters, one per plain control, beside a method per ticked box (observed, commanded, started moving, varied) and per row control; its form's HTML (`render`, 14) is built section by section by `SpecForm` in the new `panels/training/specForm.ts`, and reading a spec's reward terms into rows (15) is a list of templates tried in order. Checked against the editor before: a scripted session of 79 edits, saves, loads and reopenings, the form's HTML and the spec built identical after each.
 - Tests: `SpecEditor.test.ts` (9); 438 unit.
 
-**16:40 · CRAP under 10 in the app's objects and the graphs' drawing; runs driven in the browser** → [docs/code-structure.md](code-structure.md#panels-the-page)
+**16:41 · CRAP under 10 in the app's objects and the graphs' drawing; runs driven in the browser** → [docs/code-structure.md](code-structure.md#panels-the-page)
 - `app/`: bringing an old design up to date (`normaliseDesign`) is now a list of steps, each one change of format, in the order they were made; the frame's drawing (`FrameLoop.drawFrame`) is the step (the run, the sounds, the measures), then the scene from its parts (the machine, what editing adds, the look, the pull); the run's stepping, replaying, blowing up and breaking in `SimulationSession`, the chips' timing and policy graph in `ChipSession`, a force's name and quantities in `ForceAnalysis` (by prefix, as a table), the deflection and colour scale in `BeamAnalysis`, split the same way. The tools' last few (wiring, picking what a click is on, adding a waypoint) too.
 - The plotter (`panels/graphs/Plotter`, its three drawings of complexity 52, 32 and 19) is drawn from shared pieces in the new `graphs/plotting.ts`: the plot box and its scales, gridlines with labelled ticks, a range fitted to the data, a pen that joins points across holes, the cursor and its tooltip; the phase plot's 2D axes and turnable box apart. Checked against the drawing before: every kind of plot (`testing/plots.ts`) in every style, hovered and not, the calls on a recording canvas identical.
 - Tests: `Plotter.test.ts` (13), `normaliseDesign.test.ts` (6), `GroundEditor.test.ts`; `e2e/run.spec.ts` in the browser: bars breaking while it runs and Reset putting them back, gravity switched mid-run rebuilding it in place, the forces on welded bodies, a joint and a gear measured where they are drawn.
