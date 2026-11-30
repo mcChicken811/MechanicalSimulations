@@ -25,6 +25,8 @@ export interface ProjectFile {
   background?: unknown;
   /** The body the view follows, when it follows one (app/Follower.ts). */
   follow?: unknown;
+  /** Its training: the spec of its runs (panels/training/SpecEditor.ts). */
+  training?: unknown;
   /** The graph panels: where each is and what it shows (panels/graphs/savedGraphs.ts). */
   graphs?: unknown;
   /** The inspectors pinned on the drawing: whose, and where (panels/inspector/savedPins.ts). */

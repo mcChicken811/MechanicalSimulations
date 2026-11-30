@@ -75,7 +75,7 @@ This is the easiest way: you describe, start and watch training without leaving 
 4. **Start:** press **Start training**. The drawing, with the Simulation block's settings (integrator, step, gravity, drag, friction), is sent to the server with the description.
 5. **Watch:** the Training panel shows the learning curve growing, and recorded episodes and checkpoints as they are written (see [Following and looking back](#following-and-looking-back)).
 
-Training goes on if you close the page. Open the app from the server again and press **Runs** to find it. One run trains at a time; others you start wait their turn.
+Training goes on if you close the page. Open the app from the server again and press **Runs** to find it. A run belongs to the project it was started from (the gallery project open then, or none): **Runs** lists the open project's runs, or, with none open, those started with none; tick **every project's** to list them all, with whose each is. One run trains at a time; others you start wait their turn.
 
 The balancing spec trains in about 2 minutes on a laptop (60,000 steps with SAC, the C++ engine in four threads), and its policy swings the pendulum up in 2.2 to 2.9 seconds and holds it upright.
 
@@ -92,7 +92,7 @@ Why the first never balances: its reward is the height alone, so a pendulum goin
 
 ## Describing the training
 
-The spec editor has one section per part of the description. It keeps the last spec in the browser. **Save spec…** writes it to a file, **Load spec…** fills the form from one (what the file leaves out is filled in as for a new spec), and **Start over** goes back to a spec made for the chip.
+The spec editor has one section per part of the description. Its spec belongs to the project open: it is saved in the project (in the gallery and in its file), comes back when the project is opened, and is kept in the browser over a reload. Opening an example or another project replaces it with that one's (an example's, or a project without one, gets a spec made for its chip). **Save spec…** writes it to a file, **Load spec…** fills the form from one (what the file leaves out is filled in as for a new spec), and **Start over** goes back to a spec made for the chip.
 
 ### It observes
 

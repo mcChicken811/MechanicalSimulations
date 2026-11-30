@@ -3,7 +3,8 @@
  * training server (followed live as it trains), shown as its spec in brief, its learning curve, its
  * recorded episodes (each one replayed on the drawing, or checked) and its checkpoints (each put on
  * the chip). On the server, it also lists the runs, starts one from a spec, and stops, pauses and
- * resumes it. The side panel's Training block opens it.
+ * resumes it. A run is started as the open project's (the gallery's, or none), and the list shows
+ * that project's runs, or (ticked) every project's. The side panel's Training block opens it.
  *
  * @module
  */
@@ -15,7 +16,7 @@ import type { Derivation } from '../../mechanics/derive';
 import { SpecEditor } from './SpecEditor';
 import type { Messages } from '../../ui/messages';
 import { FolderRun, ZipRun } from '../../training/FileSource';
-import { type LiveEvent, ServerConnection, ServerRun } from '../../training/ServerSource';
+import { type LiveEvent, ServerConnection, ServerRun, type ServerRunSummary } from '../../training/ServerSource';
 import type { EpisodeEntry, MetricRow, RunRecord, RunSource } from '../../training/RunSource';
 import { drawLearningCurve } from './LearningCurve';
 import { errorText } from '../../app/Deriver';
@@ -37,6 +38,20 @@ export interface TrainingPanelApp {
   readonly packageDesign: () => { bytes: Uint8Array; name: string };
   readonly design: () => Design;
   readonly derivation: () => Derivation | null;
+  /** The gallery project open (its id and name), or null with none. */
+  readonly project: () => { id: string; name: string } | null;
+  /** The training spec kept was changed: what is open has unsaved changes. */
+  readonly specKept: () => void;
+}
+
+/** Whose a run is, in a table of every project's. */
+const projectCell = (r: ServerRunSummary) => `<td>${r.project ? esc(r.project.name) : '<span class="muted">none</span>'}</td>`;
+
+/** Runs as a table (with whose each is, for every project's), each to open; or what to do when there are none (`whose`: of what they would be). */
+export function runsTable(runs: ServerRunSummary[], all: boolean, whose: string): string {
+  if (!runs.length) return `<p class="muted">No runs ${whose}: Start training… in the Training block${all ? '' : ", or tick every project's"}.</p>`;
+  const row = (r: ServerRunSummary) => `<tr><td>${esc(r.id)}</td>${all ? projectCell(r) : ''}<td>${esc(r.status)}</td><td>${esc((r.algorithm ?? '').toUpperCase())}${r.steps ? `, ${r.steps.toLocaleString()} steps` : ''}</td><td>${r.best ? r.best.return.toFixed(1) : '—'}</td><td><button data-open="${esc(r.id)}">Open</button></td></tr>`;
+  return `<table><thead><tr><th>Run</th>${all ? '<th>Project</th>' : ''}<th>Status</th><th>Algorithm</th><th>Best</th><th></th></tr></thead><tbody>${runs.map(row).join('')}</tbody></table>`;
 }
 
 /** The Training panel. */
@@ -73,19 +88,18 @@ export class TrainingPanel {
     }
   }
 
-  /** The server's runs, newest first, each to open. */
-  async showRuns() {
+  /** The server's runs, newest first, each to open: the open project's (or, with none open, those of none), or (`all`) every project's. */
+  async showRuns(all = false) {
     try {
-      const runs = await this.server!.runs();
+      const project = this.app.project();
+      const runs = (await this.server!.runs()).filter((r) => all || (r.project?.id ?? null) === (project?.id ?? null));
       this.follow(null);
+      const whose = all ? 'of every project' : project ? `of ${esc(project.name)}` : 'of no project';
       this.el.innerHTML = `
-        <div class="tp-head"><h4>Runs on the server</h4><span><button id="tp-close" title="Close">×</button></span></div>
-        <div class="tp-list">${
-          runs.length
-            ? `<table><thead><tr><th>Run</th><th>Status</th><th>Algorithm</th><th>Best</th><th></th></tr></thead><tbody>${runs.map((r) => `<tr><td>${esc(r.id)}</td><td>${esc(r.status)}</td><td>${esc((r.algorithm ?? '').toUpperCase())}${r.steps ? `, ${r.steps.toLocaleString()} steps` : ''}</td><td>${r.best ? r.best.return.toFixed(1) : '—'}</td><td><button data-open="${esc(r.id)}">Open</button></td></tr>`).join('')}</tbody></table>`
-            : '<p class="muted">No runs yet: Start training… in the Training block.</p>'
-        }</div>`;
+        <div class="tp-head"><h4>Runs ${whose}</h4><span><label class="tp-all" title="List the runs of every project on the server, not only the open one's"><input type="checkbox" ${all ? 'checked' : ''}> every project's</label> <button id="tp-close" title="Close">×</button></span></div>
+        <div class="tp-list">${runsTable(runs, all, whose)}</div>`;
       this.el.querySelector('#tp-close')!.addEventListener('click', () => this.close());
+      this.el.querySelector<HTMLInputElement>('.tp-all input')!.addEventListener('change', (e) => void this.showRuns((e.target as HTMLInputElement).checked));
       this.el.querySelectorAll<HTMLButtonElement>('[data-open]').forEach((b) => b.addEventListener('click', () => void this.open(this.server!.run(b.dataset.open!))));
       this.el.hidden = false;
     } catch (e) {
@@ -109,6 +123,7 @@ export class TrainingPanel {
         return f ? (JSON.parse(await f.text()) as unknown) : null;
       },
       close: () => this.close(),
+      kept: () => this.app.specKept(),
     });
     editor.open();
     this.el.hidden = false;
@@ -117,7 +132,7 @@ export class TrainingPanel {
   /** Start a run of a spec on the drawing; then follow it. Throws with what is wrong. */
   async start(spec: unknown, name?: string) {
     const pkg = this.app.packageDesign();
-    const id = await this.server!.start(spec, pkg.bytes, name ?? pkg.name);
+    const id = await this.server!.start(spec, pkg.bytes, name ?? pkg.name, this.app.project());
     this.app.messages.notify(`Training started on the server: run ${id}. Its learning curve grows here as it trains.`);
     this.el.innerHTML = `<div class="tp-head"><h4>Training run ${esc(id)} <span class="muted">(starting)</span></h4><span><button id="tp-close" title="Close">×</button></span></div><p class="muted">The trainer is starting up (loading PyTorch, opening the engine)…</p>`;
     this.el.querySelector('#tp-close')!.addEventListener('click', () => this.close());

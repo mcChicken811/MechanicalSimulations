@@ -36,6 +36,7 @@ import type { SavedPanels } from '../canvas/savedPanels';
 import { type BackgroundBlock, validBackground } from './BackgroundBlock';
 import type { SideBar } from './SideBar';
 import { inSide, isInSide } from './sideBlocks';
+import { keepSpec, keptSpec } from '../training/SpecEditor';
 
 // ---- Save & load: designs (the drawing) and projects (the drawing and every setting), see ui/files.ts ----
 /** Side-panel controls that are part of the design (the ground) or of the beam colouring (saved with it): not saved as settings. */
@@ -185,12 +186,18 @@ export class ProjectFiles {
 
   /** The project as it is now: the drawing, the side panel's settings, the beam colouring, the view, the background, the panels in the drawing, with the run the graphs show. */
   buildProject(): ProjectFile {
-    return { format: PROJECT_FORMAT, version: 1, savedAt: new Date().toISOString(), design: cloneDesign(this.app.doc.persistable()), controls: this.captureControls(), beamColour: { ...this.app.beamAnalysis.colour, fixed: { ...this.app.beamAnalysis.colour.fixed } }, view: this.app.viewport.upright(), follow: this.app.follower.target, background: this.app.bgBlock.backgroundNow(), ...this.app.panels.saved(), run: this.runToSave() };
+    return { format: PROJECT_FORMAT, version: 1, savedAt: new Date().toISOString(), design: cloneDesign(this.app.doc.persistable()), controls: this.captureControls(), beamColour: { ...this.app.beamAnalysis.colour, fixed: { ...this.app.beamAnalysis.colour.fixed } }, view: this.app.viewport.upright(), follow: this.app.follower.target, ...this.training(), background: this.app.bgBlock.backgroundNow(), ...this.app.panels.saved(), run: this.runToSave() };
+  }
+
+  /** Its training spec, if one is kept. */
+  private training(): Pick<ProjectFile, 'training'> {
+    const spec = keptSpec();
+    return spec ? { training: { spec } } : {};
   }
 
   /** A new project: an empty drawing, with the settings and background there are now, and no panels in the drawing. */
   blankProject(): ProjectFile {
-    return { ...this.buildProject(), design: emptyDesign(), view: undefined, follow: null, ...this.app.panels.none(), run: undefined };
+    return { ...this.buildProject(), design: emptyDesign(), view: undefined, follow: null, training: undefined, ...this.app.panels.none(), run: undefined };
   }
 
   /** The record of the run the graphs show, with the settings it had if they have changed since; none with no graphs, or no run. */
@@ -276,6 +283,7 @@ export class ProjectFiles {
   /** Put a project (a gallery's, `of.project`, or from a file) in place of everything: its drawing, its settings, its beam colouring, its view, its background, its panels in the drawing, with the run the graphs show. Whether a run it has could be shown. */
   applyProject(project: ProjectFile, d: Design, of: { project: string | null; title: string }): boolean {
     this.replaceDesign(d, of);
+    keepSpec((project.training as { spec?: unknown } | undefined)?.spec ?? null); // (its own, or none: one is made for its chip)
     this.app.doc.setUnsaved(false);
     this.applyControls(project.controls ?? {});
     const bc = project.beamColour as Partial<BeamColour> | undefined;

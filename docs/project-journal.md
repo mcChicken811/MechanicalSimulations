@@ -421,6 +421,13 @@ Each bug with its symptom, its cause and the fix.
 
 ### Sunday 30 November: panels, the view
 
+**02:42 · Training kept per project** → [docs/training-guide.md](training-guide.md), [docs/project-description.md](project-description.md#training-controllers)
+- Asked: the training data stored per project instead of globally, after investigating the server and client. Answered before starting: the spec, and the server's runs listed per project (not per-project folders on the server, nor reopening the last run).
+- Found: the spec editor kept one spec per browser (`linkage-lab:training-spec`); the server kept every run in one `runs/` folder and listed them all; a run's folder may exist before its `run.json` (the trainer only refuses one that already holds a run), so the server can tag a run as it starts.
+- The spec is that of what is open: saved in projects (`training.spec`), replaced when a project or example opens, still kept in the browser over a reload; keeping a changed one is an unsaved change. The app sends the open gallery project's id and name with a run (`ServerConnection.start`); the server checks them (`project_of`), writes `project.json` in the run's folder, reports `project` in summaries and filters `GET /api/runs?project=`. The Runs list shows the open project's runs, or those of none with none open; *every project's* lists all. Runs from before have no project.
+- Not done: runs started with no project open stay of none after the drawing is saved as a project.
+- Tests: `TrainingPanel.test.ts`, `SpecEditor.test.ts`, `ServerSource.test.ts`, `test_server.py` (2), `files.spec.ts`. A full CRAP run, 2,244 lines since the last: one function above 10 (`showRuns`, 10.06), split; none of 5,829 now. Python: none above 10. 620 unit, 131 in the browser, 127 Python.
+
 **02:21 · An enlarged panel stays in the middle of the screen** → [docs/project-description.md](project-description.md#building-a-mechanism)
 - Asked: the enlarge button to become a shrink button while enlarged; enlarged, the panel to stick to the centre rather than the drawing; a click anywhere else to undo it (answered before starting: shrink it back).
 - The button was a ⤢ that became ⤡, too alike to tell apart: now icons of corners out and corners in, titled Enlarge and Shrink back. `CanvasPanel.rect` and `scale` place an enlarged panel on the screen, not in the world; a primary press outside it shrinks it back (the middle and right buttons still pan, as the view still moves about it).

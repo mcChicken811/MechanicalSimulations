@@ -368,3 +368,42 @@ test('the background editor: images added, moved, resized, set nearer and farthe
   await page.keyboard.press('Escape');
   expect(errors).toEqual([]);
 });
+
+test('a project’s training spec goes with it: kept in the gallery and in its file, another’s or an example’s not shown in its place', async ({ page }) => {
+  const errors = await open(page);
+  const swing = await page.evaluate(() => (window as unknown as { linkageLab: { examples: string[] } }).linkageLab.examples.findIndex((n) => n.startsWith('Pendulum to swing up')));
+  await page.evaluate(() => delete (window as unknown as { showSaveFilePicker?: unknown }).showSaveFilePicker);
+  const editSeed = async (seed?: string) => {
+    await press(page, '#new-training');
+    const box = page.locator('#training-panel [data-k="seed"]');
+    await expect(box).toBeVisible();
+    if (seed === undefined) return box.inputValue();
+    await box.fill(seed);
+    await box.dispatchEvent('change');
+    await Promise.all([page.waitForEvent('download'), press(page, '#se-save')]); // (kept as it is saved)
+    return seed;
+  };
+  await openExample(page, swing);
+  await editSeed('7');
+  await page.mouse.move(700, 120);
+  await save(page);
+  await name(page, 'Trained');
+  // an example: a spec made for it, not the project's
+  await openExample(page, 0);
+  await openExample(page, swing);
+  expect(await editSeed()).toBe('0');
+  // the project opened again: its own
+  await press(page, '#gallery-btn');
+  await page.locator('#gallery .g-card[data-key^="p:"]').first().dblclick();
+  if (await dialog(page).isVisible()) await dialog(page).locator('[data-id="open"]').click();
+  expect(await editSeed()).toBe('7');
+  const [d] = await Promise.all([page.waitForEvent('download'), press(page, '#export-project')]);
+  const file = JSON.parse(await readFile((await d.path())!, 'utf8'));
+  expect(file.training.spec.seed).toBe(7);
+  // from a file, with another; and one with none: a spec made for it
+  await choose(page, '#open-project', 'other.project.json', JSON.stringify({ ...file, training: { spec: { ...file.training.spec, seed: 11 } } }));
+  expect(await editSeed()).toBe('11');
+  await choose(page, '#open-project', 'none.project.json', JSON.stringify({ ...file, training: undefined }));
+  expect(await editSeed()).toBe('0');
+  expect(errors).toEqual([]);
+});

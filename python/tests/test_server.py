@@ -130,3 +130,53 @@ def test_pausing_and_stopping_a_run_the_server_holds(tmp_path):
             runs.stop("missing")
     finally:
         runs.close()
+
+
+def test_a_run_says_whose_it_is_and_each_projects_runs_are_listed(tmp_path, swing_pkg, swing_spec):
+    import json
+
+    from linkage_lab.server.runs import Job, project_of
+
+    runs = RunManager(tmp_path / "runs")
+    runs._next = lambda: None  # (queued, never trained: only whose they are is looked at)
+    try:
+        pkg = swing_pkg.read_bytes()
+        mine = runs.start(swing_spec, pkg, "a", {"id": "p1", "name": "Mine"})
+        none = runs.start(swing_spec, pkg, "b")
+        theirs = runs.start(swing_spec, pkg, "c", {"id": "p2", "name": "x" * 500})
+        assert json.loads((runs.root / mine / "project.json").read_text()) == {"id": "p1", "name": "Mine"}
+        assert not (runs.root / none).exists()  # (no project: nothing written before it trains)
+        (runs.root / none).mkdir()
+        (runs.root / none / "run.json").write_text(json.dumps({"status": "finished", "spec": swing_spec}))
+        runs.jobs.pop(none)
+        assert runs.summary(mine)["project"] == {"id": "p1", "name": "Mine"}
+        assert len(runs.summary(theirs)["project"]["name"]) == 200
+        assert runs.summary(none)["project"] is None
+        assert [r["id"] for r in runs.runs("p1")] == [mine]
+        assert [r["id"] for r in runs.runs("")] == [none]
+        assert {r["id"] for r in runs.runs()} == {mine, none, theirs}
+        # read back from its folder once the server no longer holds it; a project.json that is not one is none
+        (runs.root / mine / "run.json").write_text(json.dumps({"status": "finished", "spec": swing_spec}))
+        runs.jobs.pop(mine)
+        assert runs.summary(mine)["project"] == {"id": "p1", "name": "Mine"}
+        (runs.root / mine / "project.json").write_text("[1]")
+        assert runs.summary(mine)["project"] is None
+        for bad in ({"id": "../x"}, {"id": ""}, {"name": "n"}, "p1", {"id": "p", "name": 3}):
+            with pytest.raises(ValueError):
+                project_of(bad)
+        assert project_of(None) is None and project_of({"id": "p"}) == {"id": "p", "name": ""}
+        assert Job("j", tmp_path, {}, tmp_path).project is None
+    finally:
+        runs.close()
+
+
+def test_the_api_takes_a_runs_project_and_lists_by_it(server, swing_pkg, swing_spec):
+    client, runs = server
+    runs._next = lambda: None
+    body = {"spec": swing_spec, "package": base64.b64encode(swing_pkg.read_bytes()).decode(), "name": "p", "project": {"id": "p1", "name": "Mine"}}
+    run_id = client.post("/api/runs", json=body, headers=auth()).json()["id"]
+    assert [r["id"] for r in client.get("/api/runs?project=p1", headers=auth()).json()] == [run_id]
+    assert client.get("/api/runs?project=p2", headers=auth()).json() == []
+    assert client.get(f"/api/runs/{run_id}", headers=auth()).json()["project"] == {"id": "p1", "name": "Mine"}
+    r = client.post("/api/runs", json={**body, "project": {"id": "../../etc"}}, headers=auth())
+    assert r.status_code == 400 and "project" in r.json()["detail"]

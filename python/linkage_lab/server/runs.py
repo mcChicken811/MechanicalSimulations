@@ -1,6 +1,8 @@
 """The server's runs: each in a folder under its root, trained in a process of its own (so the
 server stays responsive), one at a time, others waiting. Events from the training process (metrics,
-episodes, checkpoints, status) are passed on to whoever listens (the live channel)."""
+episodes, checkpoints, status) are passed on to whoever listens (the live channel). A run started
+from one of the app's projects says whose it is (project.json in its folder: the project's id and
+name), so the app lists each project's runs."""
 
 from __future__ import annotations
 
@@ -48,6 +50,17 @@ class Job:
     pause: Any = None
     events: Any = None
     listeners: list[Listener] = field(default_factory=list)
+    project: dict[str, str] | None = None
+
+
+def project_of(value: Any) -> dict[str, str] | None:
+    """The project a run is started from: its id (1–100 letters, digits, '.', '_' or '-') and name (at most 200 characters); None for none. Raises ValueError for anything else."""
+    if value is None:
+        return None
+    pid, name = (value.get("id"), value.get("name", "")) if isinstance(value, dict) else (None, None)
+    if not isinstance(pid, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", pid) or not isinstance(name, str):
+        raise ValueError("the project must be {id, name}: an id of letters, digits, '.', '_' or '-'")
+    return {"id": pid, "name": name[:200]}
 
 
 def _status(job: Job | None, meta: dict[str, Any]) -> str:
@@ -73,12 +86,12 @@ class RunManager:
 
     # ---- what there is ----
 
-    def runs(self) -> list[dict[str, Any]]:
-        """Every run under the root, newest first: from its run.json, or as queued."""
+    def runs(self, project: str | None = None) -> list[dict[str, Any]]:
+        """Every run under the root, newest first: from its run.json, or as queued; only a project's, given its id ('' for those of none)."""
         out = []
         for d in sorted((p for p in self.root.iterdir() if p.is_dir() and not p.name.startswith(".")), key=lambda p: p.stat().st_mtime, reverse=True):
             out.append(self.summary(d.name))
-        return [r for r in out if r]
+        return [r for r in out if r and (project is None or (r["project"] or {}).get("id", "") == project)]
 
     def summary(self, run_id: str) -> dict[str, Any] | None:
         folder = self.folder(run_id)
@@ -89,7 +102,17 @@ class RunManager:
         meta: dict[str, Any] = json.loads((folder / "run.json").read_text()) if has_meta else {}
         spec = meta.get("spec") or (job.spec if job else {})
         algo = spec.get("algorithm", {})
-        return {"id": run_id, "status": _status(job, meta), "created": meta.get("created"), "chip": spec.get("chip", 0), "algorithm": algo.get("name"), "steps": algo.get("steps"), "best": meta.get("best"), "error": meta.get("error") or (job.error if job else None)}
+        return {"id": run_id, "status": _status(job, meta), "created": meta.get("created"), "chip": spec.get("chip", 0), "algorithm": algo.get("name"), "steps": algo.get("steps"), "best": meta.get("best"), "error": meta.get("error") or (job.error if job else None), "project": self._project(folder, job)}
+
+    @staticmethod
+    def _project(folder: Path, job: Job | None) -> dict[str, str] | None:
+        """Whose a run is: from its project.json (None if it has none, or one that cannot be read)."""
+        if job:
+            return job.project
+        try:
+            return project_of(json.loads((folder / "project.json").read_text()))
+        except (OSError, ValueError, AttributeError):
+            return None
 
     def folder(self, run_id: str) -> Path:
         if not re.fullmatch(r"[A-Za-z0-9._-]+", run_id) or run_id.startswith("."):
@@ -112,8 +135,9 @@ class RunManager:
 
     # ---- starting and controlling runs ----
 
-    def start(self, spec: dict[str, Any], package: bytes, name: str | None = None) -> str:
-        """Check a spec and package, and queue a run of them; its id. Raises SpecError or ValueError."""
+    def start(self, spec: dict[str, Any], package: bytes, name: str | None = None, project: Any = None) -> str:
+        """Check a spec and package, and queue a run of them (of a project, if given: see project_of); its id. Raises SpecError or ValueError."""
+        whose = project_of(project)
         incoming = self.root / ".incoming"
         incoming.mkdir(exist_ok=True)
         stem = re.sub(r"[^A-Za-z0-9._-]+", "-", name or "run").strip("-.") or "run"
@@ -127,8 +151,11 @@ class RunManager:
         except Exception:
             pkg_path.unlink(missing_ok=True)
             raise
+        if whose:
+            (self.root / run_id).mkdir()
+            (self.root / run_id / "project.json").write_text(json.dumps(whose))
         with self.lock:
-            self.jobs[run_id] = Job(run_id, self.root / run_id, spec, pkg_path)
+            self.jobs[run_id] = Job(run_id, self.root / run_id, spec, pkg_path, project=whose)
         self._next()
         return run_id
 

@@ -4,7 +4,7 @@ import { deriveEquations } from '../../mechanics/derive';
 import type { Design } from '../../mechanics/model';
 import type { TrainingSpecJson } from '../../training/TrainingSpec';
 import { swingUpPendulum } from '../../ui/presets';
-import { SpecEditor, type SpecEditorHost } from './SpecEditor';
+import { keepSpec, keptSpec, SpecEditor, type SpecEditorHost } from './SpecEditor';
 import { customExpr, endRowOf, termRowOf, valueOf } from './specForm';
 
 /** The swing-up pendulum with a second chip, its editor open in an element. */
@@ -202,6 +202,25 @@ describe('the spec editor', () => {
     ed.open();
     expect(ed.build().seed).toBe(0); // its topics are not the chip's: one made for the chip
     localStorage.setItem('linkage-lab:training-spec', '{bad');
+    ed.open();
+    expect(ed.build().seed).toBe(0);
+  });
+
+  test('the spec of what is open: kept, replaced (a project’s own), none; a change of it told; one that is not a spec, a default one', async () => {
+    const told: string[] = [];
+    const { click, ed } = editor({ kept: () => told.push('kept') });
+    await click('#se-save');
+    await click('#se-save'); // (the same again: no change)
+    expect(told).toEqual(['kept']);
+    expect(keptSpec()).toEqual(ed.build());
+    keepSpec({ ...ed.build(), seed: 9 });
+    ed.open();
+    expect(ed.build().seed).toBe(9);
+    for (const not of [null, 3, 'x', [1]]) {
+      keepSpec(not);
+      expect(keptSpec()).toBeNull();
+    }
+    keepSpec({ chip: 0, observations: 'none' }); // (from a file: not a spec it can use)
     ed.open();
     expect(ed.build().seed).toBe(0);
   });

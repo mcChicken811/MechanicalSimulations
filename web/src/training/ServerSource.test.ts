@@ -20,7 +20,10 @@ test('the token goes with every call, and a body as JSON', async () => {
   const { url, init } = asked[0];
   expect(url).toBe('http://127.0.0.1:8000/api/runs');
   expect(init.headers).toEqual({ Authorization: 'Bearer tok', 'Content-Type': 'application/json' });
-  expect(JSON.parse(String(init.body))).toEqual({ spec: { version: 1 }, package: btoa('hi'), name: 'swing' });
+  expect(JSON.parse(String(init.body))).toEqual({ spec: { version: 1 }, package: btoa('hi'), name: 'swing', project: null });
+  await s.start({}, new Uint8Array(), 'x', { id: 'p1', name: 'Mine' });
+  expect(JSON.parse(String(asked[1].init.body)).project).toEqual({ id: 'p1', name: 'Mine' }); // (whose it is)
+  asked.splice(1, 1);
   await s.info();
   expect(asked[1].init).toMatchObject({ method: 'GET', body: undefined, headers: { Authorization: 'Bearer tok' } });
 });

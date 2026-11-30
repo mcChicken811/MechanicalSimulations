@@ -100,14 +100,14 @@ def create_app(runs: RunManager, token: str, hosts: set[str], page: Path | None)
         return {"server": "linkage-lab", "version": __version__, "versions": versions(), "formats": SERVER_FORMATS, "algorithms": ["ppo", "sac"], "engines": engines(), "devices": devices(), "runs": str(runs.root)}
 
     @app.get("/api/runs")
-    async def list_runs() -> list[dict[str, Any]]:
-        return runs.runs()
+    async def list_runs(project: str | None = None) -> list[dict[str, Any]]:
+        return runs.runs(project)
 
     @app.post("/api/runs")
     async def start(body: dict[str, Any]) -> dict[str, Any]:
         try:
             package = base64.b64decode(body["package"], validate=True)
-            run_id = runs.start(body["spec"], package, body.get("name"))
+            run_id = runs.start(body["spec"], package, body.get("name"), body.get("project"))
         except KeyError as e:
             raise HTTPException(400, f"the request needs {e}") from e
         except (binascii.Error, ValueError, SpecError) as e:

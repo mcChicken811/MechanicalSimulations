@@ -17,6 +17,8 @@ export interface ServerRunSummary {
   steps: number | null;
   best: { step: number; return: number } | null;
   error: string | null;
+  /** The project it was started from (its id and name), or null. */
+  project: { id: string; name: string } | null;
 }
 
 /** A live event from a training run: a metrics line, an episode or checkpoint written, or its status. */
@@ -65,11 +67,11 @@ export class ServerConnection {
     return this.call('GET', '/runs');
   }
 
-  /** Start a run of a spec on a package; its id. Throws with what is wrong with the spec. */
-  async start(spec: unknown, pkg: Uint8Array, name: string): Promise<string> {
+  /** Start a run of a spec on a package, of a project (or none); its id. Throws with what is wrong with the spec. */
+  async start(spec: unknown, pkg: Uint8Array, name: string, project: { id: string; name: string } | null = null): Promise<string> {
     let s = '';
     for (let i = 0; i < pkg.length; i += 0x8000) s += String.fromCharCode(...pkg.subarray(i, i + 0x8000));
-    return (await this.call<{ id: string }>('POST', '/runs', { spec, package: btoa(s), name })).id;
+    return (await this.call<{ id: string }>('POST', '/runs', { spec, package: btoa(s), name, project })).id;
   }
 
   control(id: string, action: 'stop' | 'pause' | 'resume'): Promise<ServerRunSummary> {

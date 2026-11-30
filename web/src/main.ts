@@ -13,6 +13,7 @@ import { pickManyFiles } from './ui/files';
 import { pythonAssist } from './programs/language/PythonAssist';
 import { ChipKeyboard } from './app/ChipKeyboard';
 import { askDialog } from './ui/dialog';
+import { keepSpec } from './panels/training/SpecEditor';
 import { TrainingPanel } from './panels/training/TrainingPanel';
 import type { EpisodeEntry, RunRecord, RunSource } from './training/RunSource';
 import { unpackPackage, buildPackage } from './mechanics/run/package';
@@ -732,6 +733,8 @@ const trainingPanel: TrainingPanel = new TrainingPanel({
   get packageDesign() { return () => ({ bytes: projectFiles.packageBytes(), name: doc.title }); },
   get design() { return () => doc.design; },
   get derivation() { return () => deriver.derivation; },
+  get project() { return () => (doc.project === null ? null : { id: doc.project, name: doc.title }); },
+  get specKept() { return () => doc.setUnsaved(true); },
 });
 document.body.append(trainingPanel.el);
 /** The panels in the drawing. */
@@ -936,6 +939,7 @@ function openPreset(i: number) {
   doc.open(p.build());
   chipSession.trust.trust(...(doc.design.chips ?? []).map((c) => c.program)); // (the examples' programs are the app's own)
   doc.become(null, p.name.split(/[:(]/)[0].trim()); // files saved from it are named after it
+  keepSpec(null); // (an example has no training of its own: one is made for its chip)
   selModel.current = null;
   selModel.multi = null;
   constrainTool.active = null;

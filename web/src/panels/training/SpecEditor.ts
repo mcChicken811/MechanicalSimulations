@@ -3,7 +3,8 @@
  * parts: what the policy observes and commands, the reward (terms built from templates, or an
  * expression for anything else), what ends an episode, how long episodes last and how they vary,
  * the algorithm and network. It writes a training spec (training/TrainingSpec.ts): to start on the
- * training server, or to save for `linkage-lab train`. The last spec is kept in the browser.
+ * training server, or to save for `linkage-lab train`. The last spec is that of what is open
+ * (`keptSpec`): kept in the browser, saved in projects, replaced when another opens.
  *
  * @module
  */
@@ -16,6 +17,21 @@ import { customExpr, type EndRow, endRowOf, num, opt, SETTERS, SpecForm, type Te
 
 const KEY = 'linkage-lab:training-spec';
 
+/** The training spec of what is open, as last checked and kept (null: none yet; one is made for the chip). */
+export function keptSpec(): unknown {
+  try {
+    return JSON.parse(localStorage.getItem(KEY) ?? 'null') as unknown;
+  } catch {
+    return null;
+  }
+}
+
+/** Keep a spec as that of what is open (a project opened gives its own; null: none). */
+export function keepSpec(spec: unknown) {
+  if (spec === null || typeof spec !== 'object' || Array.isArray(spec)) localStorage.removeItem(KEY);
+  else localStorage.setItem(KEY, JSON.stringify(spec));
+}
+
 /** What the editor needs. */
 export interface SpecEditorHost {
   readonly design: () => Design;
@@ -26,6 +42,8 @@ export interface SpecEditorHost {
   readonly save: (spec: TrainingSpecJson) => Promise<void>;
   readonly load: () => Promise<unknown | null>;
   readonly close: () => void;
+  /** A spec was kept (checked, to start or save): what is open has changed. */
+  readonly kept?: () => void;
 }
 
 /** The spec editor, drawn into an element. */
@@ -48,12 +66,7 @@ export class SpecEditor {
       this.el.querySelector('#se-close')!.addEventListener('click', () => this.host.close());
       return;
     }
-    let spec: TrainingSpecJson | null = null;
-    try {
-      spec = JSON.parse(localStorage.getItem(KEY) ?? 'null') as TrainingSpecJson | null;
-    } catch {
-      /* none kept */
-    }
+    const spec = keptSpec() as TrainingSpecJson | null;
     this.use(spec && this.fits(spec) ? spec : defaultSpec(d, d.chips[0].id));
   }
 
@@ -61,7 +74,7 @@ export class SpecEditor {
   private fits(s: TrainingSpecJson): boolean {
     const d = this.host.design();
     const c = d.chips?.find((x) => x.id === s.chip);
-    if (!c) return false;
+    if (!c || !Array.isArray(s.observations) || !Array.isArray(s.actions)) return false;
     const m = manifestOf(d, c);
     return [...s.observations.map((o) => o.topic), ...s.actions.map((a) => a.topic)].every((t) => m.topics.some((x) => x.name === t));
   }
@@ -193,7 +206,8 @@ export class SpecEditor {
       const s = this.build();
       this.problems = specProblems(s);
       if (this.problems.length) return this.render();
-      localStorage.setItem(KEY, JSON.stringify(s));
+      if (JSON.stringify(keptSpec()) !== JSON.stringify(s)) this.host.kept?.();
+      keepSpec(s);
       await f(s);
     } catch (e) {
       this.problems = [e instanceof Error ? e.message : String(e)];

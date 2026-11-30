@@ -303,7 +303,7 @@ The chips' program windows, the graphs, and what is pinned (inspectors, the side
 ```mermaid
 flowchart LR
   loop["FrameLoop"] -- "every frame" --> layer["<b>CanvasPanels</b><br/>place (corner in the world, scale --k),<br/>detail, pointers, the selected one"]
-  layer --> panel["<b>CanvasPanel</b><br/>title bar: drag / click to collapse,<br/>⤢ enlarge, ×; title drawn small"]
+  layer --> panel["<b>CanvasPanel</b><br/>title bar: drag / click to collapse,<br/>enlarge / shrink back, ×; title drawn small"]
   panel --> pw["ProgramWindow<br/>(editor, console)"]
   panel --> gp["GraphPanel<br/>(one graph, its mouse, stamp)"]
   panel --> pi["PinnedInspector<br/>(an Inspector of its own)"]
@@ -479,7 +479,7 @@ Sizes are lines of code.
 | `side/BackgroundBlock.ts` | 270 | The background, its animation and weather, and the drawing style it gives |
 | `side/validBackground.ts` | 70 | A background read from storage or a project made safe: the animation's settings, the image layers that can be drawn, the drawing style by paper, the earlier single image |
 | `side/ViewBlock.ts`, `side/SoundBlock.ts` | 51, 44 | Labels, following and what is followed; sound and volume |
-| `side/ProjectFiles.ts` | 370 | Exporting designs and projects, opening projects, importing designs; what a project opened or resumed sets; exporting a mechanism package for training |
+| `side/ProjectFiles.ts` | 378 | Exporting designs and projects, opening projects, importing designs; what a project opened or resumed sets; exporting a mechanism package for training |
 | `LeverDock.ts` | 203 | The lever dock |
 | `cursor/Cursor.ts` | 66 | The drawing's cursor form, set by the code in charge (the input; the chips while Python loads: busy, the wheel page-wide, turned frame by frame); it decides nothing itself |
 | `cursor/cursorSet.ts` | 76 | The cursor set: every form's SVG as a CSS custom property, one block per drawing style, with its hotspot and a system cursor of the same meaning as fallback; installed and decoded at start; `cursorValue(form)`. The whole page names its forms from it (style.css; the graph panel from its code) |
@@ -589,11 +589,11 @@ Sizes are lines of code.
 |---|---:|---|
 | `training/RunSource.ts` | 120 | `RunSource`: a run's record (run.json, metrics, episodes, package, checkpoints), and `FileBackedRun`, the record read from a run's files |
 | `training/FileSource.ts` | 62 | `FolderRun` (a picked folder) and `ZipRun` (a zip of one) |
-| `training/ServerSource.ts` | 133 | The training server the app was opened from (`ServerConnection`): runs listed, started, controlled, followed live over a WebSocket; `ServerRun`, a run's files fetched as a folder's are read |
+| `training/ServerSource.ts` | 135 | The training server the app was opened from (`ServerConnection`): runs listed, started (as the open project's), controlled, followed live over a WebSocket; `ServerRun`, a run's files fetched as a folder's are read |
 | `training/TrainingSpec.ts` | 123 | The training spec as the app writes it; parts by name, value shaping for rewards, a spec to start from for a chip, the checks made before sending |
 | `training/checkInBrowser.ts` | 56 | Check in browser: a checkpoint's policy run in the app from a recorded episode's start, and how far the two runs part |
-| `panels/training/TrainingPanel.ts` | 287 | The Training panel: the run in brief, its learning curve (growing live on the server), its episodes to replay or check, its checkpoints to load onto the chip; on the server, the runs list, starting a run, Stop, Pause and Resume; the Training block's buttons |
-| `panels/training/SpecEditor.ts` | 295 | The spec editor: observations, commands, reward terms and endings (templates or expressions), episodes, variation, engine, algorithm and network, in forms; started on the server or saved |
+| `panels/training/TrainingPanel.ts` | 302 | The Training panel: the run in brief, its learning curve (growing live on the server), its episodes to replay or check, its checkpoints to load onto the chip; on the server, the runs list (the open project's, or every project's), starting a run, Stop, Pause and Resume; the Training block's buttons |
+| `panels/training/SpecEditor.ts` | 309 | The spec editor: observations, commands, reward terms and endings (templates or expressions), episodes, variation, engine, algorithm and network, in forms; started on the server or saved; the spec of what is open (`keptSpec`, `keepSpec`: saved in projects) |
 | `panels/training/specForm.ts` | 250 | The spec editor's form: reward terms and endings read from a spec's expressions (templates in order, else custom), each section's HTML (`SpecForm`), and a setter per plain control |
 | `panels/training/LearningCurve.ts` | 127 | The learning curve on a canvas: training returns by step, evaluations as dots |
 
@@ -643,7 +643,7 @@ Built into `web/dist/headless.mjs` by `npm run build` (`vite.headless.config.ts`
 | `train.py` | 189 | `TrainingRun`: environments, trainer, run folder, evaluations with checkpoints, the best kept |
 | `recorder.py` | 136 | `RunStore`: `run.json`, `metrics.jsonl`, episodes as `.npz`, checkpoints |
 | `policy.py` | 133 | Exporting policies (NumPy form, `policy.json`, ONNX) and evaluating the NumPy form |
-| `server/app.py`, `server/runs.py` | 180, 229 | The local server (FastAPI): the app's page, the API (token, `Host` and `Origin` checked; specs and packages, never code), a run's files, the live WebSocket; `RunManager`, runs trained one at a time each in a process of its own |
+| `server/app.py`, `server/runs.py` | 180, 256 | The local server (FastAPI): the app's page, the API (token, `Host` and `Origin` checked; specs and packages, never code), a run's files, the live WebSocket; `RunManager` (a run's project in its `project.json`, listed by it), runs trained one at a time each in a process of its own |
 | `cli.py` | 131 | `linkage-lab train` (with `--engine`), `export`, `examples`, `serve` |
 
 Its tests (`python/tests/`, pytest) cover the package header, specs and rewards, the engine (the same results split over one or several processes; parameters and rates at reset; its errors), the environment (scaling, endings, recording), policies (the NumPy form against ONNX, and against the app's own evaluation), a short run of PPO and SAC writing its folder, the C++ engine against the Node engine on every example, as drawn and again with friction and RK45, the frames recorded too (skipped if it is not built), a project packaged with its own settings, and a short run on it, the server (its guards, a run started and followed live to its end, its files kept in its folder, a bad spec refused, a run stopped), and (marked slow) PPO learning to swing the pendulum up.
@@ -732,7 +732,7 @@ Test helpers live in `web/src/testing/` (left out of coverage): `canvas.ts`, a c
 | `training/TrainingSpec.test.ts` | 46 | Reward shapes, the default spec, the spec's problems in order, parts named as the trainer names them |
 | `e2e/leftovers.spec.ts` | 247 | What the other browser tests leave out: a chip's Python program uploaded with parameters, files attached and removed, downloaded, its wires renamed, a policy's files asked for; deflection settings, lightning with thunder, a waypoint added and edited; an initial state on a rail with stops, everything deleted, a bar pulled as it breaks; the right-click list by mouse |
 | `e2e/follow.spec.ts` | 221 | The view following a body in the browser: picked, from the right-click list, lost when deleted; kept and turned with, worked where it shows, zoomed and panned, upright after; the background turning (WebGL and 2D); in a project |
-| `e2e/files.spec.ts` | 370 | Files and the gallery in the browser: a project exported and opened again, designs exported, imported (added, or in place of the drawing) and refused, a package exported; saving to the project open or as a new one (each way none is open), a new project, a reload with one open; the gallery's projects opened (asked about unsaved changes), updated, renamed, imported and deleted; the background editor with images |
+| `e2e/files.spec.ts` | 409 | Files and the gallery in the browser: a project exported and opened again, designs exported, imported (added, or in place of the drawing) and refused, a package exported; saving to the project open or as a new one (each way none is open), a new project, a reload with one open; the gallery's projects opened (asked about unsaved changes), updated, renamed, imported and deleted; the background editor with images |
 | `e2e/panels.spec.ts` | 159 | Settings kept in the browser read back (good and odd ones); number boxes dragged; levers dragged and centred; a PID controller's sensor picked; deleting a gear with its lever and controller; the right-click list by keyboard and its sliders; the beam colouring; panning |
 | `e2e/panelsize.spec.ts` | 187 | Panels in the drawing in the browser: resized by the corner, scaled down past their smallest and back; drawn small, popped up and back, kept or moved; drawn smaller, a click doing nothing; enlarged, in the middle whatever the view does, shrunk back by a click elsewhere |
 | `e2e/spectrum.spec.ts` | 98 | A pendulum's spectrum in the browser: its frequency as theory has it (to 0.01 Hz), every setting, the mouse, a spectrogram while it runs, none for a phase plot, in a project |
@@ -749,12 +749,13 @@ Test helpers live in `web/src/testing/` (left out of coverage): `canvas.ts`, a c
 | `e2e/inspector.spec.ts` | 114 | The inspector worked control by control in the browser (every field, box, list and button of each kind of part, editing and while it runs; the measurements graphed) |
 | `panels/StatusBar.test.ts` | 112 | The status bar's words editing, on an error (told once), running with every figure, replaying; rewritten only on a change; its energy buttons |
 | `panels/CommandPalette.test.ts` | 136 | Every kind of part's own entries editing and running, each run and each number set (a snapshot); the general entries from the side panel; opening on a part, a chip, nothing |
-| `panels/training/SpecEditor.test.ts` | 216 | Terms and endings read as rows; every kind of term and ending edited into the spec; observations, commands, rates, varied parameters and learning settings; saving, starting and problems; another chip, starting over, loading, reopening; no chip |
+| `panels/training/SpecEditor.test.ts` | 235 | Terms and endings read as rows; every kind of term and ending edited into the spec; observations, commands, rates, varied parameters and learning settings; saving, starting and problems; another chip, starting over, loading, reopening; no chip |
 | `panels/graphs/Plotter.test.ts` | 150 | Ticks, labels and fitted ranges; a graph's window, layout, curve through holes, cursor and tooltip (the nearest value known), notes, a range set by hand; phase plots in 2D and 3D, hovered near and far; a bar's diagram, its loads' places and hovered value; every plot in every style |
 | `app/normaliseDesign.test.ts` | 57 | Designs from older versions brought up to date, step by step |
 | `tools/GroundEditor.test.ts` | 8 | Where a new waypoint goes along the ground, and not on one already there |
 | `e2e/run.spec.ts` | 85 | Running mechanisms of the tests' own in the browser (above) |
-| `training/ServerSource.test.ts` | 48 | The server's calls with the token and JSON, what it says went wrong, a run's files through it |
+| `panels/training/TrainingPanel.test.ts` | 49 | The server's runs listed: the open project's, those of none, every project's with whose each is; a server not answering |
+| `training/ServerSource.test.ts` | 51 | The server's calls with the token and JSON, what it says went wrong, a run's files through it |
 
 ## API reference
 
