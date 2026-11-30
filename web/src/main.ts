@@ -696,6 +696,7 @@ const programWindows: ProgramWindows = new ProgramWindows({
   get zoom() { return () => viewport.view.scale; },
 });
 $<HTMLCanvasElement>('#canvas').after(programWindows.el); // (under the panels, over the drawing)
+$<HTMLCanvasElement>('#canvas').addEventListener('pointerdown', () => programWindows.select(null));
 
 session.on('started', () => programWindows.runChanged());
 session.on('stopped', () => programWindows.runChanged());

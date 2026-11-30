@@ -1,14 +1,15 @@
 /**
  * The chips' program windows, one per chip, in the drawing: each window's corner is a point of the
- * world, placed on screen every frame as the view moves, with a pointer from the window to the
- * chip that runs its program (wherever the chip has moved to).
+ * world, placed and scaled on screen every frame as the view moves, with a pointer from the window
+ * to the chip that runs its program (wherever the chip has moved to). The window last pressed or
+ * opened is the selected one, outlined; a press on the drawing selects none.
  *
  * @module
  */
 import type { ChipError } from '../../mechanics/chips/runtime';
 import type { DChip } from '../../mechanics/model';
 import type { Vec } from '../../render/render';
-import { ProgramWindow, type ProgramWindowApp } from './ProgramWindow';
+import { detailAt, ProgramWindow, type ProgramWindowApp } from './ProgramWindow';
 
 /** What the program windows need from the rest of the app. */
 export interface ProgramWindowsApp extends ProgramWindowApp {
@@ -31,6 +32,8 @@ export class ProgramWindows {
   private readonly windows = new Map<number, ProgramWindow>();
   private readonly lines = new Map<number, SVGGElement>();
   private z = 0;
+  /** The window last pressed or opened, outlined; null for none. */
+  selected: ProgramWindow | null = null;
 
   constructor(private readonly app: ProgramWindowsApp) {
     this.el = document.createElement('div');
@@ -50,34 +53,44 @@ export class ProgramWindows {
     const existing = this.windows.get(chip);
     if (existing) {
       existing.fold(false);
-      this.raise(existing);
+      this.activate(existing);
       return;
     }
     const c = this.app.chips().find((x) => x.id === chip);
     if (!c) return;
-    // beside the chip, up and to the right, kept on screen
+    // beside the chip, up and to the right, kept on screen; at its default size, whatever the zoom
     const p = this.app.chipAt(c) ?? this.app.toWorld([innerWidth / 2, innerHeight / 2]);
     const s = this.app.toScreen(p);
     const corner: Vec = [Math.min(Math.max(16, s[0] + 60), innerWidth - 580), Math.min(Math.max(70, s[1] - 300), innerHeight - 480)];
-    const w = new ProgramWindow(this.app, chip, this.app.toWorld(corner), (x) => this.raise(x));
+    const w = new ProgramWindow(this.app, chip, this.app.toWorld(corner), (x) => this.activate(x));
     w.onClose = () => this.close(chip);
     this.windows.set(chip, w);
     this.el.append(w.el);
-    this.raise(w);
+    this.activate(w);
     this.place();
     if (!(await w.load())) this.close(chip);
   }
 
   /** Close a chip's window, keeping its edits. */
   close(chip: number) {
+    if (this.selected === this.windows.get(chip)) this.select(null);
     this.windows.get(chip)?.dispose();
     this.windows.delete(chip);
     this.lines.get(chip)?.remove();
     this.lines.delete(chip);
   }
 
+  /** Select a window (outlined), or none. */
+  select(w: ProgramWindow | null) {
+    if (w === this.selected) return;
+    this.selected?.el.classList.remove('selected');
+    this.selected = w;
+    w?.el.classList.add('selected');
+  }
+
   /**
-   * Place the windows for the view as it is now, and point each at its chip (every frame). It
+   * Place and scale the windows for the view as it is now, show as much of each as its scale
+   * allows, and point each at its chip (every frame). It
    * writes to the page only what changed, and never reads its layout: either would make the page
    * lay itself out again every frame, a frame's delay for every key typed.
    */
@@ -86,8 +99,12 @@ export class ProgramWindows {
       const r = w.rect();
       const t = `${Math.round(r.x)}px ${Math.round(r.y)}px`;
       if (w.el.style.translate !== t) w.el.style.translate = t;
-      const k = w.scale().toFixed(3); // (CSS scales a collapsed window by it, except under the mouse)
-      if (w.el.style.getPropertyValue('--k') !== k) w.el.style.setProperty('--k', k);
+      const k = w.scale().toFixed(4); // (CSS scales the window by it)
+      if (w.el.style.getPropertyValue('--k') !== k) {
+        w.el.style.setProperty('--k', k);
+        w.zoomed();
+      }
+      w.setDetail(detailAt(w.scale()));
       const c = this.app.chips().find((x) => x.id === chip);
       const at = c && this.app.chipAt(c);
       this.point(chip, at ? this.app.toScreen(at) : null, r);
@@ -114,8 +131,10 @@ export class ProgramWindows {
     for (const [chip, w] of this.windows) if (!w.designChanged()) this.close(chip);
   }
 
-  private raise(w: ProgramWindow) {
-    w.el.style.zIndex = String(++this.z);
+  /** Bring a window forward and select it. */
+  private activate(w: ProgramWindow) {
+    if (w.el.style.zIndex !== String(this.z)) w.el.style.zIndex = String(++this.z);
+    this.select(w);
   }
 
   /** A window's pointer: from its nearest edge to the chip (none if the chip is under the window, or gone). */

@@ -2380,7 +2380,7 @@ html[class*='theme-'] input[type='range'] {
   left: 0;
   top: 0;
   transform-origin: 0 0;
-  transition: scale 0.15s ease-out; /* (only the scale: the position follows the view every frame) */
+  scale: var(--k, 1); /* the zoom now over the zoom it opened at (set each frame): it zooms with the drawing */
   pointer-events: auto;
   width: 560px;
   height: 440px;
@@ -2392,6 +2392,12 @@ html[class*='theme-'] input[type='range'] {
   flex-direction: column;
   gap: 6px;
   padding: 8px 10px 10px;
+}
+
+/* the selected window (last pressed or opened): outlined 2 px on screen, whatever its scale */
+.program-window.selected {
+  outline: calc(2px / var(--k, 1)) solid var(--primary);
+  outline-offset: calc(1px / var(--k, 1));
 }
 
 .program-window .pp-head {
@@ -2431,10 +2437,8 @@ html[class*='theme-'] input[type='range'] {
   gap: 6px;
 }
 
-/* collapsed: a small rectangle with the program's name, scaled with the zoom like the drawing (--k,
-   set each frame) and its normal size under the mouse; the size it had open comes back when opened out */
+/* collapsed: its title bar alone, the program's name and ×; the size it had open comes back when opened out */
 .program-window.collapsed {
-  scale: var(--k, 1);
   width: auto !important;
   height: auto !important;
   min-width: 0;
@@ -2443,22 +2447,78 @@ html[class*='theme-'] input[type='range'] {
   padding: 5px 8px;
 }
 
-.program-window.collapsed:hover {
-  scale: 1;
-}
-
 .program-window.collapsed .pp-body,
 .program-window.collapsed .pp-save,
 .program-window.collapsed .pp-state {
   display: none;
 }
 
+/* collapsed or drawn small, all of it is the handle (drag it, or click to open out or collapse) */
+.program-window.collapsed,
+.program-window.detail-title,
+.program-window.detail-blank {
+  cursor: var(--cursor-grab);
+  user-select: none;
+}
+
+.program-window.collapsed:active,
+.program-window.detail-title:active,
+.program-window.detail-blank:active {
+  cursor: var(--cursor-grabbing);
+}
+
+/* drawn small, it keeps its size: its content hidden (not removed, so the size holds), and in its
+   place the program's name, 13 px on screen and no taller than 60 % of the window; drawn smaller, nothing */
+.program-window.detail-title > :not(.pp-label),
+.program-window.detail-blank > * {
+  visibility: hidden;
+}
+
+.program-window .pp-label {
+  display: none;
+  position: absolute;
+  inset: 0;
+  container-type: size;
+  align-items: center;
+  justify-content: center;
+  padding: 0 6%;
+}
+
+.program-window.detail-title .pp-label {
+  display: flex;
+}
+
+.program-window .pp-label span {
+  font-weight: 600;
+  font-size: min(calc(13px / var(--k, 1)), 60cqh);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .program-window .pp-editor {
+  position: relative;
   flex: 1;
   min-height: 80px;
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 6px;
+}
+
+/* the block editor: the window's scale undone (Blockly reads pointer moves as its own pixels) and
+   given to Blockly as its zoom instead (BlockEditorView.setScale); its toolbox, sized in pixels, zoomed by it */
+.program-window .pp-blockly {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: calc(100% * var(--k, 1));
+  height: calc(100% * var(--k, 1));
+  transform-origin: 0 0;
+  scale: calc(1 / var(--k, 1));
+}
+
+.program-window .pp-blockly .blocklyToolbox {
+  zoom: var(--k, 1);
 }
 
 .program-window .pp-error {

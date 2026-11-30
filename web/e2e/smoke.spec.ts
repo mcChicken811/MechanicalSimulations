@@ -393,20 +393,29 @@ test('the code editor’s Python help: the signature of the call being typed, do
   expect(errors).toEqual([]);
 });
 
-test('a program window stays in the drawing as the view moves, drags, collapses to its name, and points at its chip', async ({ page }) => {
+test('a program window opens at its size, zooms with the drawing, shows less drawn small, drags and collapses by its title bar, is outlined when selected, and points at its chip', async ({ page }) => {
   const errors = await open(page);
   await openExample(page, presets.findIndex((p) => p.name.startsWith('Motor car driven by a chip')));
+  await page.mouse.move(800, 640);
+  await page.mouse.wheel(0, 300); // (zoomed out before it opens: it still opens at its default size)
   await lab(page, (l) => l.select({ kind: 'chip', id: 0 }));
   await page.locator('#i-editprog').click();
   const win = page.locator('.program-window');
   await expect(win.locator('.cm-content')).toContainText('class Driver(Node):');
   const box = async () => (await win.boundingBox())!;
+  const k = () => win.evaluate((e) => Number((e as HTMLElement).style.getPropertyValue('--k')));
+  expect([(await box()).width, (await box()).height]).toEqual([560, 440]);
+  // the window just opened is selected: outlined
+  await expect(win).toHaveClass(/selected/);
+  expect(await win.evaluate((e) => getComputedStyle(e).outlineStyle)).toBe('solid');
   const chipOnScreen = () => lab(page, (l) => l.toScreen([-1.2, 0.3])); // (the chip, on the ground)
   const pointerEnd = async () => page.locator('.pw-line').evaluate((e) => [Number(e.getAttribute('x2')), Number(e.getAttribute('y2'))]);
-  // its pointer ends at the chip
-  const [cx, cy] = await chipOnScreen();
-  const [px, py] = await pointerEnd();
-  expect(Math.hypot(px - cx, py - cy)).toBeLessThan(2);
+  const pointsAtChip = async () => {
+    const [cx, cy] = await chipOnScreen();
+    const [px, py] = await pointerEnd();
+    expect(Math.hypot(px - cx, py - cy)).toBeLessThan(2);
+  };
+  await pointsAtChip();
   // dragged by its title bar
   const start = await box();
   const head = (await win.locator('.pp-head').boundingBox())!;
@@ -418,43 +427,115 @@ test('a program window stays in the drawing as the view moves, drags, collapses 
   const dragged = await box();
   expect(dragged.x - start.x).toBeCloseTo(100, -1);
   expect(dragged.y - start.y).toBeCloseTo(50, -1);
-  // zooming the view moves the window with the drawing; its size stays
-  const before = await box();
-  await page.mouse.move(800, 640); // (the drawing, clear of the window and the panels)
-  await page.mouse.wheel(0, 400); // (zooming out about this point draws the window towards it, staying in view)
-  await page.waitForTimeout(200);
-  const after = await box();
-  const moved = after;
-  expect(Math.hypot(after.x - before.x, after.y - before.y)).toBeGreaterThan(20);
-  expect([after.width, after.height]).toEqual([before.width, before.height]);
-  const [cx2, cy2] = await chipOnScreen();
-  const [px2, py2] = await pointerEnd();
-  expect(Math.hypot(px2 - cx2, py2 - cy2)).toBeLessThan(2);
-  // collapsed to a small rectangle with the program's name, drawn at the zoom (out, since it opened)
-  await win.locator('.pp-fold').click();
+  await expect(win).not.toHaveClass(/collapsed/); // (a drag is not a click)
+  // a click on its title bar collapses it to the program's name; another opens it out at its size
+  await win.locator('.pp-head').click({ position: { x: 60, y: 8 } });
   await expect(win).toHaveClass(/collapsed/);
   await expect(win).toContainText('C1 · driver.py');
-  await page.mouse.move(800, 640);
-  await page.waitForTimeout(300);
-  const natural = await win.evaluate((e) => [(e as HTMLElement).offsetWidth, (e as HTMLElement).offsetHeight]);
-  const small = await box();
-  expect(natural[1]).toBeLessThan(50);
-  expect(natural[0]).toBeLessThan(moved.width);
-  expect(small.width).toBeLessThan(natural[0] * 0.9);
-  await expect(page.locator('.pw-line')).toBeVisible(); // (still pointing at its chip)
-  // zoomed out further it shrinks with the drawing; under the mouse it is its normal size
-  await page.mouse.wheel(0, 300);
-  await page.waitForTimeout(300);
-  const smaller = await box();
-  expect(smaller.width).toBeLessThan(small.width * 0.95);
-  await page.mouse.move(smaller.x + 4, smaller.y + 4);
-  await page.waitForTimeout(300);
-  expect((await box()).width).toBeCloseTo(natural[0], 0);
-  await win.locator('.pp-head').dblclick({ position: { x: 20, y: 10 } });
+  expect((await box()).height).toBeLessThan(50);
+  await win.locator('.pp-head').click({ position: { x: 60, y: 8 } });
   await expect(win).not.toHaveClass(/collapsed/);
-  expect((await box()).height).toBeCloseTo(moved.height, 0);
+  expect([(await box()).width, (await box()).height]).toEqual([dragged.width, dragged.height]);
+  // zooming the view scales it with the drawing, and moves it with the drawing
+  const zoomAt = async (dy: number) => {
+    const b = await box();
+    await page.mouse.move(b.x - 20, b.y + 20); // (the drawing beside its corner: zooming about it keeps it in view)
+    await page.mouse.wheel(0, dy);
+    await page.waitForTimeout(200);
+  };
+  await zoomAt(150);
+  const k1 = await k();
+  expect(k1).toBeCloseTo(Math.exp(-150 * 0.0015), 2);
+  expect((await box()).width).toBeCloseTo(560 * k1, 0);
+  expect((await box()).height).toBeCloseTo(440 * k1, 0);
+  await expect(win).not.toHaveClass(/detail-/);
+  await pointsAtChip();
+  // drawn small (under 0.6), its size holds but it shows only the program's name
+  await zoomAt(250);
+  const k2 = await k();
+  expect(k2).toBeLessThan(0.6);
+  await expect(win).toHaveClass(/detail-title/);
+  expect((await box()).width).toBeCloseTo(560 * k2, 0);
+  await expect(win.locator('.pp-label')).toBeVisible();
+  await expect(win.locator('.pp-label')).toHaveText('C1 · driver.py');
+  await expect(win.locator('.pp-head')).toBeHidden();
+  await expect(win.locator('.cm-content')).toBeHidden();
+  // all of it is its handle now: dragged from its middle
+  const small = await box();
+  await page.mouse.move(small.x + small.width / 2, small.y + small.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(small.x + small.width / 2 + 40, small.y + small.height / 2, { steps: 5 });
+  await page.mouse.up();
+  expect((await box()).x - small.x).toBeCloseTo(40, -1);
+  await pointsAtChip();
+  // drawn smaller still (under 0.25), a blank panel of the same scale
+  await zoomAt(600);
+  const k3 = await k();
+  expect(k3).toBeLessThan(0.25);
+  await expect(win).toHaveClass(/detail-blank/);
+  await expect(win.locator('.pp-label')).toBeHidden();
+  expect((await box()).width).toBeCloseTo(560 * k3, 0);
+  // a press on the drawing selects no window
+  await page.mouse.click(900, 200);
+  await expect(win).not.toHaveClass(/selected/);
+  expect(await win.evaluate((e) => getComputedStyle(e).outlineStyle)).toBe('none');
+  await zoomAt(-1000); // (back to full detail, selected again by a press)
+  await expect(win).not.toHaveClass(/detail-/);
+  await win.locator('.pp-head').click({ position: { x: 60, y: 8 } }); // (collapses it, and selects it)
+  await expect(win).toHaveClass(/selected/);
   await win.locator('.pp-close').click();
   await expect(win).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('the block editor in a zoomed window: Blockly zoomed with it, a dragged block and the workspace follow the pointer', async ({ page }) => {
+  test.setTimeout(60_000);
+  await servePyodide(page);
+  const errors = await open(page);
+  await openExample(page, presets.findIndex((p) => p.name.startsWith('Robot-arm joint swept by a chip’s block')));
+  await lab(page, (l) => l.select({ kind: 'chip', id: 0 }));
+  await page.locator('#i-editprog').click();
+  const win = page.locator('.program-window');
+  await expect(win.locator('.blocklySvg')).toBeVisible({ timeout: 20_000 });
+  const field = win.locator('.blocklyDraggable', { hasText: '1000' }).first().locator('.blocklyText', { hasText: '1000' });
+  const atOne = (await field.boundingBox())!;
+  const ed = (await win.locator('.pp-editor').boundingBox())!;
+  for (const dy of [-400, 550]) {
+    await page.mouse.move(ed.x - 30, ed.y + 40); // (the drawing beside the window)
+    await page.mouse.wheel(0, dy);
+    await page.waitForTimeout(300);
+    const k = await win.evaluate((e) => Number((e as HTMLElement).style.getPropertyValue('--k')));
+    expect(k).not.toBeCloseTo(1, 1);
+    expect((await field.boundingBox())!.height).toBeCloseTo(atOne.height * k, 0); // (the blocks scale with the window)
+    // a block dragged by its hat follows the pointer
+    const hat = win.locator('.blocklyDraggable', { hasText: '1000' }).first();
+    const b = (await hat.boundingBox())!;
+    await page.mouse.move(b.x + 6, b.y + 5);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 16, b.y + 10, { steps: 5 });
+    const d0 = (await win.locator('.blocklyDragging').first().boundingBox())!;
+    await page.mouse.move(b.x + 46, b.y + 25, { steps: 10 });
+    const d1 = (await win.locator('.blocklyDragging').first().boundingBox())!;
+    await page.mouse.move(b.x + 6, b.y + 5, { steps: 10 }); // (and back where it was)
+    await page.mouse.up();
+    expect(d1.x - d0.x).toBeCloseTo(30, 0);
+    expect(d1.y - d0.y).toBeCloseTo(15, 0);
+    // so does the workspace, dragged by its background
+    const ws = (await win.locator('.blocklyMainBackground').boundingBox())!;
+    const tb = (await win.locator('.blocklyToolbox').boundingBox())!;
+    const f0 = (await field.boundingBox())!;
+    const at: [number, number] = [tb.x + tb.width + 40, ws.y + ws.height * 0.85]; // (below the blocks, clear of the status bar)
+    await page.mouse.move(...at);
+    await page.mouse.down();
+    await page.mouse.move(at[0] - 30, at[1] - 15, { steps: 10 });
+    await page.mouse.up();
+    const f1 = (await field.boundingBox())!;
+    expect(f1.x - f0.x).toBeCloseTo(-30, 0);
+    expect(f1.y - f0.y).toBeCloseTo(-15, 0);
+    await page.mouse.down(); // (and back, so the blocks stay clear of the toolbox)
+    await page.mouse.move(...at, { steps: 10 });
+    await page.mouse.up();
+  }
   expect(errors).toEqual([]);
 });
 

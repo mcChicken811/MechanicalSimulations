@@ -20,6 +20,12 @@ export interface ProgramEditor {
   showError(place: ErrorPlace | null, message: string): void;
   /** Give the editor the keyboard. */
   focus(): void;
+  /**
+   * The window is now drawn at scale k (CSS). An editor whose pointer handling assumes no CSS
+   * scale undoes it on its own element and zooms itself by k instead; one that copes (CodeMirror)
+   * leaves this out.
+   */
+  setScale?(k: number): void;
   /** Take the editor out of the page. */
   dispose(): void;
 }

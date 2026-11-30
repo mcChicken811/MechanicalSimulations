@@ -1,12 +1,13 @@
 /**
  * A chip's program window: its program in its editor (the code editor for Python, the block editor
- * for blocks), with the chip's console under it. It sits in the drawing, not on the screen: its
- * corner is a point of the world, so it moves with the machine as the view pans and zooms (open,
- * its size stays in pixels, so the editor stays readable). Drag its title bar to move it, its corner
- * to resize it; it collapses to a small rectangle with the program's name, which grows and shrinks
- * with the zoom as the drawing does, and comes back to its normal size under the mouse. Edits join the drawing
- * (one undo step) when committed: on Ctrl/⌘+S, on leaving the window, and on closing it; they
- * apply at the next Play.
+ * for blocks), with the chip's console under it. It is part of the drawing: its corner is a point of
+ * the world and it is drawn at the zoom now over the zoom it opened at, so it pans and zooms with the
+ * machine (and opens at its default size, 560 × 440 px). Drawn small it keeps its size, but shows
+ * only the program's name (below DETAIL_FULL), then nothing (below DETAIL_TITLE). Its title bar (or
+ * all of it, collapsed or drawn small) is its handle: press and move 0.3 cm to drag it, release
+ * before that to collapse it to the program's name or open it out. Its corner resizes it. Edits
+ * join the drawing (one undo step) when committed: on Ctrl/⌘+S, on leaving the window, and on
+ * closing it; they apply at the next Play.
  *
  * @module
  */
@@ -15,6 +16,7 @@ import type { ChipError } from '../../mechanics/chips/runtime';
 import type { ChipManifest } from '../../mechanics/chips/topics';
 import { chipLabel, type DChip, type DProgram } from '../../mechanics/model';
 import type { Vec } from '../../render/render';
+import { DRAG_START } from '../../tools/SelectTool';
 import { esc } from '../../ui/dom';
 import { CodeEditorView } from './CodeEditorView';
 import type { ProgramEditor } from './ProgramEditor';
@@ -46,25 +48,37 @@ export function programName(chip: number, p: DProgram): string {
   return `${chipLabel(chip)} · ${what}`;
 }
 
+/** Below this scale (on screen over its own size) a window shows only its program's name: its editor would read under 8 px. */
+export const DETAIL_FULL = 0.6;
+/** Below this scale a window is a blank panel. */
+export const DETAIL_TITLE = 0.25;
+
+/** How much of a window shows, drawn at scale k: everything, its program's name, or nothing. */
+export type Detail = 'full' | 'title' | 'blank';
+
+/** How much of a window drawn at scale k shows. */
+export function detailAt(k: number): Detail {
+  return k >= DETAIL_FULL ? 'full' : k >= DETAIL_TITLE ? 'title' : 'blank';
+}
+
 /** One chip's program window. */
 export class ProgramWindow {
   readonly el: HTMLDivElement;
   /** The window's top-left corner, in the world (m). */
   at: Vec;
-  /** The zoom it was opened at: collapsed, it is drawn at the zoom now over this. */
+  /** The zoom it was opened at: it is drawn at the zoom now over this. */
   readonly openedAt: number;
   collapsed = false;
+  /** How much of it shows at the scale it is drawn at (set as the view zooms). */
+  detail: Detail = 'full';
   private editor: ProgramEditor | null = null;
   /** The program as last committed (or opened). */
   private committed = '';
   private changed = false;
   /** The program the run in progress started with, while one is. */
   private runningWith: string | null = null;
-  private drag: { from: Vec; corner: Vec } | null = null;
-  /** Its size as laid out (px, before a collapsed window's scale), kept by a ResizeObserver so placing it never reads the layout. */
+  /** Its size as laid out (px, before its scale), kept by a ResizeObserver so placing it never reads the layout. */
   size: Vec = [0, 0];
-  /** Whether the pointer is over it (a collapsed window is then drawn at its normal size). */
-  hovered = false;
   private readonly resize = new ResizeObserver(([e]) => {
     const b = e.borderBoxSize?.[0];
     this.size = b ? [b.inlineSize, b.blockSize] : [this.el.offsetWidth, this.el.offsetHeight];
@@ -74,7 +88,8 @@ export class ProgramWindow {
     private readonly app: ProgramWindowApp,
     readonly chip: number,
     at: Vec,
-    private readonly raise: (w: ProgramWindow) => void,
+    /** Called on every press in the window: bring it forward and select it. */
+    private readonly activate: (w: ProgramWindow) => void,
   ) {
     this.at = at;
     this.openedAt = app.zoom();
@@ -91,9 +106,8 @@ export class ProgramWindow {
     this.el.addEventListener('focusout', (e) => {
       if (!this.el.contains(e.relatedTarget as Node | null)) this.commit();
     });
-    this.el.addEventListener('pointerdown', () => this.raise(this), { capture: true });
-    this.el.addEventListener('pointerenter', () => (this.hovered = true));
-    this.el.addEventListener('pointerleave', () => (this.hovered = false));
+    this.el.addEventListener('pointerdown', () => this.activate(this), { capture: true });
+    this.el.addEventListener('pointerdown', (e) => this.press(e));
     this.resize.observe(this.el);
   }
 
@@ -101,7 +115,7 @@ export class ProgramWindow {
   async load(): Promise<boolean> {
     const c = this.app.chips().find((x) => x.id === this.chip);
     if (!c?.program || c.program.kind === 'policy') return false;
-    const editor = this.app.editorFor?.(c.program, c) ?? (c.program.kind === 'python' ? new CodeEditorView() : null);
+    const editor: ProgramEditor | null = this.app.editorFor?.(c.program, c) ?? (c.program.kind === 'python' ? new CodeEditorView() : null);
     if (!editor) return false;
     this.editor?.dispose();
     this.editor = editor;
@@ -109,28 +123,25 @@ export class ProgramWindow {
     this.runningWith = this.app.running() ? this.committed : null;
     this.changed = false;
     this.el.innerHTML = `
-      <div class="pp-head" title="Drag to move; double-click to collapse">
+      <div class="pp-head" title="Drag to move; click to collapse or open out">
         <b class="pp-name">${esc(programName(this.chip, c.program))}</b>
         <span class="pp-state muted"></span>
-        <span class="pp-buttons"><button class="pp-save" title="Keep the changes (Ctrl/⌘+S)">Save</button><button class="pp-fold" title="Collapse to its name (double-click the title bar too)">▾</button><button class="pp-close" title="Save and close">×</button></span></div>
+        <span class="pp-buttons"><button class="pp-save" title="Keep the changes (Ctrl/⌘+S)">Save</button><button class="pp-close" title="Save and close">×</button></span></div>
       <div class="pp-body">
         <div class="pp-editor"></div>
         <div class="pp-error" hidden></div>
         <pre class="chip-console pp-console"></pre>
-      </div>`;
-    const head = this.el.querySelector<HTMLElement>('.pp-head')!;
-    head.addEventListener('pointerdown', (e) => this.startDrag(e));
-    head.addEventListener('dblclick', (e) => {
-      if (!(e.target as HTMLElement).closest('button')) this.fold(!this.collapsed);
-    });
+      </div>
+      <div class="pp-label" title="Drag to move; click to collapse or open out"><span></span></div>`;
+    this.el.querySelector('.pp-label span')!.textContent = programName(this.chip, c.program);
     this.el.querySelector('.pp-save')!.addEventListener('click', () => this.commit());
-    this.el.querySelector('.pp-fold')!.addEventListener('click', () => this.fold(!this.collapsed));
     this.el.querySelector('.pp-close')!.addEventListener('click', () => this.onClose?.());
     this.fold(this.collapsed);
     await editor.mount(this.el.querySelector<HTMLElement>('.pp-editor')!, c.program, this.app.manifest(c), () => {
       this.changed = JSON.stringify(editor.program()) !== this.committed; // (an editor may report changes as it loads)
       this.state();
     });
+    editor.setScale?.(this.scale());
     this.consoleChanged();
     this.state();
     editor.focus();
@@ -145,22 +156,31 @@ export class ProgramWindow {
     if (collapsed) this.commit();
     this.collapsed = collapsed;
     this.el.classList.toggle('collapsed', collapsed);
-    const b = this.el.querySelector<HTMLButtonElement>('.pp-fold');
-    if (b) {
-      b.textContent = collapsed ? '▸' : '▾';
-      b.title = collapsed ? 'Open out again' : 'Collapse to its name (double-click the title bar too)';
-    }
   }
 
-  /** How much a collapsed window is scaled for the zoom now (1 open). */
+  /** How much it is scaled for the zoom now: 1 at the zoom it opened at. */
   scale(): number {
-    return this.collapsed ? Math.min(3, Math.max(0.2, this.app.zoom() / this.openedAt)) : 1;
+    return this.app.zoom() / this.openedAt;
   }
 
-  /** Where it is drawn on screen (px): its corner, and its size as scaled (its normal size under the pointer). */
+  /** The view zoomed: an editor that needs to know zooms itself by the window's scale. */
+  zoomed() {
+    this.editor?.setScale?.(this.scale());
+  }
+
+  /** Show as much of it as fits its scale; drawn small, the keyboard leaves it (its edits kept). */
+  setDetail(d: Detail) {
+    if (d === this.detail) return;
+    this.detail = d;
+    this.el.classList.toggle('detail-title', d === 'title');
+    this.el.classList.toggle('detail-blank', d === 'blank');
+    if (d !== 'full' && this.el.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+  }
+
+  /** Where it is drawn on screen (px): its corner, and its size as scaled. */
   rect(): { x: number; y: number; w: number; h: number } {
     const [x, y] = this.app.toScreen(this.at);
-    const k = this.hovered ? 1 : this.scale();
+    const k = this.scale();
     return { x, y, w: this.size[0] * k, h: this.size[1] * k };
   }
 
@@ -184,7 +204,7 @@ export class ProgramWindow {
     const c = this.app.chips().find((x) => x.id === this.chip);
     if (!c?.program || c.program.kind === 'policy') return false;
     if (!this.changed && JSON.stringify(c.program) !== this.committed) void this.load();
-    else this.el.querySelector('.pp-name')!.textContent = programName(this.chip, c.program);
+    else for (const el of this.el.querySelectorAll('.pp-name, .pp-label span')) el.textContent = programName(this.chip, c.program);
     return true;
   }
 
@@ -225,26 +245,38 @@ export class ProgramWindow {
     this.el.remove();
   }
 
-  /** Move the window by its title bar: its corner follows the pointer, in the world. */
-  private startDrag(e: PointerEvent) {
-    if ((e.target as HTMLElement).closest('button') || e.button !== 0) return;
+  /** Whether a press on target takes the window: its title bar, or anywhere while it shows no editor (never its buttons). */
+  private isHandle(target: HTMLElement): boolean {
+    if (target.closest('button')) return false;
+    return this.collapsed || this.detail !== 'full' || !!target.closest('.pp-head');
+  }
+
+  /**
+   * A press on its handle: once the pointer has gone DRAG_START px it drags the window (its corner
+   * following the pointer, in the world); released before that, it collapses or opens out.
+   */
+  private press(e: PointerEvent) {
+    if (e.button !== 0 || !this.isHandle(e.target as HTMLElement)) return;
     e.preventDefault();
-    const head = e.currentTarget as HTMLElement;
-    head.setPointerCapture(e.pointerId);
-    this.drag = { from: [e.clientX, e.clientY], corner: this.app.toScreen(this.at) };
+    this.el.setPointerCapture(e.pointerId);
+    const from: Vec = [e.clientX, e.clientY];
+    const corner = this.app.toScreen(this.at);
+    let dragging = false;
     const move = (m: PointerEvent) => {
-      if (!this.drag) return;
-      this.at = this.app.toWorld([this.drag.corner[0] + m.clientX - this.drag.from[0], this.drag.corner[1] + m.clientY - this.drag.from[1]]);
+      const dx = m.clientX - from[0];
+      const dy = m.clientY - from[1];
+      dragging ||= Math.hypot(dx, dy) >= DRAG_START;
+      if (dragging) this.at = this.app.toWorld([corner[0] + dx, corner[1] + dy]);
     };
-    const up = () => {
-      this.drag = null;
-      head.removeEventListener('pointermove', move);
-      head.removeEventListener('pointerup', up);
-      head.removeEventListener('pointercancel', up);
+    const end = (u: PointerEvent) => {
+      this.el.removeEventListener('pointermove', move);
+      this.el.removeEventListener('pointerup', end);
+      this.el.removeEventListener('pointercancel', end);
+      if (!dragging && u.type === 'pointerup') this.fold(!this.collapsed);
     };
-    head.addEventListener('pointermove', move);
-    head.addEventListener('pointerup', up);
-    head.addEventListener('pointercancel', up);
+    this.el.addEventListener('pointermove', move);
+    this.el.addEventListener('pointerup', end);
+    this.el.addEventListener('pointercancel', end);
   }
 
   /** Whether the edits are kept, and whether the run in progress has them. */
