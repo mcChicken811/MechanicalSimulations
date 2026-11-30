@@ -2578,6 +2578,10 @@ html[class*='theme-'] input[type='range'] {
   touch-action: none;
 }
 
+.canvas-panel:not(.popped) .cp-keep {
+  display: none;
+}
+
 .canvas-panel.collapsed .cp-grip {
   display: none;
 }

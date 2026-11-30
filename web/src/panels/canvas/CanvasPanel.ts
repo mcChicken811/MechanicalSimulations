@@ -4,7 +4,9 @@
  * machine and opens at its default size (the CSS's, in px). Drawn small it keeps its size but
  * shows only its title (below DETAIL_FULL), then nothing (below DETAIL_TITLE). Its title bar (all
  * of it, collapsed or drawn small) is its handle: press and move DRAG_START px to drag it, release
- * before that to collapse it to its title bar or open it out. Its corner (`.cp-grip`) resizes it at
+ * before that to collapse it to its title bar or open it out; drawn small, a click instead pops it
+ * up (`popUp`) at its own size, until it is no longer selected (`deselected`) unless kept (`keep`,
+ * its ✓ button, or moving or resizing it); drawn smaller, a click does nothing. Its corner (`.cp-grip`) resizes it at
  * its scale; past its smallest size it scales down with the pointer instead, its shape kept, and
  * dragged back it scales up again first, to the scale it had (`resized`). ⤢ enlarges it
  * in the middle of the screen (⤡ puts it back); × closes it. `CanvasPanels` places, selects and
@@ -85,6 +87,8 @@ export class CanvasPanel {
   private before: { at: Vec; openedAt: number; width: string; height: string; own: number | null } | null = null;
   /** While its corner has scaled it down past its smallest: the zoom it is drawn at its own size at, to scale back up to. */
   private own: number | null = null;
+  /** While popped up from being drawn small: how it was, to go back to when it is no longer selected. */
+  private popped: { at: Vec; openedAt: number; width: string; height: string; own: number | null; collapsed: boolean } | null = null;
   /** Called on every press in the panel (bring it forward and select it; set by `CanvasPanels`). */
   activate: (p: CanvasPanel) => void = () => {};
   /** Whether it is away: not on the drawing for now (its size and place kept). */
@@ -111,14 +115,16 @@ export class CanvasPanel {
     this.el = document.createElement('div');
     this.el.className = `canvas-panel panel ${opts.className}`;
     const tip = 'Drag to move; click to collapse or open out';
+    const small = 'Drag to move; click to see it at its own size';
     this.el.innerHTML = `
-      <div class="cp-head" title="${tip}"><b class="cp-name"></b>${opts.info ?? ''}<span class="cp-buttons">${opts.buttons ?? ''}<button class="cp-big" title="Enlarge">⤢</button><button class="cp-close" title="Close">×</button></span></div>
+      <div class="cp-head" title="${tip}"><b class="cp-name"></b>${opts.info ?? ''}<span class="cp-buttons">${opts.buttons ?? ''}<button class="cp-keep" title="Keep it at this size and scale">✓</button><button class="cp-big" title="Enlarge">⤢</button><button class="cp-close" title="Close">×</button></span></div>
       <div class="cp-body"></div>
-      <div class="cp-label" title="${tip}"><span></span></div>
+      <div class="cp-label" title="${small}"><span></span></div>
       <div class="cp-grip" title="Drag to resize; past its smallest, it scales down"></div>`;
     this.body = this.el.querySelector('.cp-body')!;
     this.el.querySelector('.cp-big')!.addEventListener('click', () => this.enlarge(!this.before));
     this.el.querySelector('.cp-close')!.addEventListener('click', () => this.onClose?.());
+    this.el.querySelector('.cp-keep')!.addEventListener('click', () => this.keep());
     // (a quantity pressed, in an inspector or the status bar, goes to the graph selected: it stays so)
     this.el.addEventListener('pointerdown', (e) => (e.target as Element).closest('.m-row, [data-q]') || this.activate(this), { capture: true });
     this.el.addEventListener('pointerdown', (e) => this.press(e));
@@ -195,10 +201,11 @@ export class CanvasPanel {
     return { x, y, w: this.size[0] * k, h: this.size[1] * k };
   }
 
-  /** Where it is (enlarged: where it goes back to). */
+  /** Where it is (enlarged, or popped up: where it goes back to). */
   placement(): Placement {
-    const { at, openedAt, width, height, own } = this.before ?? { at: this.at, openedAt: this.openedAt, width: this.el.style.width, height: this.el.style.height, own: this.own };
-    return { at: [...at], zoom: openedAt, width: parseFloat(width) || undefined, height: parseFloat(height) || undefined, collapsed: this.collapsed, z: Number(this.el.style.zIndex), ...(own && { own }) };
+    const { at, openedAt, width, height, own } = this.before ?? this.popped ?? { at: this.at, openedAt: this.openedAt, width: this.el.style.width, height: this.el.style.height, own: this.own };
+    const collapsed = this.popped?.collapsed ?? this.collapsed;
+    return { at: [...at], zoom: openedAt, width: parseFloat(width) || undefined, height: parseFloat(height) || undefined, collapsed, z: Number(this.el.style.zIndex), ...(own && { own }) };
   }
 
   /** Put it where `placement` said it was. */
@@ -253,18 +260,55 @@ export class CanvasPanel {
     const move = (m: PointerEvent) => {
       const dx = m.clientX - from[0];
       const dy = m.clientY - from[1];
-      dragging ||= Math.hypot(dx, dy) >= DRAG_START;
+      if (!dragging && Math.hypot(dx, dy) >= DRAG_START) {
+        dragging = true;
+        this.keep(); // (moved: kept where it is put)
+      }
       if (dragging) this.at = this.app.toWorld([corner[0] + dx, corner[1] + dy]);
     };
     const end = (u: PointerEvent) => {
       this.el.removeEventListener('pointermove', move);
       this.el.removeEventListener('pointerup', end);
       this.el.removeEventListener('pointercancel', end);
-      if (!dragging && u.type === 'pointerup') this.fold(!this.collapsed);
+      if (!dragging && u.type === 'pointerup') this.clicked();
     };
     this.el.addEventListener('pointermove', move);
     this.el.addEventListener('pointerup', end);
     this.el.addEventListener('pointercancel', end);
+  }
+
+  /** A click on its handle: drawn small, it pops up; drawn smaller, nothing (there is too little of it to open); else it collapses or opens out. */
+  private clicked() {
+    if (this.detail === 'title') this.popUp();
+    else if (this.detail === 'full') this.fold(!this.collapsed);
+  }
+
+  /** Show it at its own size and scale for the zoom now (as one opened now would be), open, centred where it was and on the screen; until it is no longer selected, unless kept. */
+  popUp() {
+    const r = this.rect();
+    this.popped ??= { at: this.at, openedAt: this.openedAt, width: this.el.style.width, height: this.el.style.height, own: this.own, collapsed: this.collapsed };
+    [this.el.style.width, this.el.style.height, this.own, this.openedAt] = ['', '', null, this.app.zoom()];
+    this.fold(false);
+    const [w, h] = [this.el.offsetWidth, this.el.offsetHeight];
+    const x = Math.max(8, Math.min(innerWidth - w - 8, r.x + (r.w - w) / 2));
+    const y = Math.max(8, Math.min(innerHeight - h - 8, r.y + (r.h - h) / 2));
+    this.at = this.app.toWorld([x, y]);
+    this.el.classList.add('popped');
+  }
+
+  /** Keep it as it popped up (its ✓, or moved or resized). */
+  keep() {
+    this.popped = null;
+    this.el.classList.remove('popped');
+  }
+
+  /** It is no longer selected: popped up and not kept, it goes back to how it was. */
+  deselected() {
+    const p = this.popped;
+    if (!p) return;
+    this.keep();
+    [this.at, this.openedAt, this.el.style.width, this.el.style.height, this.own] = [p.at, p.openedAt, p.width, p.height, p.own];
+    this.fold(p.collapsed);
   }
 
   /** A press on its corner: dragging resizes it (see `resized`), its top-left corner staying put. */
@@ -272,6 +316,7 @@ export class CanvasPanel {
     if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation(); // (not a drag of the panel)
+    this.keep();
     const grip = e.target as HTMLElement;
     grip.setPointerCapture(e.pointerId);
     const cs = getComputedStyle(this.el);

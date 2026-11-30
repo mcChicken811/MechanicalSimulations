@@ -78,9 +78,11 @@ export class CanvasPanels {
   /** Select a panel (outlined), or none. */
   select(p: CanvasPanel | null) {
     if (p === this.selected) return;
-    this.selected?.el.classList.remove('selected');
+    const was = this.selected;
+    was?.el.classList.remove('selected');
     this.selected = p;
     p?.el.classList.add('selected');
+    was?.deselected(); // (popped up: back as it was)
   }
 
   /** Bring a panel to the front and select it. */

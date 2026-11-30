@@ -60,3 +60,74 @@ test('a panel resized by its corner: its size at its scale; past its smallest, s
   expect([Math.round(b.width), Math.round(b.height)]).toEqual([270, 180]);
   expect(errors).toEqual([]);
 });
+
+/** A point of the drawing itself, with no panel over it. */
+const free = (page: Page) =>
+  page.evaluate(() => {
+    for (const [x, y] of [[900, 600], [560, 640], [760, 300], [400, 500], [1000, 200], [700, 90]]) if (document.elementFromPoint(x, y)?.id === 'canvas') return [x, y] as [number, number];
+    throw new Error('no drawing in view');
+  });
+/** Press the drawing: no panel selected. */
+const deselect = async (page: Page) => page.mouse.click(...(await free(page)));
+
+/** Zoom the drawing by f, with the wheel. */
+async function zoom(page: Page, f: number) {
+  await page.mouse.move(...(await free(page))); // (over a panel the wheel is the panel's)
+  await page.mouse.wheel(0, -Math.log(f) / 0.0015);
+  await page.waitForTimeout(150);
+}
+
+test('a panel drawn small enough to show only its name: a click pops it up at its own size, until it is no longer selected, unless kept or moved; drawn smaller, a click does nothing', async ({ page }) => {
+  const errors = await open(page);
+  const g = await graph(page);
+  const own = await box(g);
+  await g.locator('.cp-head').click({ position: { x: 12, y: 8 } }); // collapsed: it opens out when it pops up, and is collapsed again after
+  await expect(g).toHaveClass(/collapsed/);
+  await zoom(page, 0.4);
+  await expect(g).toHaveClass(/detail-title/);
+  const small = await box(g);
+  const middle = [small.x + small.width / 2, small.y + small.height / 2];
+  await page.mouse.click(...(middle as [number, number]));
+  await expect(g).not.toHaveClass(/detail-title|collapsed/);
+  expect(await scaleOf(g)).toBeCloseTo(1, 3);
+  let b = await box(g);
+  expect([Math.round(b.width), Math.round(b.height)]).toEqual([Math.round(own.width), Math.round(own.height)]);
+  expect([b.x + b.width / 2 - middle[0], b.y + b.height / 2 - middle[1]].map((v) => Math.abs(v) < 2)).toEqual([true, true]); // (where it was, unless off the screen)
+  await expect(g.locator('.cp-keep')).toBeVisible();
+  // pressed inside: still selected, still up; the drawing pressed: back as it was
+  await g.locator('canvas').click();
+  await expect(g).not.toHaveClass(/detail-title/);
+  await deselect(page);
+  await expect(g).toHaveClass(/detail-title/);
+  await expect(g).toHaveClass(/collapsed/);
+  expect(await box(g)).toEqual(small);
+  // kept with its ✓: it stays after
+  await page.mouse.click(...(middle as [number, number]));
+  await g.locator('.cp-keep').click();
+  await expect(g.locator('.cp-keep')).toBeHidden();
+  await deselect(page);
+  await page.waitForTimeout(150); // (its scale is set at the next frame)
+  expect(await scaleOf(g)).toBeCloseTo(1, 3);
+  // moved: kept too
+  await zoom(page, 0.4);
+  b = await box(g);
+  await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  b = await box(g.locator('.cp-head'));
+  await page.mouse.move(b.x + 10, b.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(b.x + 60, b.y + 40, { steps: 4 });
+  await page.mouse.up();
+  await deselect(page);
+  await page.waitForTimeout(150); // (its scale is set at the next frame)
+  expect(await scaleOf(g)).toBeCloseTo(1, 3);
+  // drawn smaller still: blank, and a click changes nothing (scaled down by its corner to 0.4, then zoomed out by half: 0.2)
+  b = await box(g);
+  await dragCorner(page, g, -(b.width - 88), -(b.height - 60));
+  await zoom(page, 0.5);
+  await expect(g).toHaveClass(/detail-blank/);
+  b = await box(g);
+  await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  expect(await box(g)).toEqual(b);
+  await expect(g).not.toHaveClass(/collapsed/);
+  expect(errors).toEqual([]);
+});

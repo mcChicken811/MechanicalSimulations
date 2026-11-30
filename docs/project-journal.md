@@ -421,6 +421,11 @@ Each bug with its symptom, its cause and the fix.
 
 ### Sunday 30 November: panels, the view
 
+**02:04 · A panel drawn small pops up at its own size when clicked** → [docs/project-description.md](project-description.md#building-a-mechanism)
+- Asked: a panel showing only its name, or nothing, no longer to collapse or open out on a click; showing its name, a click to scale it to the size and scale it would open at for the zoom now, collapsed or not, for as long as it stays selected, with a button beside Enlarge to keep it. Answered before starting: moving or resizing it keeps it too.
+- `CanvasPanel.popUp`, `keep`, `deselected` (from `CanvasPanels.select`); `placement` saves it as it was while it is up.
+- Tests: `panelsize.spec.ts`. `crap:changed`: none above 10. 617 unit, 129 in the browser.
+
 **01:55 · A panel shrunk past its smallest scales down** → [docs/project-description.md](project-description.md#building-a-mechanism)
 - Asked: resizing a canvas panel to keep changing its size, not its contents' scale; but past its minimum size, shrinking on to scale the contents with it. Answered before starting: dragged bigger again, it scales back up first.
 - The browser's `resize: both` can't be told the pointer went past `min-width`, so panels have a grip of their own (`CanvasPanel.startResize`, `resized`). The grip stays when the panel is drawn too small to show more than its title, else it could not be grown again.
