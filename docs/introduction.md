@@ -6,6 +6,8 @@
 - **No server:** the app runs entirely in the browser. Its only runtime dependency is KaTeX, for typesetting the equations. Training runs outside it, on the same computer, only when asked for.
 - **Licence:** MIT ([LICENSE](../LICENSE)).
 
+> **Before changing anything** (people and agents): read [project-rule.md](project-rule.md). Every code change comes with a journal entry and documentation updates in the same commit, and the documentation is explicit, precise and concise, with block diagrams first. Then read [code-style.md](code-style.md) and the part of [code-structure.md](code-structure.md) you will change.
+
 ## Where things are
 
 | Path | What it holds |
@@ -18,9 +20,11 @@
 | `python/` | Training controllers (`linkage_lab`): reading packages, the engines, environments, rewards, trainers, run folders, exporting policies; `examples/` training specs, `tests/` its tests. |
 | `docs/` | The documentation listed below. |
 | `docs/api/` | The generated API reference (made by `npm run docs`, not committed). |
-| `web/e2e/` | The browser smoke test (Playwright): every example opens and runs, and the main ways of working with the app, on the built page. |
+| `cpp/` | The C++ training engine (`linkage_engine`, a Python extension): the app's numeric physics ported, stepped in threads by the trainer. |
+| `web/e2e/` | The browser tests (Playwright) on the built page: every example opens and runs (`smoke.spec.ts`), every editing tool, the inspector, graphs, files and the gallery, runs, and training on the local server. |
 | `web/tools/docs/` | The TypeDoc package used by `npm run docs` (kept apart because it needs TypeScript 6). |
 | `web/tools/crap.mjs`, `crap-e2e.mjs`, `e2eCoverage.mjs`, `python/tools/crap.py` | The CRAP reports, from the tests' coverage (see [below](#test-coverage-and-crap-scores)); they write `web/coverage/`, `web/coverage-e2e/` and `python/coverage/` (not committed). |
+| `tools/linecounts.py` | Refreshes the line counts in [code-structure.md](code-structure.md)'s tables (`python3 tools/linecounts.py`, from the repository root). |
 | `web/package.json`, `tsconfig.json`, `vite.config.ts`, `playwright.config.ts`, `typedoc.json` | Scripts and dependencies; compiler, build and test settings; smoke test settings; API reference settings. |
 
 ## Documentation
@@ -28,11 +32,12 @@
 | File | Read it for |
 |---|---|
 | [README](../README.md) | The short version: how to run the app and how to install it for development. |
-| [introduction.md](introduction.md) | This page: what the project is, where everything is, the commands, and the rule for keeping the documentation current. |
+| [introduction.md](introduction.md) | This page: what the project is, where everything is, the commands. |
+| [project-rule.md](project-rule.md) | **The project's rules:** a journal entry and documentation updates with every code change (what to update where), and how to write the documentation. |
 | [project-description.md](project-description.md) | The user guide: every feature, tool and setting, and how each one works. |
 | [chip-programs-guide.md](chip-programs-guide.md) | How to write a chip's program, a ROS 2 node in Python: the chip's topics and messages with their units, when the code runs, the `rclpy` supported, the keyboard, parameters and files, errors, the code editor's help, and what changes on a real ROS 2 system (with the `linkage_msgs` message definitions). |
 | [training-guide.md](training-guide.md) | How to train a controller and put it on a chip: setting up, preparing the mechanism, training from the app (`linkage-lab serve`) or the command line, describing the training (observations, actions, reward, episodes, the algorithm), following and replaying a run, putting the policy on the chip and checking it, what to try when it does not learn, and the spec, reward expressions and run folder for reference. |
-| [code-structure.md](code-structure.md) | How the code is organised: block diagrams of the modules and how they connect, the physics pipeline, the frame loop, and a reference of every module. |
+| [code-structure.md](code-structure.md) | How the code is organised: block diagrams of the whole system (app, chips' workers, training server, trainer, engines), of the modules and how they connect, of a chip's tick, a training run, the physics pipeline and the frame loop; a reference of every module. |
 | [code-style.md](code-style.md) | The coding style rules to follow in new and changed code. |
 | [crap-exceptions.md](crap-exceptions.md) | The functions allowed a CRAP score above 10, and why: the larger change each one waits for, with its object-oriented analysis. |
 | [project-journal.md](project-journal.md) | The project's history, newest first: key findings, bugs resolved with their causes, and every change by date. |
@@ -72,7 +77,7 @@ Run these from `web/`:
 
 **The smoke test** opens `web/dist/index.html` from disk, so build first (`npm run test:e2e` does). Playwright is pinned to 1.61, whose Chromium is revision 1228; if that browser isn't installed, `npx playwright install chromium` fetches it. `npx playwright test -g "Tower Bridge"` runs the tests whose names match.
 
-**Training controllers** (optional; see [training-plan.md](training-plan.md)) needs Python 3.11 or newer and the built headless app (`npm run build` makes it). Install once, from the repository's top folder:
+**Training controllers** (optional; how to train: [training-guide.md](training-guide.md); how it is built: [code-structure.md](code-structure.md#training-one-run)) needs Python 3.11 or newer and the built headless app (`npm run build` makes it). Install once, from the repository's top folder:
 
 ```bash
 python3 -m venv python/.venv
@@ -117,12 +122,4 @@ Both take `--top N` (how many to list), `--only TEXT` (files whose path contains
 
 ## Keeping the documentation current
 
-**Every code change must come with a new journal entry and a documentation update**, in the same commit as the code.
-
-- **Journal:** add an entry to [project-journal.md](project-journal.md) under today's date in the *Change log*, newest first, with the time and the commit. A fixed bug also goes under *Bugs resolved* (symptom, cause, fix), and anything learned about the physics or the platform under *Key findings*. Update the test count if it changed.
-- **Documentation:** update every page the change affects:
-  - [project-description.md](project-description.md) for anything a user can see or do;
-  - [code-structure.md](code-structure.md) for new, removed or reorganised modules, changed imports, and the line counts;
-  - the code's `/** … */` doc comments, from which the API reference is generated;
-  - this page and the [README](../README.md) for new commands, folders or requirements.
-- **Rules:** a new style rule goes in [code-style.md](code-style.md).
+**Every code change comes with a new journal entry and the documentation it affects, in the same commit.** What to update for each kind of change, and how to write it, is in [project-rule.md](project-rule.md).

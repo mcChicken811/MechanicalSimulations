@@ -19,11 +19,14 @@ Training is reinforcement learning: the controller learns by trial and error.
 
 The simulation is the app's own physics, run outside the browser: the **Node engine** (the app's TypeScript, headless) or the **C++ engine** (the same physics ported, faster). So the mechanism behaves in training exactly as it does in the app, and the policy meets the same machine when you put it on the chip.
 
+```mermaid
+flowchart LR
+  wire["the app: wire a chip"] --> spec["describe the training<br/>(the spec editor, or a spec file)"]
+  spec -- "spec + package" --> train["Python trains<br/>(linkage-lab serve or train;<br/>Node or C++ engine)"]
+  train -- "checkpoints, episodes, curve" --> back["the app: replay episodes,<br/>the policy drives the chip"]
 ```
-the app: wire a chip ──► describe the training ──► Python trains (Node or C++ engine)
-                                                           │
-the app: the policy drives the chip ◄── checkpoints ◄──────┘
-```
+
+How the pieces are built: [code-structure.md](code-structure.md#training-one-run).
 
 ## Setting up
 

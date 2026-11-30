@@ -1,10 +1,49 @@
 # Code structure
 
-How the web app's source in `web/src/` fits together: which modules exist, what each one is for, and how they depend on each other. It reflects the code as of 29 November 2026, after the refactoring described in [refactoring-proposal.md](refactoring-proposal.md): 165 modules (about 32,600 lines) plus 28 unit-test files and the browser smoke test; the Python package in `python/`; and the C++ engine in `cpp/`.
+How the whole project fits together: the web app (`web/src/`), the app without the page (`web/src/headless/`), the chips' program runtimes, the training server and trainer (`python/`) and the C++ engine (`cpp/`). Diagrams first, then a reference of every module with its job. It reflects the code as of 29 November 2026: 186 modules in `web/src/` (about 35,500 lines), 60 unit-test files and 8 browser-test files, the Python package and the C++ engine.
 
 The diagrams are written in Mermaid, which GitHub renders. In VS Code they need a Mermaid preview extension.
 
-Contents: [The big picture](#the-big-picture) · [Layers](#layers) · [How the objects talk](#how-the-objects-talk) · [The physics pipeline](#the-physics-pipeline) · [One frame](#one-frame) · [Input](#input) · [The background](#the-background) · [Module reference](#module-reference) · [main.ts](#maints) · [Tests](#tests) · [API reference](#api-reference) · [Where it is still tangled](#where-it-is-still-tangled)
+Contents: [The whole system](#the-whole-system) · [The big picture](#the-big-picture) · [Chips: a program at each tick](#chips-a-program-at-each-tick) · [Training: one run](#training-one-run) · [Layers](#layers) · [How the objects talk](#how-the-objects-talk) · [The physics pipeline](#the-physics-pipeline) · [One frame](#one-frame) · [Input](#input) · [The background](#the-background) · [Module reference](#module-reference) · [main.ts](#maints) · [Tests](#tests) · [API reference](#api-reference) · [Where it is still tangled](#where-it-is-still-tangled)
+
+## The whole system
+
+Three programs, of which only the first is needed: the **app** in the browser (one HTML file), the **training server** with its trainer (Python, `linkage-lab serve`), and an **engine** the trainer steps (the app's own physics in Node, or the C++ port). The app and the trainer share one description of a mechanism, the **package** (`.llpkg`: the design, its derived equations as tables, its chips' manifests), so a mechanism behaves the same in training as in the app.
+
+```mermaid
+flowchart LR
+  subgraph BROWSER["Browser: web/dist/index.html"]
+    app["the app<br/>(main.ts and web/src/)"]
+    chipw["chips' worker<br/>Pyodide + rclpy stand-in<br/>(programs/worker/)"]
+    assist["editor's worker<br/>Jedi (programs/language/)"]
+  end
+  subgraph SERVER["linkage-lab serve (python/linkage_lab/server/)"]
+    api["FastAPI: page, API, live WebSocket"]
+    runs["RunManager: one run at a time"]
+  end
+  subgraph TRAINER["a run's process (python/linkage_lab/)"]
+    train["TrainingRun: LinkageVecEnv,<br/>RewardModel, Sb3Trainer (PPO / SAC)"]
+  end
+  subgraph ENGINES["engine (one of)"]
+    node["Node: web/dist/headless.mjs serve<br/>EngineServer → HeadlessEnv"]
+    cpp["C++: linkage_engine.Batch<br/>(cpp/, threads)"]
+  end
+  folder[("run folder<br/>run.json, metrics.jsonl,<br/>episodes/*.npz, checkpoints/")]
+
+  app -- "readings ⇄ commands, each tick" --> chipw
+  app -- "code, cursor ⇄ completions" --> assist
+  app -- "spec + package (start), stop / pause" --> api
+  api -- "metrics, episodes, status (live)" --> app
+  api --> runs --> train
+  train -- "reset, step: actions ⇄ observations, probes" --> node
+  train -- "same, in-process" --> cpp
+  train -- "writes" --> folder
+  folder -- "read over HTTP, or as a folder / zip" --> app
+```
+
+- **The app alone** designs, derives and simulates; chips run their programs in the chips' worker, in step with the simulation (next section).
+- **Training** starts from the app (Training block, *Start training…*) or the command line (`linkage-lab train SPEC PACKAGE`). The trainer steps many copies of the mechanism on an engine; `RewardModel` scores each step from the chip's readings and *probes* (any part's quantity, energies, contacts).
+- **Back in the app,** a run's folder is read (`training/RunSource`): its learning curve, its recorded episodes to replay (`app/ReplayDriver`), and its checkpoints to put on a chip, where `programs/PolicyRuntime` runs the network in the page.
 
 ## The big picture
 
@@ -24,6 +63,7 @@ flowchart TB
     sel["SelectionModel"]
     loop["FrameLoop"]
     analysis["ForceAnalysis · BeamAnalysis"]
+    chips["ChipSession<br/>programs, runtimes, keys"]
   end
 
   subgraph TOOLS["tools/ · input"]
@@ -39,6 +79,7 @@ flowchart TB
     graphs["graphs/ (GraphPanel, Plotter)"]
     side["side/ (blocks, SideBar)"]
     misc["LeverDock · StatusBar · GalleryController ·<br/>CommandPalette · CommandRegistry"]
+    tp["training/ (TrainingPanel, SpecEditor)<br/>program/ (code and block editors)"]
   end
 
   subgraph DRAW["render/ · background/ · audio/"]
@@ -54,7 +95,12 @@ flowchart TB
     derive["derive"]
     sim["simulate + simulate/ (force elements, Stepper)"]
     fb["forces · beam · fracture · initial · fragment"]
+    mchips["chips/ (ChipBank, wires, topics)<br/>run/ (RunCore, package)"]
   end
+
+  PROGS["programs/ · chips' runtimes<br/>Pyodide worker, policies, blocks"]
+  TRAIN["training/ · runs and specs<br/>folder, zip, server"]
+  HEAD["headless/ · the app in Node<br/>(training engine, export)"]
 
   CAS["cas/ · computer algebra"]
 
@@ -68,9 +114,70 @@ flowchart TB
   APP --> DRAW
   PANELS --> DRAW
   MECH --> CAS
+  APP --> PROGS
+  PROGS --> MECH
+  PANELS --> TRAIN
+  TRAIN --> MECH
+  HEAD --> MECH
+  HEAD --> PROGS
   ui["ui/ · widgets and data: palette, dialog, messages, files, gallery, measure, presets, equations panel"]
   PANELS --> ui
 ```
+
+## Chips: a program at each tick
+
+A chip is a massless part wired to motors, PID controllers and sensors. Its program sees the wires as ROS 2 topics. The run's step gate makes the simulation wait for each chip's tick, so a program sees the same thing at the same moment on every run, however fast the computer is.
+
+```mermaid
+flowchart LR
+  sim["Simulator<br/>(mechanics/simulate)"]
+  bank["ChipBank: the StepGate<br/>(mechanics/chips/)"]
+  route["RoutingRuntime<br/>(programs/)"]
+  py["PyodideRuntime → chips' worker<br/>Python and block programs"]
+  pol["PolicyRuntime<br/>trained networks, in the page"]
+
+  sim -- "before every step" --> bank
+  bank -- "readings at the chip's ticks<br/>(TickInputs: topics, keys)" --> route
+  route --> py
+  route --> pol
+  py -- "commands (TickResult)" --> bank
+  pol -- "commands" --> bank
+  bank -- "torques, PID targets;<br/>wires stretched or snapped" --> sim
+```
+
+- **Before every step,** `ChipBank` measures the wires (`WireMonitor`: a wire stretched past its length snaps for the rest of the run). At a chip's tick (every 1/rate of simulated time) it reads the sensors into topics (`ChipIO`, `topics`), hands them to the runtime and applies the commands it gets back, held until the next tick.
+- **Runtimes** implement `ChipRuntime` (`mechanics/chips/runtime.ts`): `load`, `tick` (a synchronous answer lets the run carry on at once, a promise makes it wait), `reset`, `dispose`. `app/ChipSession` compiles each chip's program (`programs/ChipProgram`: block programs compile to Python) and routes it by kind: Python and blocks to the chips' worker (50 ms per tick, 5 s to load, else stopped and the run paused), policies to `PolicyRuntime`. In training, `headless/AgentRuntime` stands in for the program: each tick waits for the trainer's action.
+- **The same `ChipBank`** runs in the app (`app/ChipSession`), in the Node engine (`headless/HeadlessEnv`) and, ported, in the C++ engine (`cpp/src/engine.cpp`), which is why a policy trained on an engine drives the chip in the app the same way.
+
+User guide: [chip-programs-guide.md](chip-programs-guide.md). Design: [programmable-chips-plan.md](programmable-chips-plan.md).
+
+## Training: one run
+
+```mermaid
+sequenceDiagram
+  participant A as App (SpecEditor, TrainingPanel)
+  participant S as Server (server/app.py, RunManager)
+  participant T as TrainingRun (train.py)
+  participant E as Engine (Node or C++)
+  A->>S: POST spec + package (token)
+  S->>T: start a process for the run
+  T->>E: open the package, reset N environments
+  loop until the spec's steps are done
+    T->>E: step(actions)
+    E-->>T: observations, probes, endings
+    T->>T: reward (RewardModel), learn (Sb3Trainer)
+    T-->>S: metrics, episodes, checkpoints, status
+    S-->>A: live events over the WebSocket
+  end
+  A->>S: read the run's files (curve, episodes, checkpoints)
+  A->>A: replay an episode, or put a checkpoint on the chip
+```
+
+- **The spec** (`training/TrainingSpec.ts` writes it, `python/linkage_lab/spec.py` checks it) names what the policy observes (the chip's readings) and commands (its writes), the reward and endings as expression trees, the episodes, the algorithm and the engine.
+- **The package** (`mechanics/run/package.ts`, read by `python/linkage_lab/package.py`) carries the equations as tables, so the engine needs no algebra; the Node engine checks its fingerprint by deriving again.
+- **Evaluation** runs every so often without randomness and saves a checkpoint (`checkpoints/<step>.json` + `.npz`, the network in NumPy form); the best is kept as `best`. The app can check a checkpoint against its recorded episode (`training/checkInBrowser.ts`).
+
+User guide: [training-guide.md](training-guide.md). Design: [training-plan.md](training-plan.md).
 
 ## Layers
 
@@ -422,18 +529,18 @@ Built into `web/dist/headless.mjs` by `npm run build` (`vite.headless.config.ts`
 
 | Module | Lines | Role |
 |---|---:|---|
-| `package.py` | 128 | Reading a package's header: the chips' manifests, parameters, coordinates, parts by name |
-| `spec.py` | 197 | `TrainingSpec`: the JSON spec, checked alone and against a package (and, for the C++ engine, that it runs the package) |
-| `reward.py` | 203 | `RewardModel`: rewards and endings as expression trees, compiled to NumPy over all environments; the probes they need |
-| `engines/base.py`, `engines/node.py` | 72, 167 | The `Engine` interface; `NodeEngine`, the headless app in Node processes (environments shared out, stepped in parallel) |
-| `engines/cpp.py` | 307 | `CppEngine`, the C++ engine in threads; `build_config`, the package as the engine's plain arrays (the chips' bindings, sensors and wires worked out as the app's TypeScript does; the ground, friction, the joints' bodies, slider stops, propellers, rims and bars as point indices and coordinates) |
+| `package.py` | 141 | Reading a package's header: the chips' manifests, parameters, coordinates, parts by name |
+| `spec.py` | 198 | `TrainingSpec`: the JSON spec, checked alone and against a package (and, for the C++ engine, that it runs the package) |
+| `reward.py` | 232 | `RewardModel`: rewards and endings as expression trees, compiled to NumPy over all environments; the probes they need |
+| `engines/base.py`, `engines/node.py` | 72, 172 | The `Engine` interface; `NodeEngine`, the headless app in Node processes (environments shared out, stepped in parallel) |
+| `engines/cpp.py` | 366 | `CppEngine`, the C++ engine in threads; `build_config`, the package as the engine's plain arrays (the chips' bindings, sensors and wires worked out as the app's TypeScript does; the ground, friction, the joints' bodies, slider stops, propellers, rims and bars as point indices and coordinates) |
 | `env.py` | 204 | `LinkageVecEnv`, a Stable-Baselines3 vectorised environment: observations and scaled actions from the spec, rewards and endings, episodes recorded |
 | `trainers/sb3.py` | 56 | `Sb3Trainer`: PPO or SAC on normalised observations and rewards; the policy as arrays |
-| `train.py` | 178 | `TrainingRun`: environments, trainer, run folder, evaluations with checkpoints, the best kept |
-| `recorder.py` | 140 | `RunStore`: `run.json`, `metrics.jsonl`, episodes as `.npz`, checkpoints |
+| `train.py` | 189 | `TrainingRun`: environments, trainer, run folder, evaluations with checkpoints, the best kept |
+| `recorder.py` | 136 | `RunStore`: `run.json`, `metrics.jsonl`, episodes as `.npz`, checkpoints |
 | `policy.py` | 133 | Exporting policies (NumPy form, `policy.json`, ONNX) and evaluating the NumPy form |
-| `server/app.py`, `server/runs.py` | 171, 214 | The local server (FastAPI): the app's page, the API (token, `Host` and `Origin` checked; specs and packages, never code), a run's files, the live WebSocket; `RunManager`, runs trained one at a time each in a process of its own |
-| `cli.py` | 118 | `linkage-lab train` (with `--engine`), `export`, `examples`, `serve` |
+| `server/app.py`, `server/runs.py` | 180, 229 | The local server (FastAPI): the app's page, the API (token, `Host` and `Origin` checked; specs and packages, never code), a run's files, the live WebSocket; `RunManager`, runs trained one at a time each in a process of its own |
+| `cli.py` | 131 | `linkage-lab train` (with `--engine`), `export`, `examples`, `serve` |
 
 Its tests (`python/tests/`, pytest) cover the package header, specs and rewards, the engine (the same results split over one or several processes; parameters and rates at reset; its errors), the environment (scaling, endings, recording), policies (the NumPy form against ONNX, and against the app's own evaluation), a short run of PPO and SAC writing its folder, the C++ engine against the Node engine on every example, as drawn and again with friction and RK45, the frames recorded too (skipped if it is not built), a project packaged with its own settings, and a short run on it, the server (its guards, a run started and followed live to its end, its files kept in its folder, a bad spec refused, a run stopped), and (marked slow) PPO learning to swing the pendulum up.
 

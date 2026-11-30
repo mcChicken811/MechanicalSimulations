@@ -89,6 +89,14 @@ Fields are plain Python values. Build a message with keyword arguments (`Float64
 
 ## How a program runs
 
+```mermaid
+flowchart LR
+  sim["the simulation"] -- "waits at each tick" --> chip["the chip"]
+  chip -- "readings on its topics<br/>(sensors, wire_status, /keyboard)" --> node["your node:<br/>subscriptions, timers"]
+  node -- "commands published<br/>(motors, PID targets)" --> chip
+  chip -- "held until the next tick" --> sim
+```
+
 - **Loading:** at Play, the script runs once, as `__main__`. `rclpy.spin(node)` registers the node and ends the script there; from then on the chip calls the node's callbacks. Code after `spin` does not run. To do something at Reset, register it with `rclpy.get_default_context().on_shutdown(f)`.
 - **Ticks:** callbacks run only at the chip's ticks, every 1/rate of simulated time. Set the rate in the chip's inspector (1–1000 Hz, 100 by default).
 - **Order within a tick:**
