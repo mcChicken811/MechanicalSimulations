@@ -2559,12 +2559,27 @@ html[class*='theme-'] input[type='range'] {
   transform-origin: 0 0;
   scale: var(--k, 1); /* the zoom now over the zoom it opened at (set each frame): it zooms with the drawing */
   pointer-events: auto;
-  resize: both;
   overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: 6px;
   padding: 8px 10px 10px;
+}
+
+/* its corner, to resize it (style.css's own, not the browser's: past its smallest it scales down) */
+.canvas-panel .cp-grip {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 14px;
+  height: 14px;
+  cursor: var(--cursor-nwse-resize);
+  background: linear-gradient(135deg, transparent 0 55%, var(--line-strong) 55% 62%, transparent 62% 72%, var(--line-strong) 72% 79%, transparent 79%);
+  touch-action: none;
+}
+
+.canvas-panel.collapsed .cp-grip {
+  display: none;
 }
 
 /* the selected panel (last pressed or opened): outlined 2 px on screen, whatever its scale */
@@ -2648,9 +2663,10 @@ html[class*='theme-'] input[type='range'] {
 }
 
 /* drawn small, it keeps its size: its content hidden (not removed, so the size holds), and in its
-   place its title, 13 px on screen and no taller than 60 % of the panel; drawn smaller, nothing */
-.canvas-panel.detail-title > :not(.cp-label),
-.canvas-panel.detail-blank > * {
+   place its title, 13 px on screen and no taller than 60 % of the panel; drawn smaller, nothing (its
+   corner stays, to be dragged bigger again) */
+.canvas-panel.detail-title > :not(.cp-label, .cp-grip),
+.canvas-panel.detail-blank > :not(.cp-grip) {
   visibility: hidden;
 }
 

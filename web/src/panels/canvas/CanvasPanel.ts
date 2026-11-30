@@ -4,7 +4,9 @@
  * machine and opens at its default size (the CSS's, in px). Drawn small it keeps its size but
  * shows only its title (below DETAIL_FULL), then nothing (below DETAIL_TITLE). Its title bar (all
  * of it, collapsed or drawn small) is its handle: press and move DRAG_START px to drag it, release
- * before that to collapse it to its title bar or open it out. Its corner resizes it; ⤢ enlarges it
+ * before that to collapse it to its title bar or open it out. Its corner (`.cp-grip`) resizes it at
+ * its scale; past its smallest size it scales down with the pointer instead, its shape kept, and
+ * dragged back it scales up again first, to the scale it had (`resized`). ⤢ enlarges it
  * in the middle of the screen (⤡ puts it back); × closes it. `CanvasPanels` places, selects and
  * stacks them.
  *
@@ -52,6 +54,17 @@ export function typingIn(el: HTMLElement): boolean {
   return !!a && el.contains(a) && a.matches('input:not([type="checkbox"]):not([type="range"]), textarea');
 }
 
+/**
+ * A panel's size after its corner was dragged: from `start` (px at its own scale) by d, at most as
+ * small as `min`; past that it keeps its shape and is scaled by r < 1, so that on screen it follows the
+ * pointer all the same.
+ */
+export function resized(start: Vec, d: Vec, min: Vec): { size: Vec; r: number } {
+  const [w, h] = [Math.max(1, start[0] + d[0]), Math.max(1, start[1] + d[1])];
+  const r = Math.min(1, w / (min[0] || w), h / (min[1] || h));
+  return { size: [w / r, h / r], r };
+}
+
 /** One panel in the drawing. */
 export class CanvasPanel {
   readonly el: HTMLDivElement;
@@ -69,7 +82,9 @@ export class CanvasPanel {
   /** Why it is deprecated (its stamp's tooltip), or null while it is not. */
   stale: string | null = null;
   /** While enlarged, where it was and how big, to put it back. */
-  private before: { at: Vec; openedAt: number; width: string; height: string } | null = null;
+  private before: { at: Vec; openedAt: number; width: string; height: string; own: number | null } | null = null;
+  /** While its corner has scaled it down past its smallest: the zoom it is drawn at its own size at, to scale back up to. */
+  private own: number | null = null;
   /** Called on every press in the panel (bring it forward and select it; set by `CanvasPanels`). */
   activate: (p: CanvasPanel) => void = () => {};
   /** Whether it is away: not on the drawing for now (its size and place kept). */
@@ -99,13 +114,15 @@ export class CanvasPanel {
     this.el.innerHTML = `
       <div class="cp-head" title="${tip}"><b class="cp-name"></b>${opts.info ?? ''}<span class="cp-buttons">${opts.buttons ?? ''}<button class="cp-big" title="Enlarge">⤢</button><button class="cp-close" title="Close">×</button></span></div>
       <div class="cp-body"></div>
-      <div class="cp-label" title="${tip}"><span></span></div>`;
+      <div class="cp-label" title="${tip}"><span></span></div>
+      <div class="cp-grip" title="Drag to resize; past its smallest, it scales down"></div>`;
     this.body = this.el.querySelector('.cp-body')!;
     this.el.querySelector('.cp-big')!.addEventListener('click', () => this.enlarge(!this.before));
     this.el.querySelector('.cp-close')!.addEventListener('click', () => this.onClose?.());
     // (a quantity pressed, in an inspector or the status bar, goes to the graph selected: it stays so)
     this.el.addEventListener('pointerdown', (e) => (e.target as Element).closest('.m-row, [data-q]') || this.activate(this), { capture: true });
     this.el.addEventListener('pointerdown', (e) => this.press(e));
+    this.el.querySelector('.cp-grip')!.addEventListener('pointerdown', (e) => this.startResize(e as PointerEvent));
     this.resize.observe(this.el);
   }
 
@@ -180,14 +197,15 @@ export class CanvasPanel {
 
   /** Where it is (enlarged: where it goes back to). */
   placement(): Placement {
-    const { at, openedAt, width, height } = this.before ?? { at: this.at, openedAt: this.openedAt, width: this.el.style.width, height: this.el.style.height };
-    return { at: [...at], zoom: openedAt, width: parseFloat(width) || undefined, height: parseFloat(height) || undefined, collapsed: this.collapsed, z: Number(this.el.style.zIndex) };
+    const { at, openedAt, width, height, own } = this.before ?? { at: this.at, openedAt: this.openedAt, width: this.el.style.width, height: this.el.style.height, own: this.own };
+    return { at: [...at], zoom: openedAt, width: parseFloat(width) || undefined, height: parseFloat(height) || undefined, collapsed: this.collapsed, z: Number(this.el.style.zIndex), ...(own && { own }) };
   }
 
   /** Put it where `placement` said it was. */
   setPlacement(p: Placement) {
     this.at = [...p.at];
     this.openedAt = p.zoom;
+    this.own = p.own ?? null;
     this.el.style.width = p.width ? `${p.width}px` : '';
     this.el.style.height = p.height ? `${p.height}px` : '';
     if (p.z !== undefined) this.el.style.zIndex = String(p.z);
@@ -203,10 +221,11 @@ export class CanvasPanel {
     if (!on) {
       const was = this.before!;
       this.before = null;
-      [this.at, this.openedAt, this.el.style.width, this.el.style.height] = [was.at, was.openedAt, was.width, was.height];
+      [this.at, this.openedAt, this.el.style.width, this.el.style.height, this.own] = [was.at, was.openedAt, was.width, was.height, was.own];
       return;
     }
-    this.before = { at: this.at, openedAt: this.openedAt, width: this.el.style.width, height: this.el.style.height };
+    this.before = { at: this.at, openedAt: this.openedAt, width: this.el.style.width, height: this.el.style.height, own: this.own };
+    this.own = null;
     const [w, h] = enlargedSize();
     this.openedAt = this.app.zoom();
     [this.el.style.width, this.el.style.height] = [`${w}px`, `${h}px`];
@@ -247,6 +266,41 @@ export class CanvasPanel {
     this.el.addEventListener('pointerup', end);
     this.el.addEventListener('pointercancel', end);
   }
+
+  /** A press on its corner: dragging resizes it (see `resized`), its top-left corner staying put. */
+  private startResize(e: PointerEvent) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation(); // (not a drag of the panel)
+    const grip = e.target as HTMLElement;
+    grip.setPointerCapture(e.pointerId);
+    const cs = getComputedStyle(this.el);
+    const base = this.own ?? this.openedAt;
+    const k = base / this.openedAt; // (how far it is scaled down now)
+    const start: Vec = [parseFloat(cs.width) * k, parseFloat(cs.height) * k];
+    const min: Vec = [parseFloat(cs.minWidth) || 0, parseFloat(cs.minHeight) || 0];
+    const [x0, y0, scale] = [e.clientX, e.clientY, this.app.zoom() / base];
+    const move = (m: PointerEvent) => this.setSize(resized(start, [(m.clientX - x0) / scale, (m.clientY - y0) / scale], min), base);
+    const end = () => {
+      grip.removeEventListener('pointermove', move);
+      grip.removeEventListener('pointerup', end);
+      grip.removeEventListener('pointercancel', end);
+      this.resizedByHand();
+    };
+    grip.addEventListener('pointermove', move);
+    grip.addEventListener('pointerup', end);
+    grip.addEventListener('pointercancel', end);
+  }
+
+  /** Its size (px at the scale it is drawn at), scaled down by r from its own scale (that of zoom `base`). */
+  private setSize({ size, r }: { size: Vec; r: number }, base: number) {
+    [this.el.style.width, this.el.style.height] = [`${size[0]}px`, `${size[1]}px`];
+    this.openedAt = base / r;
+    this.own = r < 1 ? base : null;
+  }
+
+  /** It was resized by its corner (a kind's own reaction). */
+  protected resizedByHand() {}
 
   /** Take it out of the page. */
   dispose() {

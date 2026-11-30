@@ -421,6 +421,11 @@ Each bug with its symptom, its cause and the fix.
 
 ### Sunday 30 November: panels, the view
 
+**01:55 · A panel shrunk past its smallest scales down** → [docs/project-description.md](project-description.md#building-a-mechanism)
+- Asked: resizing a canvas panel to keep changing its size, not its contents' scale; but past its minimum size, shrinking on to scale the contents with it. Answered before starting: dragged bigger again, it scales back up first.
+- The browser's `resize: both` can't be told the pointer went past `min-width`, so panels have a grip of their own (`CanvasPanel.startResize`, `resized`). The grip stays when the panel is drawn too small to show more than its title, else it could not be grown again.
+- Tests: `CanvasPanel.test.ts`, `panelsize.spec.ts`. `crap:changed`: none above 10. 617 unit, 128 in the browser.
+
 **01:32 · Spectra and spectrograms in the graph panels** → [docs/project-description.md](project-description.md#measuring-while-it-runs), [docs/code-structure.md](code-structure.md#a-graphs-spectrum)
 - Asked: research numerical Fourier analysis for the graph panels, then implement it. Built the plan's first two stages: a spectrum (amplitude, dB or PSD; Hann, flat-top or no window; the mean or a line taken off; Welch averaging; peaks refined, damping from half power) and a spectrogram. Order analysis (against a gear's turn) is not built.
 - The record is one value per drawn frame at whole integrator steps, so it is resampled evenly first, and holds nothing above half the frame rate (in simulated time: 30 Hz at speed 1), said on every spectrum.

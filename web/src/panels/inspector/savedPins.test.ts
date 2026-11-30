@@ -15,5 +15,7 @@ it('pinned inspectors in a project: read back as saved, what is not one left out
 
 it('a panel’s place: bounded, its size optional', () => {
   expect(validPlacement({ at: [0, 1], zoom: 2, width: 1e9, height: -3 })).toEqual({ at: [0, 1], zoom: 2, width: 4000, height: undefined, collapsed: false });
+  expect(validPlacement({ at: [0, 1], zoom: 2, own: 4, z: 3 })).toMatchObject({ own: 4, z: 3 });
+  expect(validPlacement({ at: [0, 1], zoom: 2, own: -4 })).not.toHaveProperty('own');
   for (const v of [null, {}, { at: [0, NaN], zoom: 1 }, { at: [0, 1], zoom: Infinity }, { at: 'ab', zoom: 1 }]) expect(validPlacement(v)).toBeNull();
 });
