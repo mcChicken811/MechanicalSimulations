@@ -34,11 +34,11 @@ test('measuring a bar, its graphs, a phase plot and a beam diagram', async ({ pa
   await expect(rows.first()).toBeVisible();
   expect(await rows.count()).toBeGreaterThan(10);
   await rows.nth(0).click();
-  await expect(page.locator('#graph')).toBeVisible();
+  await expect(page.locator('.graph-panel')).toBeVisible();
   await rows.nth(1).click({ modifiers: ['Shift'] });
-  await expect(page.locator('#graph .g-title')).toContainText('2D phase');
+  await expect(page.locator('.graph-panel .g-title')).toContainText('2D phase');
   await page.locator('#inspector .m-row.m-beam').first().click();
-  await expect(page.locator('#graph .g-title')).toContainText('along');
+  await expect(page.locator('.graph-panel .g-title')).toContainText('along');
   await page.keyboard.press('Space');
   await page.waitForTimeout(500);
   await page.keyboard.press('Space');
@@ -222,7 +222,7 @@ test('the code editor: editing and saving a program, undo, completion, and an er
   await expect(panel.locator('.cm-lintRange-error')).toHaveCount(1);
   await expect(panel.locator('.pp-console')).toContainText('Traceback');
   await page.keyboard.press('r');
-  await panel.locator('.pp-close').click();
+  await panel.locator('.cp-close').click();
   await expect(panel).toBeHidden();
   // Remove takes the program off the chip, and a wire's × the wire: the inspector shows each at once
   await lab(page, (l) => l.select({ kind: 'chip', id: 0 })); // (the clicks on the drawing above chose nothing)
@@ -261,7 +261,7 @@ class Keys(Node):
 rclpy.init()
 rclpy.spin(Keys())
 `);
-  await panel.locator('.pp-close').click(); // (saves it)
+  await panel.locator('.cp-close').click(); // (saves it)
   await page.mouse.click(700, 600);
   await page.keyboard.press('Space'); // (not running yet: Space plays)
   await lab(page, (l) => l.select({ kind: 'chip', id: 0 }));
@@ -409,7 +409,7 @@ test('a program window opens at its size, zooms with the drawing, shows less dra
   await expect(win).toHaveClass(/selected/);
   expect(await win.evaluate((e) => getComputedStyle(e).outlineStyle)).toBe('solid');
   const chipOnScreen = () => lab(page, (l) => l.toScreen([-1.2, 0.3])); // (the chip, on the ground)
-  const pointerEnd = async () => page.locator('.pw-line').evaluate((e) => [Number(e.getAttribute('x2')), Number(e.getAttribute('y2'))]);
+  const pointerEnd = async () => page.locator('.cp-line').evaluate((e) => [Number(e.getAttribute('x2')), Number(e.getAttribute('y2'))]);
   const pointsAtChip = async () => {
     const [cx, cy] = await chipOnScreen();
     const [px, py] = await pointerEnd();
@@ -418,7 +418,7 @@ test('a program window opens at its size, zooms with the drawing, shows less dra
   await pointsAtChip();
   // dragged by its title bar
   const start = await box();
-  const head = (await win.locator('.pp-head').boundingBox())!;
+  const head = (await win.locator('.cp-head').boundingBox())!;
   const grip: [number, number] = [head.x + head.width - 140, head.y + head.height / 2]; // (left of its buttons; the side bar may cover its left end)
   await page.mouse.move(...grip);
   await page.mouse.down();
@@ -429,11 +429,11 @@ test('a program window opens at its size, zooms with the drawing, shows less dra
   expect(dragged.y - start.y).toBeCloseTo(50, -1);
   await expect(win).not.toHaveClass(/collapsed/); // (a drag is not a click)
   // a click on its title bar collapses it to the program's name; another opens it out at its size
-  await win.locator('.pp-head').click({ position: { x: 60, y: 8 } });
+  await win.locator('.cp-head').click({ position: { x: 60, y: 8 } });
   await expect(win).toHaveClass(/collapsed/);
   await expect(win).toContainText('C1 · driver.py');
   expect((await box()).height).toBeLessThan(50);
-  await win.locator('.pp-head').click({ position: { x: 60, y: 8 } });
+  await win.locator('.cp-head').click({ position: { x: 60, y: 8 } });
   await expect(win).not.toHaveClass(/collapsed/);
   expect([(await box()).width, (await box()).height]).toEqual([dragged.width, dragged.height]);
   // zooming the view scales it with the drawing, and moves it with the drawing
@@ -456,9 +456,9 @@ test('a program window opens at its size, zooms with the drawing, shows less dra
   expect(k2).toBeLessThan(0.6);
   await expect(win).toHaveClass(/detail-title/);
   expect((await box()).width).toBeCloseTo(560 * k2, 0);
-  await expect(win.locator('.pp-label')).toBeVisible();
-  await expect(win.locator('.pp-label')).toHaveText('C1 · driver.py');
-  await expect(win.locator('.pp-head')).toBeHidden();
+  await expect(win.locator('.cp-label')).toBeVisible();
+  await expect(win.locator('.cp-label')).toHaveText('C1 · driver.py');
+  await expect(win.locator('.cp-head')).toBeHidden();
   await expect(win.locator('.cm-content')).toBeHidden();
   // all of it is its handle now: dragged from its middle
   const small = await box();
@@ -473,7 +473,7 @@ test('a program window opens at its size, zooms with the drawing, shows less dra
   const k3 = await k();
   expect(k3).toBeLessThan(0.25);
   await expect(win).toHaveClass(/detail-blank/);
-  await expect(win.locator('.pp-label')).toBeHidden();
+  await expect(win.locator('.cp-label')).toBeHidden();
   expect((await box()).width).toBeCloseTo(560 * k3, 0);
   // a press on the drawing selects no window
   await page.mouse.click(900, 200);
@@ -481,9 +481,20 @@ test('a program window opens at its size, zooms with the drawing, shows less dra
   expect(await win.evaluate((e) => getComputedStyle(e).outlineStyle)).toBe('none');
   await zoomAt(-1000); // (back to full detail, selected again by a press)
   await expect(win).not.toHaveClass(/detail-/);
-  await win.locator('.pp-head').click({ position: { x: 60, y: 8 } }); // (collapses it, and selects it)
+  // enlarged in the middle of the screen (at its own scale), then back where it was
+  const atFull = await box();
+  await win.locator('.cp-big').click();
+  await page.waitForTimeout(100);
+  const vw = page.viewportSize()!;
+  expect((await box()).width).toBeCloseTo(Math.min(960, vw.width * 0.84), 0);
+  expect((await box()).x + (await box()).width / 2).toBeCloseTo(vw.width / 2, -1);
+  await expect(win.locator('.cm-content')).toBeVisible();
+  await win.locator('.cp-big').click();
+  await page.waitForTimeout(100); // (placed at the next frame)
+  expect(await box()).toEqual(atFull);
+  await win.locator('.cp-head').click({ position: { x: 60, y: 8 } }); // (collapses it, and selects it)
   await expect(win).toHaveClass(/selected/);
-  await win.locator('.pp-close').click();
+  await win.locator('.cp-close').click();
   await expect(win).toHaveCount(0);
   expect(errors).toEqual([]);
 });
@@ -555,7 +566,7 @@ test('the block editor: a new block program, its toolbox, running blocks, and a 
   await page.keyboard.press('Space');
   await expect(panel.locator('.pp-console')).toContainText('error (°):', { timeout: 30_000 });
   await page.keyboard.press('r');
-  await panel.locator('.pp-close').click();
+  await panel.locator('.cp-close').click();
   // a new block program on the swing-up's chip: every tick, its motor's torque; the toolbox has the chip's blocks
   await openExample(page, presets.findIndex((p) => p.name.startsWith('Pendulum to swing up')));
   await lab(page, (l) => l.select({ kind: 'chip', id: 0 }));
@@ -564,7 +575,7 @@ test('the block editor: a new block program, its toolbox, running blocks, and a 
   await expect(panel).toContainText('set motor');
   await panel.locator('.blocklyToolboxCategory', { hasText: 'PID' }).click();
   await expect(panel.locator('.blocklyFlyout:not(.blocklyTrashcanFlyout)')).toContainText('set PID');
-  await panel.locator('.pp-close').click();
+  await panel.locator('.cp-close').click();
   expect(await lab(page, (l) => l.design.chips![0].program?.kind)).toBe('blocks');
   // its motor's wire deleted: the block is marked, and the run says where
   await lab(page, (l) => (l.design.wires = l.design.wires!.filter((w) => w.to.kind !== 'motor')));

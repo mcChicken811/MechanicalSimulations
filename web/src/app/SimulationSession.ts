@@ -137,6 +137,10 @@ export class SimulationSession {
   }
 
   /** The run's simulator, while there is a run. */
+  /** After a run (until the next starts): its simulator and the design it simulated (broken bars included), which its record (History, kept) is of. */
+  lastSim: Simulator | null = null;
+  lastDesign: Design | null = null;
+
   get sim(): Simulator | null {
     return this.core?.sim ?? null;
   }
@@ -149,6 +153,7 @@ export class SimulationSession {
     }
     this.core = new RunCore(this.app.design, this.app.deriver.derivation, { damping: this.app.settings.damping, friction: this.app.friction });
     const sim = this.core.sim;
+    this.lastSim = this.lastDesign = null;
     this.debt = 0;
     this.waiting = null;
     this.app.resetHistory();
@@ -166,7 +171,10 @@ export class SimulationSession {
     this.emit('started');
   }
 
+  /** Back to editing: the bars as drawn again; the run's record (History) stays, of `lastSim` and `lastDesign`, until the next run starts. */
   stop() {
+    this.lastSim = this.core?.sim ?? this.lastSim;
+    this.lastDesign = this.core ? this.app.design : this.lastDesign;
     this.core = null;
     this.replay = null;
     this.waiting = null;
@@ -178,7 +186,6 @@ export class SimulationSession {
       this.app.deriver.schedule();
       this.app.renderInspector();
     }
-    this.app.resetHistory();
     this.running = false;
     this.error = null;
     this.emit('stopped');

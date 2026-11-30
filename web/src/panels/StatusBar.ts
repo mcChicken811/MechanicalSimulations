@@ -10,7 +10,7 @@ import { type Design, gearLabel, linkLabel, pointLabel } from '../mechanics/mode
 import { type Heat, Simulator } from '../mechanics/simulate';
 import type { Messages } from '../ui/messages';
 import type { Vec } from '../render/render';
-import type { GraphPanel } from './graphs/GraphPanel';
+import type { GraphPanels } from './graphs/GraphPanels';
 
 /** What the status bar reads from the rest of the app. */
 export interface StatusBarApp {
@@ -19,7 +19,7 @@ export interface StatusBarApp {
   readonly friction: import("../mechanics/simulate").FrictionSettings;
   readonly grab: { a: number; b: number; s: number; gear?: { id: number; u: number; v: number } } | null;
   readonly grabPull: Vec;
-  readonly graphs: GraphPanel;
+  readonly graphs: GraphPanels;
   readonly hasInitialRates: () => boolean;
   readonly messages: Messages;
   readonly running: boolean;
@@ -65,12 +65,13 @@ export class StatusBar {
     });
   }
 
-  /** An energy figure pressed: added to a phase plot (shift), its graph closed if it is the one open alone, else opened. */
-  private pressed(sr: NonNullable<ReturnType<GraphPanel['energySeries']>>, shift: boolean) {
+  /** An energy figure pressed: added to the selected graph's phase plot (shift); the selected graph closed if it shows it alone; else shown (in the selected graph, or a new one). */
+  private pressed(sr: NonNullable<ReturnType<GraphPanels['energySeries']>>, shift: boolean) {
     const g = this.app.graphs;
-    const c = g.current;
+    const p = g.selected;
+    const c = p?.current;
     if (shift) g.addSeries('system', 0, sr.m, sr.at);
-    else if (c && !c.extra.length && c.kind === 'system' && c.key === sr.m.key) g.close();
+    else if (p && c && !c.extra.length && c.kind === 'system' && c.key === sr.m.key) g.close(p);
     else g.open('system', 0, sr.m, sr.at);
   }
 

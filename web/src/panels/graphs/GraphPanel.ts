@@ -1,7 +1,11 @@
 /**
- * The graph panel: one quantity over time, a 2D or 3D phase plot of up to three, or a bar's
- * internal force along it. It follows the latest time as the simulation runs, scrolls and zooms
- * with the mouse, and works out values only for the time in view (see `fillSeries`).
+ * A graph panel: one quantity over time, a 2D or 3D phase plot of up to three, or a bar's internal
+ * force along it, as a `CanvasPanel` in the drawing (it pans and zooms with it, shows less drawn
+ * small, drags and collapses by its title bar, enlarges). It follows the latest time as the
+ * simulation runs, scrolls and zooms with the mouse, and works out values only for the time in
+ * view (see `fillSeries`). After the run it shows the run's record, until `GraphPanels` marks it
+ * deprecated (the mechanism or the settings changed, a part it graphs was removed): then it keeps
+ * what it has, stamped, and works out nothing more. `GraphPanels` opens, selects and closes them.
  *
  * @module
  */
@@ -9,9 +13,10 @@ import { cursorValue } from '../cursor/cursorSet';
 import type { History } from '../../app/History';
 import { peak, type BeamQ, type BeamView } from '../../mechanics/beam';
 import { pointLabel, type Design } from '../../mechanics/model';
-import type { FrictionSettings, Simulator } from '../../mechanics/simulate';
+import type { Simulator } from '../../mechanics/simulate';
+import type { Vec } from '../../render/render';
 import { StateAt, unwrapDegrees, type Measure } from '../../ui/measure';
-import type { Cue } from '../../audio/sound';
+import { CanvasPanel, type CanvasPanelApp } from '../canvas/CanvasPanel';
 import { fmt3, graphWindow, type GraphLayout, type GraphView, type Plotter } from './Plotter';
 
 export type GraphKind = 'point' | 'link' | 'gear' | 'spring' | 'system';
@@ -37,6 +42,8 @@ export const GRAPH_FILL_MS = 6;
 export const GRAPH_SPAN = 10;
 /** A 3D phase plot's first view: turned about the vertical and tilted (rad). */
 export const PHASE_ROT = { yaw: -0.6, pitch: 0.42 };
+/** The canvas's resolution follows the panel's scale, within these (×, on top of the screen's pixel ratio). */
+const RESOLUTION = [0.5, 3];
 
 /** The graph shown: its first quantity (a Series), and how it is shown. */
 export interface GraphState extends Series {
@@ -45,7 +52,6 @@ export interface GraphState extends Series {
   /** A 3D phase plot's view: turn about the vertical and tilt (rad). */
   rot: { yaw: number; pitch: number };
   hoverY: number | null;
-  big: boolean;
   hoverX: number | null;
   view: GraphView;
   layout: GraphLayout | null;
@@ -58,32 +64,21 @@ export interface GraphState extends Series {
   beam?: { link: number; q: BeamQ; lo: number; hi: number; hoverS: number | null };
 }
 
-/** What the graph panel reads from the rest of the app. */
-export interface GraphPanelApp {
+/** What a graph panel reads from the rest of the app. */
+export interface GraphPanelApp extends CanvasPanelApp {
   readonly BEAM_Q: Record<BeamQ, { sym: string; name: string; unit: string }>;
   readonly TRAIL_SECONDS: number;
   readonly beamNow: (link: number) => BeamView | null;
-  readonly beamScale: () => number;
+  /** The size shown red on a graph's bar (its diagram's scale). */
+  readonly beamScale: (g: GraphState) => number;
   readonly design: Design;
   readonly esc: (t: string) => string;
-  readonly friction: FrictionSettings;
   readonly history: History;
-  readonly inspectorEl: HTMLDivElement;
-  readonly leverDock: HTMLDivElement;
-  readonly measureView: { kind: 'point' | 'link' | 'gear' | 'spring'; id: number; measures: Measure[]; sig: string } | null;
   readonly partTitle: (kind: string, id: number) => string;
   readonly plotter: Plotter;
-  readonly sfx: (c: Cue) => void;
+  /** The simulator the record is of: the run's, or after it the last run's. */
   readonly sim: Simulator | null;
 }
-
-/** The energy figures that are a record of the history: their symbol, name and the history's list. */
-const ENERGY: Record<string, [string, string, 'e' | 'w' | 'wm' | 'wa']> = {
-  E: ['E', 'total energy T + V', 'e'],
-  W: ['W', 'heat (energy lost to friction and impacts)', 'w'],
-  Wm: ['W<sub>m</sub>', 'motor work', 'wm'],
-  Wa: ['W<sub>a</sub>', 'air work', 'wa'],
-};
 
 /** A wheel's turn along its larger axis. */
 const dominant = (e: WheelEvent) => (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY);
@@ -109,43 +104,33 @@ export function zoneOf(l: GraphLayout, x: number, y: number): 'plot' | 'y' | 'x'
   return y > l.H - l.B && across ? 'x' : null;
 }
 
+/** HTML as text (a title drawn small). */
+const plain = (html: string) => html.replace(/<[^>]*>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+
 /** A quantity's latest value as the readout shows it. */
 const nowText = (x: { m: Measure; vals: number[] }) => (x.vals.length ? `${(x.m.fmt ?? fmt3)(x.vals[x.vals.length - 1])}${x.m.unit ? ` ${x.m.unit}` : ''}` : '');
 
-/** The graph panel, and its mouse: one quantity at a time, in real time, with a cursor line showing the value at a time. */
-export class GraphPanel {
-  readonly el: HTMLDivElement;
+/** One graph panel, and its mouse: one quantity at a time (or a phase plot), with a cursor line showing the value at a time. */
+export class GraphPanel extends CanvasPanel {
   readonly canvas: HTMLCanvasElement;
-  /** The graph shown, if any. */
+  /** The graph shown. */
   current: GraphState | null = null;
+  /** Why the record it shows no longer fits the mechanism (its stamp's words), or null while it does. */
+  stale: string | null = null;
   /** A 3D phase plot being turned by dragging. */
   private phaseDrag: { x: number; y: number; yaw: number; pitch: number } | null = null;
+  /** A bar's diagram as last drawn, to show once the run is over. */
+  private lastBeam: { d: BeamView; labels: [string, string] } | null = null;
 
-  constructor(private readonly app: GraphPanelApp) {
-    this.el = document.createElement('div');
-    this.el.id = 'graph';
-    this.el.className = 'panel';
-    this.el.hidden = true;
-    this.el.innerHTML = `<header><span class="g-title"></span><span class="g-now"></span><button class="g-big" title="Enlarge">⤢</button><button class="g-close" title="Close">×</button></header><canvas></canvas>`;
-    document.body.append(this.el);
-    app.history.onCleared(() => {
-      if (this.current?.beam) [this.current.beam.lo, this.current.beam.hi] = [0, 0];
-      for (const x of this.series()) x.vals = [];
-    });
-    app.history.onTrimmed((drop) => {
-      for (const x of this.series()) x.vals.splice(0, Math.min(drop, x.vals.length));
-    });
-    this.canvas = this.el.querySelector('canvas')!;
-    this.el.querySelector('.g-close')!.addEventListener('click', this.close.bind(this));
-    this.el.querySelector('.g-big')!.addEventListener('click', () => {
-      if (!this.current) return;
-      this.current.big = !this.current.big;
-      this.el.classList.toggle('big', this.current.big);
-      this.el.querySelector('.g-big')!.textContent = this.current.big ? '⤡' : '⤢';
-      this.el.querySelector<HTMLButtonElement>('.g-big')!.title = this.current.big ? 'Shrink' : 'Enlarge';
-    });
+  constructor(
+    protected override readonly app: GraphPanelApp,
+    at: Vec,
+  ) {
+    super(app, at, { className: 'graph-panel', info: '<span class="g-now"></span>' });
+    this.body.innerHTML = '<canvas></canvas><div class="g-stamp" hidden>Deprecated</div>';
+    this.canvas = this.body.querySelector('canvas')!;
     this.canvas.addEventListener('wheel', (e) => this.wheel(e), { passive: false });
-    this.canvas.addEventListener('pointerdown', (e) => this.press(e));
+    this.canvas.addEventListener('pointerdown', (e) => this.pressPlot(e));
     this.canvas.addEventListener('pointermove', (e) => this.move(e));
     this.canvas.addEventListener('pointerup', () => this.endDrag());
     this.canvas.addEventListener('pointercancel', () => this.endDrag());
@@ -154,6 +139,138 @@ export class GraphPanel {
     });
     this.canvas.addEventListener('dblclick', (e) => this.doubleClick(e));
   }
+
+  /** Show one quantity over time (in place of what it showed). */
+  show(kind: GraphKind, id: number, m: Measure, at?: (i: number) => number) {
+    this.current = { kind, id, key: m.key, m, at: this.valueAt(m, at), vals: [], extra: [], rot: { ...PHASE_ROT }, hoverY: null, hoverX: null, view: { span: GRAPH_SPAN, end: null, yAuto: true, lo: 0, hi: 1 }, layout: null, drag: null };
+    this.lastBeam = null;
+    this.setStale(null);
+    this.fold(false);
+    this.title();
+  }
+
+  /** Show a bar's internal force along it (in place of what it showed). */
+  showBeam(link: number, q: BeamQ, m: Measure) {
+    this.show('link', link, m, () => NaN);
+    this.current!.beam = { link, q, lo: 0, hi: 0, hoverS: null };
+    this.title();
+  }
+
+  /**
+   * Add a quantity, making a phase plot of the first quantity against it (x, y, then z); one
+   * already there is taken out (the first out: the next becomes the first). A fourth replaces the
+   * third. A bar's diagram makes no phase plot: the quantity replaces it. Whether anything is left.
+   */
+  addSeries(kind: GraphKind, id: number, m: Measure, at?: (i: number) => number): boolean {
+    const g = this.current;
+    if (!g || g.beam) {
+      this.show(kind, id, m, at);
+      return true;
+    }
+    const same = (x: { kind: GraphKind; id: number; key: string }) => x.kind === kind && x.id === id && x.key === m.key;
+    if (same(g)) {
+      const next = g.extra.shift();
+      if (!next) return false;
+      Object.assign(g, { kind: next.kind, id: next.id, key: next.key, m: next.m, at: next.at, vals: next.vals });
+    } else if (g.extra.some(same)) g.extra = g.extra.filter((x) => !same(x));
+    else {
+      const sr: Series = { kind, id, key: m.key, m, at: this.valueAt(m, at), vals: [] };
+      if (g.extra.length < 2) g.extra.push(sr);
+      else g.extra[1] = sr;
+    }
+    g.rot = { ...PHASE_ROT };
+    this.title();
+    return true;
+  }
+
+  /** How a quantity is worked out at history index i: given, the measure's own, or from the recorded state. */
+  private valueAt(m: Measure, at?: (i: number) => number): (i: number) => number {
+    return at ?? m.atHistory ?? ((i: number) => (this.app.sim ? m.value(new StateAt(this.app.sim.sys, this.app.history.q[i], this.app.history.qd[i])) : NaN));
+  }
+
+  /** The quantities in the graph: the first, then those of a phase plot. */
+  series(): Series[] {
+    return this.current ? [this.current, ...this.current.extra] : [];
+  }
+
+  /** Whether a quantity is in the graph. */
+  isGraphed(kind: GraphKind, id: number, key: string): boolean {
+    return this.series().some((x) => x.kind === kind && x.id === id && x.key === key);
+  }
+
+  /**
+   * A new run: each quantity worked out afresh for the mechanism as it is now (`find` gives its
+   * measure, or null if its part or quantity is gone). Whether all of them still are.
+   */
+  remeasure(find: (kind: GraphKind, id: number, key: string) => { m: Measure; at?: (i: number) => number } | null): boolean {
+    if (this.current?.beam) return find('link', this.current.id, this.current.key) !== null;
+    for (const x of this.series()) {
+      const f = find(x.kind, x.id, x.key);
+      if (!f) return false;
+      [x.m, x.at] = [f.m, this.valueAt(f.m, f.at)];
+    }
+    return true;
+  }
+
+  /** The record was cleared (a new run, or a break): its values go with it. */
+  recordCleared() {
+    if (this.current?.beam) [this.current.beam.lo, this.current.beam.hi] = [0, 0];
+    for (const x of this.series()) x.vals = [];
+    this.lastBeam = null;
+  }
+
+  /** The record dropped `drop` frames from its front (it was full): the values' indices follow. */
+  recordTrimmed(drop: number) {
+    for (const x of this.series()) x.vals.splice(0, Math.min(drop, x.vals.length));
+  }
+
+  /** Mark the record it shows as no longer fitting the mechanism (why), or as fitting it (null). */
+  setStale(why: string | null) {
+    if (why === this.stale) return;
+    this.stale = why;
+    const stamp = this.body.querySelector<HTMLElement>('.g-stamp')!;
+    stamp.hidden = why === null;
+    stamp.title = why ?? '';
+    this.el.classList.toggle('stale', why !== null);
+  }
+
+  /** Its canvas drawn at a resolution that follows its scale, so it stays sharp zoomed in. */
+  override zoomed() {
+    this.canvas.dataset.k = String(Math.min(RESOLUTION[1], Math.max(RESOLUTION[0], this.scale())));
+  }
+
+  /** The graph's title: the quantity, or for a phase plot each quantity in order (x, y, z). */
+  title() {
+    const g = this.current;
+    if (!g) return;
+    const esc = this.app.esc;
+    const where = (x: Series) => esc(this.app.partTitle(x.kind, x.id));
+    let html: string;
+    if (g.beam) {
+      const l = this.app.design.links.find((x) => x.id === g.beam!.link);
+      const q = this.app.BEAM_Q[g.beam.q];
+      html = `<b>${q.sym}</b> ${esc(q.name)} <span class="muted">· along ${esc(this.app.partTitle('link', g.beam.link))}${l ? `, ${esc(pointLabel(l.a))} → ${esc(pointLabel(l.b))}` : ''}</span>`;
+    } else if (!g.extra.length) html = `<b>${g.m.sym}</b> ${esc(g.m.name)} <span class="muted">· ${where(g)}</span>`;
+    else html = `${g.extra.length + 1}D phase: ${this.series().map((x, i) => `<b>${x.m.sym}</b><span class="muted"> (${['x', 'y', 'z'][i]}, ${where(x)})</span>`).join(' · ')}`;
+    this.setTitle(`<span class="g-title">${html}</span>`, plain(html));
+  }
+
+  /** Bring the graph's values up to date with the record (none once deprecated), and draw it (every frame). */
+  update() {
+    const g = this.current;
+    if (!g || !this.app.sim || this.collapsed || this.detail !== 'full') return;
+    if (g.beam) return this.updateBeam(g);
+    const h = this.app.history;
+    const complete = this.stale !== null || this.fill(g, h.t.length);
+    const all = this.series().map((x) => ({ m: x.m, vals: x.m.angle ? unwrapDegrees(x.vals) : x.vals }));
+    this.el.querySelector('.g-now')!.textContent = all.map(nowText).join(', ');
+    if (g.extra.length) {
+      g.layout = null;
+      this.app.plotter.drawPhase(this.canvas, h.t, all, g.rot, g.hoverX, g.hoverY);
+    } else g.layout = this.app.plotter.drawGraph(this.canvas, h.t, all[0].vals, g.m, g.view, g.hoverX, !complete);
+  }
+
+  // ---- the graph's mouse: scroll through time, and set either axis's scale ----
 
   /** The wheel: over the value axis, zoom the values; over the time axis, zoom the time; over the plot, scroll through time (a phase plot has no time axis; a bar's diagram only zooms its values). */
   private wheel(e: WheelEvent) {
@@ -188,8 +305,8 @@ export class GraphPanel {
     this.setEnd(end);
   }
 
-  /** A press: a 3D phase plot starts turning; the plot or the time axis starts moving through time, the value axis sliding the values. */
-  private press(e: PointerEvent) {
+  /** A press on the plot: a 3D phase plot starts turning; the plot or the time axis starts moving through time, the value axis sliding the values. */
+  private pressPlot(e: PointerEvent) {
     const g = this.current;
     if (!g || e.button !== 0) return;
     if (g.extra.length) return this.startTurning(g, e);
@@ -249,118 +366,11 @@ export class GraphPanel {
     if (zone === 'x' || zone === 'plot') g.view = { ...g.view, end: null };
   }
 
-  /** Whether a quantity is in the graph. */
-  isGraphed(kind: GraphKind, id: number, key: string): boolean {
-    return this.series().some((x) => x.kind === kind && x.id === id && x.key === key);
-  }
-
-  /** The quantities in the graph: the first, then those of a phase plot. */
-  private series(): Series[] {
-    return this.current ? [this.current, ...this.current.extra] : [];
-  }
-
   private endDrag() {
     if (this.current) this.current.drag = null;
     this.phaseDrag = null;
   }
 
-  /** The energy figures on the status bar, each one a quantity to graph (over the recorded history). */
-  energySeries(key: string): { m: Measure; at: (i: number) => number } | null {
-    const h = () => this.app.history;
-    const none = () => NaN;
-    if (key === 'phi') {
-      // tiny when all is well (round-off), so in scientific notation rather than to three decimals
-      return { m: { key, sym: 'max|Φ|', name: 'largest constraint error', unit: '', value: none, fmt: (v: number) => (Number.isFinite(v) ? v.toExponential(2) : '–') }, at: (i) => h().phi[i] };
-    }
-    const make = (sym: string, name: string, at: (i: number) => number) => ({ m: { key, sym, name, unit: 'J', value: none }, at });
-    // the budget named as the status bar shows it: only the terms this mechanism has
-    if (key === 'budget') return make(this.budgetSym(), 'energy budget (constant if all is accounted for)', (i) => h().e[i] + h().w[i] - h().wm[i] - h().wa[i]);
-    const e = Object.hasOwn(ENERGY, key) ? ENERGY[key] : null;
-    return e && make(e[0], e[1], (i) => h()[e[2]][i]);
-  }
-
-  /** The energy budget's symbol: E, with the heat, motor work and air work this mechanism has. */
-  private budgetSym(): string {
-    const sim = this.app.sim;
-    const d = sim?.sys.derivation;
-    const heat = this.app.friction.enabled || (sim?.dissipated ?? 0) > 0;
-    return `E${heat ? ' + W' : ''}${d?.motors.length ? ' − W<sub>m</sub>' : ''}${d?.propellers.length ? ' − W<sub>a</sub>' : ''}`;
-  }
-
-  open(kind: GraphKind, id: number, m: Measure, at?: (i: number) => number) {
-    const value = at ?? m.atHistory ?? ((i: number) => (this.app.sim ? m.value(new StateAt(this.app.sim.sys, this.app.history.q[i], this.app.history.qd[i])) : NaN));
-    this.current = { kind, id, key: m.key, m, at: value, vals: [], extra: [], rot: { ...PHASE_ROT }, hoverY: null, big: this.current?.big ?? false, hoverX: null, view: { span: GRAPH_SPAN, end: null, yAuto: true, lo: 0, hi: 1 }, layout: null, drag: null };
-    this.el.hidden = false;
-    this.el.classList.toggle('big', this.current.big);
-    this.el.querySelector('.g-big')!.textContent = this.current.big ? '⤡' : '⤢';
-    this.setTitle();
-    this.app.sfx('select');
-    this.markGraphed();
-  }
-
-  /** Highlight the graphed quantities in the inspector. */
-  markGraphed() {
-    const mv = this.app.measureView;
-    this.app.inspectorEl.querySelectorAll<HTMLElement>('.m-row').forEach((b) => b.classList.toggle('on', !!mv && this.isGraphed(mv.kind, mv.id, b.dataset.key!)));
-  }
-
-  /** The graph's title: the quantity, or for a phase plot each quantity in order (x, y, z). */
-  setTitle() {
-    if (!this.current) return;
-    if (this.current.beam) {
-      const l = this.app.design.links.find((x) => x.id === this.current!.beam!.link);
-      const q = this.app.BEAM_Q[this.current.beam.q];
-      this.el.querySelector('.g-title')!.innerHTML = `<b>${q.sym}</b> ${this.app.esc(q.name)} <span class="muted">· along ${this.app.esc(this.app.partTitle('link', this.current.beam.link))}${l ? `, ${this.app.esc(pointLabel(l.a))} → ${this.app.esc(pointLabel(l.b))}` : ''}</span>`;
-      return;
-    }
-    const parts = [this.current, ...this.current.extra];
-    const where = (x: Series) => this.app.esc(this.app.partTitle(x.kind, x.id));
-    this.el.querySelector('.g-title')!.innerHTML =
-      parts.length === 1
-        ? `<b>${this.current.m.sym}</b> ${this.app.esc(this.current.m.name)} <span class="muted">· ${where(this.current)}</span>`
-        : `${parts.length}D phase: ${parts.map((x, i) => `<b>${x.m.sym}</b><span class="muted"> (${['x', 'y', 'z'][i]}, ${where(x)})</span>`).join(' · ')}`;
-  }
-
-  /**
-   * Shift-click a quantity: add it to the graph, making a phase plot of the first quantity
-   * against it (x, y, then z); shift-click one already there to take it out. A fourth replaces
-   * the third.
-   */
-  addSeries(kind: GraphKind, id: number, m: Measure, at?: (i: number) => number) {
-    if (!this.current || this.current.beam) {
-      // a bar's diagram makes no phase plot: the quantity replaces it
-      this.open(kind, id, m, at);
-      return;
-    }
-    const value = at ?? m.atHistory ?? ((i: number) => (this.app.sim ? m.value(new StateAt(this.app.sim.sys, this.app.history.q[i], this.app.history.qd[i])) : NaN));
-    const same = (x: { kind: GraphKind; id: number; key: string }) => x.kind === kind && x.id === id && x.key === m.key;
-    if (same(this.current)) {
-      // the first one out: the next becomes the first
-      const next = this.current.extra.shift();
-      if (!next) {
-        this.close();
-        return;
-      }
-      Object.assign(this.current, { kind: next.kind, id: next.id, key: next.key, m: next.m, at: next.at, vals: next.vals });
-    } else if (this.current.extra.some(same)) this.current.extra = this.current.extra.filter((x) => !same(x));
-    else {
-      const sr: Series = { kind, id, key: m.key, m, at: value, vals: [] };
-      if (this.current.extra.length < 2) this.current.extra.push(sr);
-      else this.current.extra[1] = sr;
-    }
-    this.current.rot = { ...PHASE_ROT };
-    this.setTitle();
-    this.markGraphed();
-    this.app.sfx('select');
-  }
-
-  close() {
-    this.current = null;
-    this.el.hidden = true;
-    this.markGraphed();
-  }
-
-  // ---- the graph's mouse: scroll through time, and set either axis's scale ----
   /** Which part of the graph a point (CSS px) is over: the plot, the value axis or the time axis. */
   zone(x: number, y: number): 'plot' | 'y' | 'x' | null {
     const l = this.current?.layout;
@@ -375,22 +385,6 @@ export class GraphPanel {
     const latest = l.t1;
     const earliest = l.t0 + Math.min(g.view.span, latest - l.t0);
     g.view.end = end >= latest - 1e-9 ? null : Math.max(earliest, end); // at the latest: follow it again
-  }
-
-  /** Bring the graph's values up to date with the history, and draw it (every frame while open). */
-  update() {
-    const g = this.current;
-    if (!g || !this.app.sim) return;
-    this.place();
-    if (g.beam) return this.updateBeam();
-    const h = this.app.history;
-    const complete = this.fill(g, h.t.length);
-    const all = this.series().map((x) => ({ m: x.m, vals: x.m.angle ? unwrapDegrees(x.vals) : x.vals }));
-    this.el.querySelector('.g-now')!.textContent = all.map(nowText).join(', ');
-    if (g.extra.length) {
-      g.layout = null;
-      this.app.plotter.drawPhase(this.canvas, h.t, all, g.rot, g.hoverX, g.hoverY);
-    } else g.layout = this.app.plotter.drawGraph(this.canvas, h.t, all[0].vals, g.m, g.view, g.hoverX, !complete);
   }
 
   /**
@@ -430,41 +424,22 @@ export class GraphPanel {
     return complete;
   }
 
-  /** The graph panel's place: above the inspector, or beside it if the inspector is too tall. */
-  place() {
-    if (!this.current) return;
-    if (!this.current.big) {
-      const top = this.app.inspectorEl.getBoundingClientRect().top;
-      if (top > 300) {
-        this.el.style.right = '12px';
-        this.el.style.bottom = `${window.innerHeight - top + 10}px`;
-      } else {
-        this.el.style.right = 'calc(var(--inspector-w) + 24px)';
-        this.el.style.bottom = `${this.app.leverDock.hidden ? 12 : this.app.leverDock.getBoundingClientRect().height + 24}px`;
-      }
-    } else {
-      this.el.style.right = '';
-      this.el.style.bottom = '';
-    }
-  }
-
-  /** A bar's diagram in the graph panel, as it is now: the range seen so far grows with it. */
-  updateBeam() {
-    const g = this.current!;
+  /** A bar's diagram, as it is now (as last drawn once the run is over, or deprecated): the range seen so far grows with it. */
+  private updateBeam(g: GraphState) {
     const bm = g.beam!;
-    const d = this.app.beamNow(bm.link);
     const l = this.app.design.links.find((x) => x.id === bm.link);
-    const nowEl = this.el.querySelector('.g-now')!;
-    if (!d || !l) return this.clearBeam(g, bm);
-    const vals = d[bm.q];
+    const live = this.stale === null && l ? this.app.beamNow(bm.link) : null;
+    if (live && l) this.lastBeam = { d: live, labels: [pointLabel(l.a), pointLabel(l.b)] };
+    const shown = this.lastBeam;
+    if (!shown) return this.clearBeam(g, bm);
+    const vals = shown.d[bm.q];
     for (const v of vals) if (Number.isFinite(v)) [bm.lo, bm.hi] = [Math.min(bm.lo, v), Math.max(bm.hi, v)];
-    const pk = peak(vals);
-    nowEl.textContent = `peak ${fmt3(pk.v)} ${g.m.unit}`;
-    g.layout = this.app.plotter.drawBeam(this.canvas, d, vals, g.m.unit, g.view, bm, this.app.beamScale(), g.hoverX, [pointLabel(l.a), pointLabel(l.b)]);
-    bm.hoverS = placeAlong(g.layout, g.hoverX, d.L);
+    this.el.querySelector('.g-now')!.textContent = `peak ${fmt3(peak(vals).v)} ${g.m.unit}`;
+    g.layout = this.app.plotter.drawBeam(this.canvas, shown.d, vals, g.m.unit, g.view, bm, this.app.beamScale(g), g.hoverX, shown.labels);
+    bm.hoverS = placeAlong(g.layout, g.hoverX, shown.d.L);
   }
 
-  /** A bar's diagram with nothing to show (the bar gone, or no forces worked out): cleared. */
+  /** A bar's diagram with nothing to show (no forces worked out yet): cleared. */
   private clearBeam(g: GraphState, bm: NonNullable<GraphState['beam']>) {
     this.el.querySelector('.g-now')!.textContent = '';
     g.layout = null;

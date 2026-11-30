@@ -28,7 +28,7 @@ import { esc } from '../../ui/dom';
 import { engineering, type Measure, measuresOf, StateAt } from '../../ui/measure';
 import type { LeverDock } from '../LeverDock';
 import type { Selection } from '../../render/render';
-import type { GraphPanel } from '../graphs/GraphPanel';
+import type { GraphPanels } from '../graphs/GraphPanels';
 import type { BackgroundBlock } from '../side/BackgroundBlock';
 import { BarSection } from './BarSection';
 import { ChipSection } from './ChipSection';
@@ -51,7 +51,7 @@ export interface InspectorApp {
   readonly editor: PartEditor;
   readonly forceAnalysis: ForceAnalysis;
   readonly friction: FrictionSettings;
-  readonly graphs: GraphPanel;
+  readonly graphs: GraphPanels;
   readonly groundEd: GroundEditor;
   readonly inspectorEl: HTMLDivElement;
   readonly levers: LeverDock;
@@ -425,9 +425,18 @@ export class Inspector {
     return (this.app.settings.gravity ? 9.81 : 0);
   }
 
+  /** A part's physical quantities, its forces and loads among them (not a bar's internal forces), at the latest recorded frame. */
+  measuresFor(kind: 'point' | 'link' | 'gear' | 'spring', id: number): Measure[] {
+    return [...measuresOf(this.app.doc.design, kind, id, this.g0()), ...this.forcesOf(kind, id)];
+  }
+
+  private forcesOf(kind: 'point' | 'link' | 'gear' | 'spring', id: number): Measure[] {
+    return [...this.app.forceAnalysis.forceMeasures(kind, id), ...this.app.forceAnalysis.loadMeasures(kind, id)];
+  }
+
   /** The inspector while it runs: the selected part's physical quantities, each one a button for its graph. */
   renderMeasure(kind: 'point' | 'link' | 'gear' | 'spring', id: number) {
-    const forces = [...this.app.forceAnalysis.forceMeasures(kind, id), ...this.app.forceAnalysis.loadMeasures(kind, id)];
+    const forces = this.forcesOf(kind, id);
     const measures = [...measuresOf(this.app.doc.design, kind, id, this.g0()), ...forces];
     const now = this.app.forceAnalysis.now();
     const beams = kind === 'link' && now ? this.app.beamAnalysis.measures(id) : [];

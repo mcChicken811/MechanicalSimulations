@@ -1161,69 +1161,57 @@ body.scrubbing * {
   white-space: nowrap;
 }
 
-#graph {
+/* a graph panel (a canvas panel): its title, its latest value, the plot, and the stamp of a deprecated record */
+.graph-panel {
   width: 340px;
   height: 230px;
-  display: flex;
-  flex-direction: column;
-  padding: 6px 8px 8px;
-  z-index: 15;
+  min-width: 220px;
+  min-height: 150px;
 }
 
-#graph[hidden] {
-  display: none;
-}
-
-#graph.big {
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: min(960px, 84vw);
-  height: min(600px, 74vh);
-  z-index: 30;
-}
-
-#graph header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 4px;
-}
-
-#graph .g-title {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-#graph .g-title b {
+.graph-panel .g-title b {
   font-style: italic;
 }
 
-#graph .g-now {
+.graph-panel .g-now {
   font-variant-numeric: tabular-nums;
   font-weight: 600;
   color: var(--primary);
+  white-space: nowrap;
 }
 
-#graph header button {
-  border: 1px solid var(--line);
-  background: var(--field);
-  border-radius: 6px;
-  width: 24px;
-  height: 22px;
-  padding: 0;
-  cursor: var(--cursor-point);
-  font-size: 13px;
-  line-height: 1;
+.graph-panel .cp-body {
+  position: relative;
 }
 
-#graph canvas {
+.graph-panel canvas {
   flex: 1;
   width: 100%;
   min-height: 0;
   cursor: var(--cursor-cross);
+}
+
+/* deprecated: the record no longer fits the mechanism; it still shows, stamped at the plot's top left */
+.graph-panel .g-stamp {
+  position: absolute;
+  left: 6px;
+  top: 2px;
+  padding: 1px 6px;
+  border: 2px solid var(--err-line);
+  border-radius: 4px;
+  color: var(--err-ink);
+  background: var(--panel);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  rotate: -6deg;
+  pointer-events: auto;
+  cursor: var(--cursor-default, default);
+}
+
+.graph-panel .g-stamp[hidden] {
+  display: none;
 }
 
 /* the status bar's energy figures: buttons for their graphs */
@@ -2346,8 +2334,8 @@ html[class*='theme-'] input[type='range'] {
   font: inherit;
 }
 
-/* the program windows: one per chip, in the drawing (placed every frame), each pointing at its chip */
-#program-windows {
+/* the panels in the drawing (canvas panels: program windows, graphs), placed every frame, each pointing at what it is about */
+#canvas-panels {
   position: fixed;
   inset: 0;
   z-index: 0; /* part of the drawing: under the app's panels (it follows the canvas in the page) */
@@ -2355,7 +2343,7 @@ html[class*='theme-'] input[type='range'] {
   overflow: hidden;
 }
 
-#program-windows .pw-pointers {
+#canvas-panels .cp-pointers {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -2363,29 +2351,25 @@ html[class*='theme-'] input[type='range'] {
   overflow: visible;
 }
 
-#program-windows .pw-line {
+#canvas-panels .cp-line {
   stroke: var(--primary);
   stroke-width: 1.5;
   stroke-dasharray: 5 4;
 }
 
-#program-windows .pw-dot {
+#canvas-panels .cp-dot {
   fill: none;
   stroke: var(--primary);
   stroke-width: 2;
 }
 
-.program-window {
+.canvas-panel {
   position: absolute;
   left: 0;
   top: 0;
   transform-origin: 0 0;
   scale: var(--k, 1); /* the zoom now over the zoom it opened at (set each frame): it zooms with the drawing */
   pointer-events: auto;
-  width: 560px;
-  height: 440px;
-  min-width: 300px;
-  min-height: 220px;
   resize: both;
   overflow: hidden;
   display: flex;
@@ -2394,42 +2378,46 @@ html[class*='theme-'] input[type='range'] {
   padding: 8px 10px 10px;
 }
 
-/* the selected window (last pressed or opened): outlined 2 px on screen, whatever its scale */
-.program-window.selected {
+/* the selected panel (last pressed or opened): outlined 2 px on screen, whatever its scale */
+.canvas-panel.selected {
   outline: calc(2px / var(--k, 1)) solid var(--primary);
   outline-offset: calc(1px / var(--k, 1));
 }
 
-.program-window .pp-head {
+.canvas-panel .cp-head {
   display: flex;
   align-items: center;
   gap: 8px;
   cursor: var(--cursor-grab);
   user-select: none;
   flex: none;
+  min-width: 0;
 }
 
-.program-window .pp-head:active {
+.canvas-panel .cp-head:active {
   cursor: var(--cursor-grabbing);
 }
 
-.program-window .pp-name {
+.canvas-panel .cp-name {
+  font-weight: inherit;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  min-width: 0;
 }
 
-.program-window .pp-buttons {
+.canvas-panel .cp-buttons {
   margin-left: auto;
   display: flex;
   gap: 4px;
+  flex: none;
 }
 
-.program-window .pp-buttons button {
+.canvas-panel .cp-buttons button {
   padding: 2px 8px;
 }
 
-.program-window .pp-body {
+.canvas-panel .cp-body {
   flex: 1;
   min-height: 0;
   display: flex;
@@ -2437,44 +2425,47 @@ html[class*='theme-'] input[type='range'] {
   gap: 6px;
 }
 
-/* collapsed: its title bar alone, the program's name and ×; the size it had open comes back when opened out */
-.program-window.collapsed {
+/* collapsed: its title bar alone; the size it had open comes back when opened out */
+.canvas-panel.collapsed {
   width: auto !important;
   height: auto !important;
   min-width: 0;
   min-height: 0;
+  max-width: 420px;
   resize: none;
   padding: 5px 8px;
 }
 
-.program-window.collapsed .pp-body,
-.program-window.collapsed .pp-save,
-.program-window.collapsed .pp-state {
+.canvas-panel.collapsed .cp-body,
+.canvas-panel.collapsed .cp-big,
+.canvas-panel.collapsed .pp-save,
+.canvas-panel.collapsed .pp-state,
+.canvas-panel.collapsed .g-now {
   display: none;
 }
 
 /* collapsed or drawn small, all of it is the handle (drag it, or click to open out or collapse) */
-.program-window.collapsed,
-.program-window.detail-title,
-.program-window.detail-blank {
+.canvas-panel.collapsed,
+.canvas-panel.detail-title,
+.canvas-panel.detail-blank {
   cursor: var(--cursor-grab);
   user-select: none;
 }
 
-.program-window.collapsed:active,
-.program-window.detail-title:active,
-.program-window.detail-blank:active {
+.canvas-panel.collapsed:active,
+.canvas-panel.detail-title:active,
+.canvas-panel.detail-blank:active {
   cursor: var(--cursor-grabbing);
 }
 
 /* drawn small, it keeps its size: its content hidden (not removed, so the size holds), and in its
-   place the program's name, 13 px on screen and no taller than 60 % of the window; drawn smaller, nothing */
-.program-window.detail-title > :not(.pp-label),
-.program-window.detail-blank > * {
+   place its title, 13 px on screen and no taller than 60 % of the panel; drawn smaller, nothing */
+.canvas-panel.detail-title > :not(.cp-label),
+.canvas-panel.detail-blank > * {
   visibility: hidden;
 }
 
-.program-window .pp-label {
+.canvas-panel .cp-label {
   display: none;
   position: absolute;
   inset: 0;
@@ -2484,16 +2475,24 @@ html[class*='theme-'] input[type='range'] {
   padding: 0 6%;
 }
 
-.program-window.detail-title .pp-label {
+.canvas-panel.detail-title .cp-label {
   display: flex;
 }
 
-.program-window .pp-label span {
+.canvas-panel .cp-label span {
   font-weight: 600;
   font-size: min(calc(13px / var(--k, 1)), 60cqh);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* a chip's program window: its default size */
+.program-window {
+  width: 560px;
+  height: 440px;
+  min-width: 300px;
+  min-height: 220px;
 }
 
 .program-window .pp-editor {

@@ -27,7 +27,7 @@ const sim = (o: { nc?: number; motors?: number; props?: number; ground?: boolean
   }) as unknown as NonNullable<StatusBarApp['sim']>;
 
 function bar(over: Partial<Record<keyof StatusBarApp, unknown>> = {}) {
-  const graphs = { isGraphed: (_k: string, _i: number, key: string) => key === 'E', energySeries: (q: string) => ({ m: { key: q }, at: () => 0 }), addSeries: vi.fn(), open: vi.fn(), close: vi.fn(), current: null as unknown };
+  const graphs = { isGraphed: (_k: string, _i: number, key: string) => key === 'E', energySeries: (q: string) => ({ m: { key: q }, at: () => 0 }), addSeries: vi.fn(), open: vi.fn(), close: vi.fn(), selected: null as unknown };
   const app = {
     derivation: { coords: [1, 2, 3], constraints: [1] },
     design: design(2, 1, 1, 1, 1, 1),
@@ -93,7 +93,7 @@ test('the HTML is rewritten only when it changes', () => {
   expect(app.statusEl.firstChild).toBe(first);
 });
 
-test('an energy figure pressed: its graph opened, closed if it is the one open, added to a phase plot with shift', () => {
+test('an energy figure pressed: its graph opened, the selected graph closed if it shows it alone, added to a phase plot with shift', () => {
   const { app, graphs, text } = bar({ sim: sim() });
   text();
   const press = (shiftKey = false) => app.statusEl.querySelector('[data-q="E"]')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, shiftKey }));
@@ -101,9 +101,10 @@ test('an energy figure pressed: its graph opened, closed if it is the one open, 
   expect(graphs.open).toHaveBeenCalledWith('system', 0, { key: 'E' }, expect.any(Function));
   press(true);
   expect(graphs.addSeries).toHaveBeenCalledTimes(1);
-  graphs.current = { extra: [], kind: 'system', key: 'E' };
+  const panel = { current: { extra: [], kind: 'system', key: 'E' } };
+  graphs.selected = panel;
   press();
-  expect(graphs.close).toHaveBeenCalledTimes(1);
+  expect(graphs.close).toHaveBeenCalledWith(panel);
   (app as { sim: unknown }).sim = null;
   press();
   app.statusEl.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));

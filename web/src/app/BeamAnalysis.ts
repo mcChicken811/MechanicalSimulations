@@ -8,7 +8,8 @@
 import { barDiagram, type BeamQ, type BeamView, deflection, peak } from '../mechanics/beam';
 import type { Design, DLink } from '../mechanics/model';
 import type { Simulator } from '../mechanics/simulate';
-import type { GraphPanel } from '../panels/graphs/GraphPanel';
+import type { GraphPanels } from '../panels/graphs/GraphPanels';
+import type { GraphState } from '../panels/graphs/GraphPanel';
 import type { Measure } from '../ui/measure';
 import { presets } from '../ui/presets';
 import type { Scene } from '../render/render';
@@ -50,7 +51,7 @@ export const BEAM_COLOUR_KEY = 'linkage-lab:beam-colour';
 export interface BeamAnalysisApp {
   readonly design: Design;
   readonly forceAnalysis: ForceAnalysis;
-  readonly graphs: GraphPanel;
+  readonly graphs: GraphPanels;
   readonly history: History;
   readonly inspectorMeasure: (kind: "point" | "link" | "gear" | "spring", id: number) => void;
   readonly measureView: { kind: 'point' | 'link' | 'gear' | 'spring'; id: number; measures: Measure[]; sig: string } | null;
@@ -211,27 +212,25 @@ export class BeamAnalysis {
     }));
   }
 
-  /** Show a bar's diagram in the graph panel (it replaces what is there: no phase plots with it). */
+  /** Show a bar's diagram in a graph panel (the selected one, in place of what it shows, or a new one: no phase plots with it). */
   openDiagram(link: number, q: BeamQ) {
-    this.app.graphs.open('link', link, this.measures(link).find((x) => x.key === `B:${q}`)!, () => NaN);
-    this.app.graphs.current!.beam = { link, q, lo: 0, hi: 0, hoverS: null };
-    this.app.graphs.setTitle();
+    this.app.graphs.openBeam(link, q, this.measures(link).find((x) => x.key === `B:${q}`)!);
   }
 
-  /** The size that is red on the bar: the largest seen since the diagram opened, or the value axis's reach if set by hand. */
-  redAt(): number {
-    const g = this.app.graphs.current!;
+  /** The size that is red on a graph's bar: the largest seen since the diagram opened, or the value axis's reach if set by hand. */
+  redAt(g: GraphState): number {
     const [lo, hi] = g.view.yAuto ? [g.beam!.lo, g.beam!.hi] : [g.view.lo, g.view.hi];
     return Math.max(Math.abs(lo), Math.abs(hi), 1e-9);
   }
 
   /** The bar shown in the graph panel coloured by the size of its diagram, green (none) through yellow to red. */
   shadeNow(): NonNullable<Scene['beamShades']>[number] | null {
-    const bm = this.app.graphs.current?.beam;
-    if (!this.app.sim || !bm) return null;
+    const g = this.app.graphs.beamPanel()?.current;
+    const bm = g?.beam;
+    if (!this.app.sim || !g || !bm) return null;
     const d = this.now(bm.link);
     if (!d) return null;
-    const scale = this.redAt();
+    const scale = this.redAt(g);
     return { link: bm.link, s: d.s.map((x) => x / d.L), f: d[bm.q].map((v) => (Number.isFinite(v) ? Math.min(1, Math.abs(v) / scale) : 0)), marker: bm.hoverS === null ? null : bm.hoverS / d.L };
   }
 

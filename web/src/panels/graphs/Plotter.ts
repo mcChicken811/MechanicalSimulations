@@ -372,9 +372,9 @@ export class Plotter {
     return this.app.uiInk ? inkedContext(c, { style: this.app.uiInk, paper: this.app.uiInk === 'blueprint' ? '#1e4882' : '#fbf8ef' }, { wobble: false }) : c;
   }
 
-  /** The canvas sized to its place on the page (in device pixels) and cleared; its context in the page's style, in CSS px. */
+  /** The canvas sized to its place on the page (in device pixels, times its panel's scale: `data-k`) and cleared; its context in the page's style, in CSS px. */
   private begin(cv: HTMLCanvasElement) {
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = (window.devicePixelRatio || 1) * (Number(cv.dataset.k) || 1);
     const [W, H] = [cv.clientWidth, cv.clientHeight];
     const [w, h] = [Math.round(W * dpr), Math.round(H * dpr)];
     if (cv.width !== w || cv.height !== h) [cv.width, cv.height] = [w, h];

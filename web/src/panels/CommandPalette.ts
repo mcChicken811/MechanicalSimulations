@@ -17,7 +17,7 @@ import { type Command, Palette } from '../ui/palette';
 import { type Selection, toWorld, type Vec, type View } from '../render/render';
 import { PartCommands } from './partCommands';
 import { $ } from '../ui/dom';
-import type { GraphPanel } from './graphs/GraphPanel';
+import type { GraphPanels } from './graphs/GraphPanels';
 import type { CommandRegistry } from './CommandRegistry';
 
 /** Set a side-panel control as if worked by hand: 'input' as it moves, 'change' when done. */
@@ -44,7 +44,7 @@ export interface CommandPaletteApp {
   readonly duplicating: { frag: Design; centre: Vec; label?: string } | null;
   readonly forceAnalysis: ForceAnalysis;
   readonly g0: () => 0 | 9.81;
-  readonly graphs: GraphPanel;
+  readonly graphs: GraphPanels;
   readonly hitTest: (w: Vec) => Selection | null;
   readonly ic: { ed: PoseEditor; mp: MaterialPoint; k: number; rate: boolean; label: string; readout: string } | null;
   inspectSettings: boolean;

@@ -31,7 +31,10 @@ import { SoundEngine, type Cue } from './audio/sound';
 import { PAGE_COLOR, type Selection, toScreen, toWorld, type Vec } from './render/render';
 import { History } from './app/History';
 import { Plotter } from './panels/graphs/Plotter';
-import { GraphPanel } from './panels/graphs/GraphPanel';
+import type { GraphKind } from './panels/graphs/GraphPanel';
+import { GraphPanels } from './panels/graphs/GraphPanels';
+import type { Measure } from './ui/measure';
+import { CanvasPanels } from './panels/canvas/CanvasPanels';
 import { LeverDock } from './panels/LeverDock';
 import { StatusBar } from './panels/StatusBar';
 import { GalleryController } from './panels/GalleryController';
@@ -199,6 +202,7 @@ const chipKeyboard = new ChipKeyboard({
 
 // what editing does when a run starts and stops (the tools' and panels' own state)
 session.on('started', () => {
+  graphs.runStarted();
   drawTool.drawing = null;
   selectTool.dragging = null;
   // springs and motors stay editable while running; a selected joint draws its path
@@ -212,7 +216,7 @@ session.on('started', () => {
   sideBar.refreshControls();
 });
 session.on('stopped', () => {
-  graphs.close();
+  graphs.runStopped(); // (they keep showing the run's record)
   inspectorView.inspectSettings = false;
   jointTrail.reset();
   runTool.grab = null;
@@ -398,7 +402,7 @@ const sfx = (c: Cue) => sound.cue(c);
 for (const ev of ['pointerdown', 'keydown'] as const) window.addEventListener(ev, () => sound.unlock(), { capture: true });
 const frameLoop: FrameLoop = new FrameLoop({
   get chips() { return chipSession; },
-  get programWindows() { return programWindows; },
+  get canvasPanels() { return canvasPanels; },
   get beamAnalysis() { return beamAnalysis; },
   get bgBlock() { return bgBlock; },
   get bgGL() { return bgGL; },
@@ -444,6 +448,7 @@ function designChanged(opts: { keepInspector?: boolean } = {}) {
   if (!opts.keepInspector) inspectorView.render();
   else levers.render();
   programWindows.designChanged();
+  graphs.designChanged();
 }
 const jointTrail: JointTrail = new JointTrail({
   get selModel() { return selModel; },
@@ -671,6 +676,8 @@ const trainingPanel: TrainingPanel = new TrainingPanel({
   get derivation() { return () => deriver.derivation; },
 });
 document.body.append(trainingPanel.el);
+/** The panels in the drawing: the chips' program windows and the graphs. */
+const canvasPanels: CanvasPanels = new CanvasPanels((v: Vec) => toScreen(viewport.view, v));
 const programWindows: ProgramWindows = new ProgramWindows({
   get chips() { return () => doc.design.chips ?? []; },
   get manifest() { return (c: DChip) => manifestOf(doc.design, c); },
@@ -694,9 +701,9 @@ const programWindows: ProgramWindows = new ProgramWindows({
   get toScreen() { return (v: Vec) => toScreen(viewport.view, v); },
   get toWorld() { return (p: Vec) => toWorld(viewport.view, p); },
   get zoom() { return () => viewport.view.scale; },
-});
-$<HTMLCanvasElement>('#canvas').after(programWindows.el); // (under the panels, over the drawing)
-$<HTMLCanvasElement>('#canvas').addEventListener('pointerdown', () => programWindows.select(null));
+}, canvasPanels);
+$<HTMLCanvasElement>('#canvas').after(canvasPanels.el); // (under the panels, over the drawing)
+$<HTMLCanvasElement>('#canvas').addEventListener('pointerdown', () => canvasPanels.select(null));
 
 session.on('started', () => programWindows.runChanged());
 session.on('stopped', () => programWindows.runChanged());
@@ -919,7 +926,7 @@ const forceAnalysis: ForceAnalysis = new ForceAnalysis({
   get history() { return history; },
   get inspectSettings() { return inspectorView.inspectSettings; },
   get measureView() { return inspectorView.measureView; },
-  get sim() { return session.sim; },
+  get sim() { return session.sim ?? session.lastSim; }, // (after the run: its record, for the graphs)
 });
 const beamAnalysis: BeamAnalysis = new BeamAnalysis({
   get design() { return doc.design; },
@@ -931,7 +938,7 @@ const beamAnalysis: BeamAnalysis = new BeamAnalysis({
   get sfx() { return sfx; },
   get sim() { return session.sim; },
 });
-const graphs: GraphPanel = new GraphPanel({
+const graphs: GraphPanels = new GraphPanels({
   get BEAM_Q() { return BEAM_Q; },
   get TRAIL_SECONDS() { return TRAIL_SECONDS; },
   get beamNow() { return beamAnalysis.now.bind(beamAnalysis); },
@@ -941,13 +948,43 @@ const graphs: GraphPanel = new GraphPanel({
   get friction() { return friction; },
   get history() { return history; },
   get inspectorEl() { return inspectorEl; },
-  get leverDock() { return levers.el; },
+  get layer() { return canvasPanels; },
   get measureView() { return inspectorView.measureView; },
+  get notify() { return (text: string) => messages.notify(text); },
   get partTitle() { return inspectorView.partTitle.bind(inspectorView); },
   get plotter() { return plotter; },
   get sfx() { return sfx; },
-  get sim() { return session.sim; },
+  get sim() { return session.sim ?? session.lastSim; },
+  get toScreen() { return (v: Vec) => toScreen(viewport.view, v); },
+  get toWorld() { return (p: Vec) => toWorld(viewport.view, p); },
+  get zoom() { return () => viewport.view.scale; },
+  get partExists() { return (kind: GraphKind, id: number) => partExists(kind, id); },
+  get remeasure() { return remeasure; },
+  get designSignature() { return (which: 'run' | 'now') => recordSignature(which === 'run' ? (session.lastDesign ?? doc.design) : doc.design); },
+  get settingsSignature() { return () => JSON.stringify([settings.gravity, settings.damping, friction, session.stepping]); },
 });
+
+/** Whether a part is in the drawing ('system', the whole mechanism: always). */
+function partExists(kind: GraphKind, id: number): boolean {
+  const d = doc.design;
+  const list = { point: d.points, link: d.links, gear: d.gears, spring: d.springs, system: null }[kind];
+  return !list || list.some((x) => x.id === id);
+}
+
+/** What a run's record depends on in a design, as text: everything but its dimensions (where they are drawn), an empty list the same as none. */
+function recordSignature(d: Design): string {
+  return JSON.stringify(d, (key, v) => (key === 'dimensions' || (Array.isArray(v) && !v.length) ? undefined : v));
+}
+
+/** A part's quantity as a measure for the mechanism as it is now (a new run), or null if the part or quantity is gone. */
+function remeasure(kind: GraphKind, id: number, key: string): { m: Measure; at?: (i: number) => number } | null {
+  if (kind === 'system') return graphs.energySeries(key);
+  if (!partExists(kind, id)) return null;
+  const beam = key.startsWith('B:') && kind === 'link' ? beamAnalysis.measures(id).find((x) => x.key === key) : undefined;
+  if (beam) return { m: beam, at: () => NaN };
+  const m = inspectorView.measuresFor(kind, id).find((x) => x.key === key);
+  return m ? { m } : null;
+}
 const statusBar: StatusBar = new StatusBar({
   get derivation() { return deriver.derivation; },
   get design() { return doc.design; },

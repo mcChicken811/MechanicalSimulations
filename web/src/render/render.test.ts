@@ -16,4 +16,4 @@ test('every example draws in every style, still and running, with every selectio
     scenes++;
   }
   expect(scenes).toBeGreaterThan(500);
-});
+}, 30_000); // (every example in every style: about 2 s alone, over 10 s under coverage with other tests in parallel)

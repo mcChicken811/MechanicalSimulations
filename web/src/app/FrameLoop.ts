@@ -10,7 +10,7 @@
 import { type FrictionSettings, Simulator } from '../mechanics/simulate';
 import type { ChipSession } from './ChipSession';
 import type { StatusBar } from '../panels/StatusBar';
-import type { GraphPanel } from '../panels/graphs/GraphPanel';
+import type { GraphPanels } from '../panels/graphs/GraphPanels';
 import type { Inspector } from '../panels/inspector/Inspector';
 import type { BackgroundBlock } from '../panels/side/BackgroundBlock';
 import type { SideBar } from '../panels/side/SideBar';
@@ -47,7 +47,7 @@ export interface FrameLoopApp {
   readonly beamAnalysis: BeamAnalysis;
   readonly chips: ChipSession;
   /** The chips' program windows, placed in the drawing each frame. */
-  readonly programWindows: { place(): void };
+  readonly canvasPanels: { place(): void };
   readonly bgBlock: BackgroundBlock;
   readonly bgGL: GLPainter | null;
   readonly constrainTool: ConstrainTool;
@@ -59,7 +59,7 @@ export interface FrameLoopApp {
   readonly editor: PartEditor;
   readonly forceAnalysis: ForceAnalysis;
   readonly friction: FrictionSettings;
-  readonly graphs: GraphPanel;
+  readonly graphs: GraphPanels;
   readonly groundEd: GroundEditor;
   readonly history: History;
   readonly initialTool: InitialStateTool;
@@ -166,20 +166,20 @@ export class FrameLoop {
     const grabScene = this.grabScene();
     if (this.stillWhileTyping(now)) {
       // (an animated background pauses too: drawing it cost half a frame per key, measured)
-      this.app.programWindows.place();
+      this.app.canvasPanels.place();
       this.app.statusBar.render();
       return;
     }
     // the background first, on its own canvas behind (WebGL), if it can be
     if (this.app.bgGL) this.app.bgBlock.backdrop.drawGL(this.app.bgGL, this.app.viewport.W, this.app.viewport.H, this.app.viewport.view);
     drawScene(this.app.ctx, this.app.viewport.W, this.app.viewport.H, this.app.viewport.view, { ...this.machineScene(), ...this.editingScene(), ...this.lookScene(), grab: grabScene });
-    this.app.programWindows.place();
+    this.app.canvasPanels.place();
     this.app.statusBar.render();
     this.app.sideBar.blockSummaries();
     this.app.toolCtl.updateCursor(); // (parts move under a still pointer)
   }
 
-  /** What moves on each frame: the run, its record and breaks, the view following it, the sounds, the measures and graphs, setting the initial state, a PID controller's live line. */
+  /** What moves on each frame: the run, its record and breaks, the view following it, the sounds, the measures, setting the initial state, a PID controller's live line, the graphs. */
   private stepFrame(dt: number) {
     const target = this.app.jointTrail.target();
     if (target !== this.app.jointTrail.path.id) this.app.jointTrail.reset(target);
@@ -190,6 +190,7 @@ export class FrameLoop {
     this.app.sound.ambient(this.app.bgBlock.backgroundHeard() ? this.app.bgBlock.backdrop.soundscape : null);
     if (sim) this.measuring();
     else if (this.app.initialTool.active) this.app.initialTool.step(dt);
+    this.app.graphs.update(); // (after the run too: they show its record)
   }
 
   /** The run carried on by dt (at the chosen speed): recorded, checked for breaks, the view following it if asked. */
@@ -200,10 +201,9 @@ export class FrameLoop {
     if (this.app.settings.follow) this.app.viewport.follow();
   }
 
-  /** While there is a run: the inspector's measures, the graphs, and a PID controller's live line. */
+  /** While there is a run: the inspector's measures and a PID controller's live line. */
   private measuring() {
     this.app.inspectorView.updateMeasures();
-    this.app.graphs.update();
     if (this.app.selModel.current?.kind === 'pid') this.pidLiveLine(this.app.selModel.current.id);
   }
 
