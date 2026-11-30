@@ -16,6 +16,7 @@ import type { Scene } from '../render/render';
 import type { Cue } from '../audio/sound';
 import type { ForceAnalysis } from './ForceAnalysis';
 import type { History } from './History';
+import type { RunRecord } from './savedRun';
 import { $ } from '../ui/dom';
 import type { Command } from '../ui/palette';
 import { drive, textOf, usable } from '../panels/CommandPalette';
@@ -57,6 +58,8 @@ export interface BeamAnalysisApp {
   readonly measureView: { kind: 'point' | 'link' | 'gear' | 'spring'; id: number; measures: Measure[]; sig: string } | null;
   readonly sfx: (c: Cue) => void;
   readonly sim: Simulator | null;
+  /** What History's frames are of: the run, or the last one. */
+  readonly record: RunRecord | null;
 }
 
 /** How bars are drawn bent, as last chosen: whether, how many times larger, and the beams' E (Pa) and I (m⁴). */
@@ -174,8 +177,9 @@ export class BeamAnalysis {
     const c = this.cache.get(link);
     if (c && c.t === t) return c.d;
     const r = this.app.forceAnalysis.now();
-    const l = this.app.design.links.find((x) => x.id === link);
-    const d0 = r && this.app.sim && l ? barDiagram(r, link, { gravity: this.app.forceAnalysis.gravity(), damping: this.app.sim.damping }) : null;
+    const rec = this.app.record;
+    const l = rec?.design.links.find((x) => x.id === link);
+    const d0 = r && rec && l ? barDiagram(r, link, { gravity: this.app.forceAnalysis.gravity(), damping: rec.sim.damping }) : null;
     const d = d0 && l ? { ...d0, w: deflection(d0, this.stiffnessOf(l)).map((v) => v * 1000) } : null;
     this.cache.set(link, { t, d });
     return d;

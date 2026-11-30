@@ -27,6 +27,10 @@ Contents: [At a glance](#at-a-glance) · [Key findings](#key-findings) · [Bugs 
 
 Research conclusions, measurements, and things learned about the physics or the platform that shaped the design.
 
+**29 Nov · Keep the run, not the graphs**
+- Saving each graph's values (tried first) put the cost on the save: a joint force takes a solve per frame, about 38 ms for the hand, so four of its graphs just opened over 40 s kept 64 to 103 of 2,400 frames in the 2 s allowed. Saving the run's frames and working the graphs out as they are looked at keeps every frame: saves of 40 s take 27 ms (Strandbeest leg, hand) to 80 ms (Tower Bridge), files of 0.5 to 1.2 MB; the full 20,000 frames 86 and 193 ms in Node, 4.7 and 9.0 MB. Opening one held the page 101 ms at most.
+- Several graphs each solving a frame's force took the paused hand from 60 to 6 frames a second; a panel's turn a frame, 19 or 20.
+
 **29 Nov · A graph inside a scaled panel, and a design written two ways**
 - Inside a CSS-scaled panel, Chromium gives a pointer event's `offsetX` and `offsetY` in the element's own (unscaled) pixels: the graph's axes and plot were told apart correctly at 1×, 1.08× and 1.57× with no change to its mouse code. Its canvas is drawn at its layout size, so it is drawn at a resolution multiplied by the panel's scale (0.5–3×) to stay sharp.
 - The design a run ended with and the same design read back after Reset differed as JSON: one had `"joins": []`, the other no `joins` at all. Comparing them for the Deprecated stamp needs empty lists taken as none.
@@ -181,6 +185,10 @@ Research conclusions, measurements, and things learned about the physics or the 
 ---
 
 ## Bugs resolved
+
+**29 Nov · A graph went on following the whole bar after it broke** — a bar's x_G read 0.489 m where its piece was at −0.201 m. A measure keeps the bar's end joints and mass from when it was made. The graphs now find their quantities again when the run is rebuilt.
+
+**29 Nov · Forces and diagrams after a run were worked out with the drawing as edited since** — which is why deprecated graphs were frozen, and an undeprecated one was right only because nothing had changed. They go by a copy of the design that ran; graphs need no freezing.
 
 **29 Nov · A Deprecated stamp wiped by R while editing** — changing gravity stamped the graphs, and R then took the stamp off. `GraphPanels.runStopped` noted the record again at every `stop`, with the settings as they were then, though no run had ended. It now notes it only as a run ends.
 
@@ -393,6 +401,12 @@ Each bug with its symptom, its cause and the fix.
 ## Change log
 
 ### Saturday 29 November: chips and training
+
+**22:00 · The run saved in projects, and its graphs worked out from it** → [docs/project-description.md](project-description.md#building-a-mechanism), [docs/code-structure.md](code-structure.md#panels-in-the-drawing)
+- Asked: the graphs' history saved; then, in place of each graph's values (built first, not committed), the simulation's data saved and the graphs reconstructed from it, for performance, minding bars that break.
+- `app/savedRun.ts`: the frames with the design that ran, its settings and parameters, in the project (file or gallery) when graphs are open; opened, the design is derived again and checked against the joints saved. `SimulationSession.record` (copies, in place of `lastSim` and `lastDesign`) is what all analysis of the frames goes by. With bars broken, the record is of the pieces since the last break and the project keeps the broken design beside the whole drawing.
+- Graphs no longer freeze when deprecated, and a stamp comes back from the file by itself (the design that ran against the drawing). A force not acting now is found by its key, so nothing waits to be looked for. The gallery keeps a project without its run if there is no room.
+- Tests: `savedRun.test.ts` (every example); `graphs.spec.ts`: plots back pixel for pixel, stamps, broken bars, the gallery out of room. Checked to fail without the rebuild hook and with forces worked out by the drawing. `crap:changed`: 1,098 lines since the full run, 1,138 functions, none above 10. 525 unit, 108 in the browser.
 
 **21:21 · Graph panels saved in projects** → [docs/project-description.md](project-description.md#building-a-mechanism)
 - Asked: the graph panels' placement saved with the project. A project (file or gallery) now has `graphs`: each panel's corner, zoom, size, collapsed state and stacking (`CanvasPanel.placement`), and its quantities, since a place alone could not bring a graph back. Loading a project closes the open graphs, forgets the last run's record and restores its own, waiting for Play (the record is not saved). What a file holds is checked (`savedGraphs.validGraphs`), as symbols are shown as HTML.

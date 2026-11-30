@@ -31,9 +31,9 @@ import { SoundEngine, type Cue } from './audio/sound';
 import { PAGE_COLOR, type Selection, toScreen, toWorld, type Vec } from './render/render';
 import { History } from './app/History';
 import { Plotter } from './panels/graphs/Plotter';
-import type { GraphKind } from './panels/graphs/GraphPanel';
+import type { Found, GraphKind } from './panels/graphs/GraphPanel';
 import { GraphPanels } from './panels/graphs/GraphPanels';
-import type { Measure } from './ui/measure';
+import { measuresOf } from './ui/measure';
 import { CanvasPanels } from './panels/canvas/CanvasPanels';
 import { LeverDock } from './panels/LeverDock';
 import { StatusBar } from './panels/StatusBar';
@@ -222,6 +222,7 @@ session.on('stopped', () => {
   runTool.grab = null;
   toolCtl.setTool('select'); // back to editing: with the Select tool (Reset, an example, Clear)
 });
+session.on('rebuilt', () => graphs.rebuilt()); // (bars broke, or a setting changed)
 session.on('toggled', () => sideBar.refreshControls());
 
 /** Play or pause, ending whatever editing is under way first. */
@@ -557,6 +558,16 @@ const projectFiles: ProjectFiles = new ProjectFiles({
   get duplicator() { return duplicator; },
   get friction() { return friction; },
   get graphs() { return graphs; },
+  get history() { return history; },
+  get runGravity() { return () => forceAnalysis.gravity(); },
+  get derive() {
+    return (d: Design, gravity: number) => {
+      if (gravity !== (settings.gravity ? GRAVITY : 0) || JSON.stringify(d) !== JSON.stringify(doc.design)) return deriveEquations(d, { gravity });
+      deriver.now(); // (needed for the equations panel and Play anyway)
+      if (!deriver.derivation) throw new Error(deriver.error ?? 'nothing to derive');
+      return deriver.derivation;
+    };
+  },
   get gravity() { return settings.gravity ? GRAVITY : 0; },
   get settings() { return settings; },
   get groundEd() { return groundEd; },
@@ -922,12 +933,12 @@ function recordState() {
   if (session.sim) history.record(session.sim);
 }
 const forceAnalysis: ForceAnalysis = new ForceAnalysis({
-  get design() { return doc.design; },
-  get friction() { return friction; },
+  get design() { return session.record?.design ?? doc.design; }, // (what ran, not what it has been edited to since)
+  get friction() { return session.record?.friction ?? friction; },
   get history() { return history; },
   get inspectSettings() { return inspectorView.inspectSettings; },
   get measureView() { return inspectorView.measureView; },
-  get sim() { return session.sim ?? session.lastSim; }, // (after the run: its record, for the graphs)
+  get sim() { return session.record?.sim ?? null; },
 });
 const beamAnalysis: BeamAnalysis = new BeamAnalysis({
   get design() { return doc.design; },
@@ -936,6 +947,7 @@ const beamAnalysis: BeamAnalysis = new BeamAnalysis({
   get history() { return history; },
   get inspectorMeasure() { return inspectorView.renderMeasure.bind(inspectorView); },
   get measureView() { return inspectorView.measureView; },
+  get record() { return session.record; },
   get sfx() { return sfx; },
   get sim() { return session.sim; },
 });
@@ -944,9 +956,9 @@ const graphs: GraphPanels = new GraphPanels({
   get TRAIL_SECONDS() { return TRAIL_SECONDS; },
   get beamNow() { return beamAnalysis.now.bind(beamAnalysis); },
   get beamScale() { return beamAnalysis.redAt.bind(beamAnalysis); },
-  get design() { return doc.design; },
+  get design() { return session.record?.design ?? doc.design; },
   get esc() { return esc; },
-  get friction() { return friction; },
+  get friction() { return session.record?.friction ?? friction; },
   get history() { return history; },
   get inspectorEl() { return inspectorEl; },
   get layer() { return canvasPanels; },
@@ -955,21 +967,24 @@ const graphs: GraphPanels = new GraphPanels({
   get partTitle() { return inspectorView.partTitle.bind(inspectorView); },
   get plotter() { return plotter; },
   get sfx() { return sfx; },
-  get sim() { return session.sim ?? session.lastSim; },
+  get sim() { return session.record?.sim ?? null; },
   get toScreen() { return (v: Vec) => toScreen(viewport.view, v); },
   get toWorld() { return (p: Vec) => toWorld(viewport.view, p); },
   get zoom() { return () => viewport.view.scale; },
   get partExists() { return (kind: GraphKind, id: number) => partExists(kind, id); },
   get remeasure() { return remeasure; },
-  get designSignature() { return (which: 'run' | 'now') => recordSignature(which === 'run' ? (session.lastDesign ?? doc.design) : doc.design); },
+  get designSignature() { return (which: 'run' | 'now') => recordSignature(which === 'run' ? (session.record?.design ?? doc.design) : doc.design); },
   get settingsSignature() { return () => JSON.stringify([settings.gravity, settings.damping, friction, session.stepping]); },
 });
 
+/** The parts of a kind in a design. */
+function partsOf(d: Design, kind: Exclude<GraphKind, 'system'>): readonly { id: number }[] {
+  return { point: d.points, link: d.links, gear: d.gears, spring: d.springs }[kind];
+}
+
 /** Whether a part is in the drawing ('system', the whole mechanism: always). */
 function partExists(kind: GraphKind, id: number): boolean {
-  const d = doc.design;
-  const list = { point: d.points, link: d.links, gear: d.gears, spring: d.springs, system: null }[kind];
-  return !list || list.some((x) => x.id === id);
+  return kind === 'system' || partsOf(doc.design, kind).some((x) => x.id === id);
 }
 
 /** What a run's record depends on in a design, as text: everything but its dimensions (where they are drawn), an empty list the same as none. */
@@ -977,14 +992,16 @@ function recordSignature(d: Design): string {
   return JSON.stringify(d, (key, v) => (key === 'dimensions' || (Array.isArray(v) && !v.length) ? undefined : v));
 }
 
-/** A part's quantity as a measure for the mechanism as it is now (a new run), or null if the part or quantity is gone. */
-function remeasure(kind: GraphKind, id: number, key: string): { m: Measure; at?: (i: number) => number } | null {
+/** A part's quantity in the mechanism the record is of (the run's, or the last one's), or null if it has no such part or quantity. A force that does not act at the latest frame is found by its key, with no label. */
+function remeasure(kind: GraphKind, id: number, key: string): Found | null {
   if (kind === 'system') return graphs.energySeries(key);
-  if (!partExists(kind, id)) return null;
-  const beam = key.startsWith('B:') && kind === 'link' ? beamAnalysis.measures(id).find((x) => x.key === key) : undefined;
-  if (beam) return { m: beam, at: () => NaN };
-  const m = inspectorView.measuresFor(kind, id).find((x) => x.key === key);
-  return m ? { m } : null;
+  const d = session.record?.design ?? doc.design;
+  if (!partsOf(d, kind).some((x) => x.id === id)) return null;
+  if (kind === 'link' && key.startsWith('B:')) return { m: beamAnalysis.measures(id).find((x) => x.key === key), at: () => NaN };
+  const all = [...measuresOf(d, kind, id, forceAnalysis.gravity()), ...forceAnalysis.forceMeasures(kind, id), ...forceAnalysis.loadMeasures(kind, id)];
+  const m = all.find((x) => x.key === key);
+  const at = m ? undefined : forceAnalysis.byKey(kind, id, key);
+  return m ? { m } : at ? { at } : null;
 }
 const statusBar: StatusBar = new StatusBar({
   get derivation() { return deriver.derivation; },

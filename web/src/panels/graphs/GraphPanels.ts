@@ -4,12 +4,13 @@
  * or in a new one, selected, if no graph panel is selected; shift-clicked, it joins the selected
  * graph panel's phase plot (with none selected: as clicked).
  *
- * They stay open after the run, showing its record (the run's History, kept until the next run
- * starts). A panel is marked deprecated, stamped and worked out no further, once the record no
- * longer fits the mechanism: a part it graphs was removed, or the design or the simulation settings
- * differ from those the run ended with. A new run works their quantities out afresh: a panel whose
- * part is gone closes, saying so; a force not acting (yet) waits. A project keeps the panels, their
- * places and quantities (`saved`, `restore`), not the record.
+ * They stay open after the run, showing its record (History, kept until the next run starts),
+ * worked out with the mechanism that ran (`SimulationSession.record`). A panel is stamped deprecated
+ * once the drawing is no longer that mechanism: a part it graphs was removed, or the design or the
+ * simulation settings differ from those the run ended with. A new run, or bars breaking, finds its
+ * quantities again in the mechanism as it is then; a new run closes a panel whose part is gone,
+ * saying so. A project keeps the panels' places and quantities (`saved`, `restore`), and the run's
+ * record beside them (`app/savedRun`).
  *
  * @module
  */
@@ -19,7 +20,7 @@ import type { FrictionSettings } from '../../mechanics/simulate';
 import type { Measure } from '../../ui/measure';
 import type { Cue } from '../../audio/sound';
 import type { CanvasPanels } from '../canvas/CanvasPanels';
-import { GraphPanel, type GraphKind, type GraphPanelApp } from './GraphPanel';
+import { type Found, GRAPH_FILL_MS, GraphPanel, type GraphKind, type GraphPanelApp } from './GraphPanel';
 import type { SavedGraph } from './savedGraphs';
 
 /** What the graph panels read from the rest of the app. */
@@ -30,8 +31,8 @@ export interface GraphPanelsApp extends GraphPanelApp {
   readonly measureView: { kind: 'point' | 'link' | 'gear' | 'spring'; id: number; measures: Measure[]; sig: string } | null;
   readonly sfx: (c: Cue) => void;
   readonly notify: (text: string) => void;
-  /** A part's quantity as a measure, for the mechanism as it is now; null if the part or the quantity is gone. */
-  readonly remeasure: (kind: GraphKind, id: number, key: string) => { m: Measure; at?: (i: number) => number } | null;
+  /** A part's quantity in the mechanism the record is of; null if it has no such part or quantity. */
+  readonly remeasure: (kind: GraphKind, id: number, key: string) => Found | null;
   /** Whether a part is in the drawing ('system': always). */
   readonly partExists: (kind: GraphKind, id: number) => boolean;
   /** What the record depends on, as text: the design the run ended with (as simulated, broken bars included) or the design now. */
@@ -48,9 +49,6 @@ const ENERGY: Record<string, [string, string, 'e' | 'w' | 'wm' | 'wa']> = {
   Wa: ['W<sub>a</sub>', 'air work', 'wa'],
 };
 
-/** How often a waiting quantity is looked for while it runs (ms): it takes a force solve. */
-const LOOK_AGAIN_MS = 200;
-
 /** Where a new graph panel opens (screen px): left of the inspector, near the bottom, each one 28 px down and left of the last. */
 function newCorner(count: number): Vec {
   const step = 28 * (count % 6);
@@ -64,7 +62,8 @@ export class GraphPanels {
   private record: { design: string; settings: string; designNow?: string } | null = null;
   /** The design changed since its signature was last compared. */
   private designDirty = false;
-  private lookedAt = 0;
+  /** Whose turn it is to work values out: one panel a frame, as a force solve can take longer than the time there is. */
+  private turn = 0;
 
   constructor(private readonly app: GraphPanelsApp) {
     app.history.onCleared(() => {
@@ -148,6 +147,11 @@ export class GraphPanels {
     }
   }
 
+  /** The run goes on with another mechanism (bars broke, or a setting changed): the quantities found again in it. */
+  rebuilt() {
+    for (const p of this.panels) p.remeasure(this.app.remeasure);
+  }
+
   /** The run ended: its record stays in the graphs, fitting the mechanism as the run left it. (Stopped while editing, there is none to note.) */
   runStopped() {
     if (this.record || !this.app.sim) return;
@@ -163,16 +167,8 @@ export class GraphPanels {
   /** Bring every graph up to date and draw it (every frame), after checking that each still fits the mechanism. */
   update() {
     this.checkRecord();
-    this.lookAgain();
-    for (const p of this.panels) p.update();
-  }
-
-  /** While it runs, quantities not found so far (a contact not yet made) are looked for again. */
-  private lookAgain() {
-    const now = performance.now();
-    if (this.record || !this.app.sim || now - this.lookedAt < LOOK_AGAIN_MS) return;
-    this.lookedAt = now;
-    for (const p of this.panels) if (p.waiting) p.remeasure(this.app.remeasure, true);
+    this.turn = (this.turn + 1) % Math.max(1, this.panels.length);
+    this.panels.forEach((p, i) => p.update(i === this.turn ? GRAPH_FILL_MS : 0));
   }
 
   /** The graph panels as a project keeps them, back to front. */
@@ -180,11 +176,18 @@ export class GraphPanels {
     return [...this.panels].sort((a, b) => Number(a.el.style.zIndex) - Number(b.el.style.zIndex)).map((p) => p.saved()).filter((g) => g !== null);
   }
 
-  /** The graph panels of a project in place of those open (those whose parts are in the drawing), waiting for a run; none selected. */
-  restore(graphs: SavedGraph[]) {
+  /** The settings the record's run ended with, if they have changed since; null if not (or it is still going). */
+  settingsThen(): string | null {
+    return this.record && this.record.settings !== this.app.settingsSignature() ? this.record.settings : null;
+  }
+
+  /** The graph panels of a project in place of those open, showing the project's run (`settingsThen`, as it was saved) if it has one, else waiting for a run; none selected. Those of parts neither the drawing nor the run has are left out. */
+  restore(graphs: SavedGraph[], settingsThen: string | null) {
     for (const p of [...this.panels]) this.close(p);
-    this.record = null;
-    for (const g of graphs) if (g.series.every((s) => this.app.partExists(s.kind, s.id))) this.create().restore(g);
+    this.record = this.app.sim ? { design: this.app.designSignature('run'), settings: settingsThen ?? this.app.settingsSignature() } : null;
+    this.designDirty = true;
+    for (const g of graphs) if (g.series.every((s) => this.app.partExists(s.kind, s.id) || this.app.remeasure(s.kind, s.id, s.key))) this.create().restore(g);
+    if (this.app.sim) this.rebuilt();
     this.app.layer.select(null);
     this.app.layer.place();
   }

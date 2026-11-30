@@ -425,18 +425,9 @@ export class Inspector {
     return (this.app.settings.gravity ? 9.81 : 0);
   }
 
-  /** A part's physical quantities, its forces and loads among them (not a bar's internal forces), at the latest recorded frame. */
-  measuresFor(kind: 'point' | 'link' | 'gear' | 'spring', id: number): Measure[] {
-    return [...measuresOf(this.app.doc.design, kind, id, this.g0()), ...this.forcesOf(kind, id)];
-  }
-
-  private forcesOf(kind: 'point' | 'link' | 'gear' | 'spring', id: number): Measure[] {
-    return [...this.app.forceAnalysis.forceMeasures(kind, id), ...this.app.forceAnalysis.loadMeasures(kind, id)];
-  }
-
   /** The inspector while it runs: the selected part's physical quantities, each one a button for its graph. */
   renderMeasure(kind: 'point' | 'link' | 'gear' | 'spring', id: number) {
-    const forces = this.forcesOf(kind, id);
+    const forces = [...this.app.forceAnalysis.forceMeasures(kind, id), ...this.app.forceAnalysis.loadMeasures(kind, id)];
     const measures = [...measuresOf(this.app.doc.design, kind, id, this.g0()), ...forces];
     const now = this.app.forceAnalysis.now();
     const beams = kind === 'link' && now ? this.app.beamAnalysis.measures(id) : [];

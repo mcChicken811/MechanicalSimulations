@@ -8,7 +8,7 @@
  */
 import { peak } from '../mechanics/beam';
 import type { StepGate } from '../mechanics/chips/ChipBank';
-import type { RecordedEpisode } from '../mechanics/run/episode';
+import type { RecordedEpisode, RecordedFrame } from '../mechanics/run/episode';
 import { ReplayDriver } from './ReplayDriver';
 import { breakBars, breakPoints } from '../mechanics/fracture';
 import { RunCore } from '../mechanics/run/RunCore';
@@ -21,6 +21,7 @@ import type { Cue } from '../audio/sound';
 import type { BeamAnalysis } from './BeamAnalysis';
 import type { Deriver } from './Deriver';
 import type { History } from './History';
+import type { RunRecord } from './savedRun';
 
 /** How the equations are stepped: the integrator, its step (s; the adaptive one's largest) and the adaptive one's tolerance (remembered). */
 export const INTEGRATOR_KEY = 'linkage-lab:integrator';
@@ -137,9 +138,13 @@ export class SimulationSession {
   }
 
   /** The run's simulator, while there is a run. */
-  /** After a run (until the next starts): its simulator and the design it simulated (broken bars included), which its record (History, kept) is of. */
-  lastSim: Simulator | null = null;
-  lastDesign: Design | null = null;
+  /** After a run (until the next starts): what its record (History, kept) is of. The design is a copy, broken bars and all: edits do not reach it. */
+  private kept: RunRecord | null = null;
+
+  /** What History's frames are of: the run in progress, or the last one; null with neither. All analysis of the frames goes by it. */
+  get record(): RunRecord | null {
+    return this.core ? { sim: this.core.sim, design: this.app.design, friction: this.app.friction } : this.kept;
+  }
 
   get sim(): Simulator | null {
     return this.core?.sim ?? null;
@@ -153,7 +158,7 @@ export class SimulationSession {
     }
     this.core = new RunCore(this.app.design, this.app.deriver.derivation, { damping: this.app.settings.damping, friction: this.app.friction });
     const sim = this.core.sim;
-    this.lastSim = this.lastDesign = null;
+    this.kept = null;
     this.debt = 0;
     this.waiting = null;
     this.app.resetHistory();
@@ -171,16 +176,16 @@ export class SimulationSession {
     this.emit('started');
   }
 
-  /** Forget the last run's record (another project takes the drawing's place). */
-  forgetRecord() {
-    this.lastSim = this.lastDesign = null;
+  /** Another project takes the drawing's place: its run's record for the last run's, or none. */
+  setRecord(record: RunRecord | null, frames: readonly RecordedFrame[]) {
+    this.kept = record;
     this.app.resetHistory();
+    for (const f of frames) this.app.history.recordFrame(f);
   }
 
-  /** Back to editing: the bars as drawn again; the run's record (History) stays, of `lastSim` and `lastDesign`, until the next run starts. */
+  /** Back to editing: the bars as drawn again; the run's record (History) stays, of `record`, until the next run starts. */
   stop() {
-    this.lastSim = this.core?.sim ?? this.lastSim;
-    this.lastDesign = this.core ? this.app.design : this.lastDesign;
+    if (this.core) this.kept = { sim: this.core.sim, design: cloneDesign(this.app.design), friction: { ...this.app.friction } };
     this.core = null;
     this.replay = null;
     this.waiting = null;

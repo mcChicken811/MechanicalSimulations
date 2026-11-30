@@ -145,15 +145,10 @@ export class ForceAnalysis {
   /** One force's quantities: its size and direction (on a joint, the body's force back on it), and its couple if it has one. */
   private forceMeasure(it: ForceItem, onJoint: boolean, now: ForceResult): Measure[] {
     const key = it.key;
-    const sign = onJoint && key.startsWith('pin:') ? -1 : 1;
-    const pick = (r: ForceResult | null) => r?.items.find((x) => x.key === key);
-    const F = (r: ForceResult | null): [number, number] => {
-      const x = pick(r);
-      return x ? [sign * x.F[0], sign * x.F[1]] : [NaN, NaN];
-    };
+    const of = this.forceOf(key, onJoint);
     const { sym, name } = this.forceName(it, onJoint);
     const out: Measure[] = [];
-    if (!this.coupleOnly(it, now)) out.push(...sizeAndDirection(`F:${key}`, sym, name, (i) => F(i === null ? this.now() : this.at(i))));
+    if (!this.coupleOnly(it, now)) out.push(...sizeAndDirection(`F:${key}`, sym, name, (i) => of(this.frame(i)).F));
     if (it.M !== undefined) out.push(this.coupleMeasure(key, key.startsWith('lock:') ? sym : 'M<sub>w</sub>', name));
     return out;
   }
@@ -166,8 +161,40 @@ export class ForceAnalysis {
 
   /** The couple of the force `key`, as a quantity. */
   private coupleMeasure(key: string, sym: string, name: string): Measure {
-    const M = (r: ForceResult | null) => r?.items.find((x) => x.key === key)?.M ?? NaN;
-    return { key: `F:${key}:M`, sym, name: `${name}: couple`, unit: 'N·m', value: () => M(this.now()), atHistory: (i) => M(this.at(i)) };
+    const of = this.forceOf(key, false);
+    return { key: `F:${key}:M`, sym, name: `${name}: couple`, unit: 'N·m', value: () => of(this.now()).M, atHistory: (i) => of(this.at(i)).M };
+  }
+
+  /** The forces at recorded frame i, or (null) now. */
+  private frame(i: number | null): ForceResult | null {
+    return i === null ? this.now() : this.at(i);
+  }
+
+  /** The joint force `key` in a frame's forces, as it acts on a body (on a joint, a pin's the other way); not a number where there is none. */
+  private forceOf(key: string, onJoint: boolean) {
+    const sign = onJoint && key.startsWith('pin:') ? -1 : 1;
+    return (r: ForceResult | null): { F: Vec; M: number } => {
+      const x = r?.items.find((it) => it.key === key);
+      return x ? { F: [sign * x.F[0], sign * x.F[1]], M: x.M ?? NaN } : { F: [NaN, NaN], M: NaN };
+    };
+  }
+
+  /** The loads `key` on a part in a frame's forces, added up (none acting: zero). */
+  private loadOf(key: string, kind: string, id: number) {
+    return (r: ForceResult | null): { F: Vec; M: number } => {
+      const out = { F: [0, 0] as Vec, M: 0 };
+      for (const x of r ? this.loadsOn(r, kind, id) : []) if (x.key === key) [out.F, out.M] = [[out.F[0] + x.F[0], out.F[1] + x.F[1]], out.M + (x.M ?? 0)];
+      return out;
+    };
+  }
+
+  /** A force's or load's quantity at recorded frame i, by its key (`F:…` or `L:…`), whether it acts now or not; null if the key is not one. */
+  byKey(kind: string, id: number, key: string): ((i: number) => number) | null {
+    const m = /^([FL]):(.+):(mag|dir|M)$/.exec(key);
+    if (!m) return null;
+    const of = m[1] === 'F' ? this.forceOf(m[2], kind === 'point') : this.loadOf(m[2], kind, id);
+    const value = { mag: ({ F }: { F: Vec }) => Math.hypot(...F), dir: ({ F }: { F: Vec }) => (Math.atan2(F[1], F[0]) * 180) / Math.PI, M: (x: { M: number }) => x.M }[m[3] as 'mag' | 'dir' | 'M'];
+    return (i) => value(of(this.at(i)));
   }
 
   /** Whether a weld's bodies share a joint (it carries only a couple then). */
@@ -205,12 +232,8 @@ export class ForceAnalysis {
 
   /** One kind of load's quantities: its total's size and direction, or the couple for torques, pin friction and drag. */
   private loadMeasure(it: LoadItem, kind: string, id: number): Measure[] {
-    const total = (r: ForceResult | null): { F: Vec; M: number } => {
-      const out = { F: [0, 0] as Vec, M: 0 };
-      for (const x of r ? this.loadsOn(r, kind, id) : []) if (x.key === it.key) [out.F, out.M] = [[out.F[0] + x.F[0], out.F[1] + x.F[1]], out.M + (x.M ?? 0)];
-      return out;
-    };
-    const at = (i: number | null) => total(i === null ? this.now() : this.at(i));
+    const of = this.loadOf(it.key, kind, id);
+    const at = (i: number | null) => of(this.frame(i));
     const st = LOAD_STYLE[it.type];
     const name = this.loadName(it);
     const couple = it.type === 'motor' || (it.type === 'friction' && it.key.includes('@'));

@@ -25,6 +25,8 @@ export interface ProjectFile {
   background?: unknown;
   /** The graph panels: where each is and what it shows (panels/graphs/savedGraphs.ts). */
   graphs?: unknown;
+  /** The last run's record, which the graphs are worked out from (app/savedRun.ts): only with graphs. */
+  run?: unknown;
 }
 
 /** What a file holds: a design (from a design file, a project, or bare), and the project if it is one. */

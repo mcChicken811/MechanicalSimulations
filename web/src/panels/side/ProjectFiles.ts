@@ -7,12 +7,15 @@
 import type { BeamAnalysis, BeamColour } from '../../app/BeamAnalysis';
 import { errorText } from '../../app/Deriver';
 import { type DesignDocument, normaliseDesign } from '../../app/DesignDocument';
+import type { History } from '../../app/History';
+import { packRun, readRun, rebuildRun, type RunRecord, type SavedRun } from '../../app/savedRun';
 import type { SelectionModel } from '../../app/SelectionModel';
 import type { SimulationSession } from '../../app/SimulationSession';
 import type { Viewport } from '../../app/Viewport';
 import type { Cue } from '../../audio/sound';
 import { NO_BACKGROUND } from '../../background/background';
 import { fragmentCentre } from '../../mechanics/fragment';
+import type { Derivation } from '../../mechanics/derive';
 import { cloneDesign, type Design } from '../../mechanics/model';
 import type { ConstrainTool } from '../../tools/ConstrainTool';
 import type { DuplicatePlacement } from '../../tools/DuplicatePlacement';
@@ -44,6 +47,11 @@ export interface ProjectFilesApp {
   readonly duplicator: DuplicatePlacement;
   readonly friction: FrictionSettings;
   readonly graphs: GraphPanels;
+  readonly history: History;
+  /** The gravity the record's run had (m/s²). */
+  readonly runGravity: () => number;
+  /** A design derived with a gravity (the drawing's derivation, if that is what it is). */
+  readonly derive: (d: Design, gravity: number) => Derivation;
   readonly gravity: number;
   readonly settings: { damping: number };
   readonly groundEd: GroundEditor;
@@ -161,9 +169,31 @@ export class ProjectFiles {
     return ok;
   }
 
-  /** The project as it is now: the drawing, the side panel's settings, the beam colouring, the view, the background, the graph panels. */
+  /** The project as it is now: the drawing, the side panel's settings, the beam colouring, the view, the background, the graph panels with the run they show. */
   buildProject(): ProjectFile {
-    return { format: PROJECT_FORMAT, version: 1, savedAt: new Date().toISOString(), design: cloneDesign(this.app.doc.persistable()), controls: this.captureControls(), beamColour: { ...this.app.beamAnalysis.colour, fixed: { ...this.app.beamAnalysis.colour.fixed } }, view: { ...this.app.viewport.view }, background: this.app.bgBlock.backgroundNow(), graphs: this.app.graphs.saved() };
+    return { format: PROJECT_FORMAT, version: 1, savedAt: new Date().toISOString(), design: cloneDesign(this.app.doc.persistable()), controls: this.captureControls(), beamColour: { ...this.app.beamAnalysis.colour, fixed: { ...this.app.beamAnalysis.colour.fixed } }, view: { ...this.app.viewport.view }, background: this.app.bgBlock.backgroundNow(), graphs: this.app.graphs.saved(), run: this.runToSave() };
+  }
+
+  /** The record of the run the graphs show, with the settings it had if they have changed since; none with no graphs, or no run. */
+  private runToSave(): object | undefined {
+    const r = this.app.session.record;
+    if (!r || !this.app.graphs.all.length) return undefined;
+    const own = JSON.stringify(r.design) === JSON.stringify(this.app.doc.persistable());
+    const run = packRun(r, this.app.history, this.app.runGravity(), own ? null : r.design);
+    return run ? { ...run, settingsThen: this.app.graphs.settingsThen() } : undefined;
+  }
+
+  /** The run of a project opened (its drawing already in place), the record of its frames and whether it could be taken. */
+  private runOf(project: ProjectFile): { record: RunRecord; saved: SavedRun } | null {
+    const saved = readRun(project.run);
+    const design = saved && (saved.design ? normaliseDesign(saved.design) : cloneDesign(this.app.doc.design));
+    if (!saved || !design) return null;
+    try {
+      const record = rebuildRun(saved, design, this.app.derive(design, saved.gravity));
+      return record && { record, saved };
+    } catch {
+      return null; // (a design that cannot be derived)
+    }
   }
 
   async saveProject(): Promise<boolean> {
@@ -171,7 +201,7 @@ export class ProjectFiles {
     const ok = await saveJson(project, fileName(this.app.doc.title, 'project'), 'Linkage Lab project');
     if (ok) {
       this.app.doc.setUnsaved(false);
-      this.app.messages.notify('Project saved: the drawing, every setting, the view and the graph panels.');
+      this.app.messages.notify('Project saved: the drawing, every setting, the view and the graphs with their run.');
     }
     return ok;
   }
@@ -228,12 +258,12 @@ export class ProjectFiles {
   async loadProjectFile() {
     const f = await this.openDesignFile('project');
     if (!f || !f.project) return;
-    this.applyProject(f.project, f.design, f.name);
-    this.app.messages.notify(`Loaded project ${f.name}: its drawing, settings and view.`);
+    const shown = this.applyProject(f.project, f.design, f.name);
+    this.app.messages.notify(`Loaded project ${f.name}: its drawing, settings and view.${shown ? '' : ' Its last run could not be read, or this version simulates it differently: Play to fill its graphs.'}`);
   }
 
-  /** Put a project in place of everything: its drawing, its settings, its beam colouring, its view, its background and its graph panels (the last run's record goes with the drawing it was of). */
-  applyProject(project: ProjectFile, d: Design, title: string) {
+  /** Put a project in place of everything: its drawing, its settings, its beam colouring, its view, its background and its graphs with the run they show. Whether a run it has could be shown. */
+  applyProject(project: ProjectFile, d: Design, title: string): boolean {
     this.replaceDesign(d, title);
     this.app.doc.setUnsaved(false);
     this.applyControls(project.controls ?? {});
@@ -247,9 +277,12 @@ export class ProjectFiles {
     if (goodView(v)) Object.assign(this.app.viewport.view, { ox: v.ox, oy: v.oy, scale: v.scale });
     else this.app.viewport.fit();
     this.app.bgBlock.setBackground(validBackground(project.background) ?? { ...NO_BACKGROUND }); // a project without one has none
-    this.app.session.forgetRecord();
-    this.app.graphs.restore(validGraphs(project.graphs));
+    const run = this.runOf(project);
+    this.app.session.setRecord(run?.record ?? null, run?.saved.frames ?? []);
+    const then = (project.run as { settingsThen?: unknown } | undefined)?.settingsThen;
+    this.app.graphs.restore(validGraphs(project.graphs), typeof then === 'string' ? then : null);
     this.app.sfx('preset');
+    return !project.run || !!run;
   }
 
   /** Add a design to the drawing: its outline follows the mouse until a click places it (as a duplicate does). */

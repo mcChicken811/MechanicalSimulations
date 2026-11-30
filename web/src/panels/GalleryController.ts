@@ -36,7 +36,7 @@ export const NO_WARN_KEY = 'linkage-lab:no-unsaved-warning';
 
 /** What the gallery needs from the rest of the app. */
 export interface GalleryControllerApp {
-  readonly applyProject: (project: ProjectFile, d: Design, title: string) => void;
+  readonly applyProject: (project: ProjectFile, d: Design, title: string) => unknown;
   readonly buildProject: () => ProjectFile;
   readonly designTitle: string;
   readonly messages: Messages;
@@ -48,6 +48,9 @@ export interface GalleryControllerApp {
   readonly startImport: (d: Design, label: string) => void;
   readonly unsaved: boolean;
 }
+
+/** Said when the browser had no room for a project's run. */
+const NO_RUN = ', without the run its graphs show (the browser has no room for it: a file keeps it)';
 
 /** Connects the gallery panel to the user's saved projects and to opening examples and projects. */
 export class GalleryController {
@@ -72,9 +75,10 @@ export class GalleryController {
         const sp = list.find((x) => `p:${x.id}` === key);
         if (!sp) return;
         Object.assign(sp, { project: this.app.buildProject(), savedAt: new Date().toISOString() });
-        if (!this.storeProjectList(list)) return;
+        const kept = this.storeSaved(list, sp);
+        if (!kept) return;
         this.app.setUnsaved(false);
-        this.app.messages.notify(`Updated “${sp.name}” with the current project.`);
+        this.app.messages.notify(`Updated “${sp.name}” with the current project${kept === 'no run' ? NO_RUN : ''}.`);
       },
       rename: (key, name, description) => {
         const list = this.projects();
@@ -106,15 +110,29 @@ export class GalleryController {
     }
   }
 
-  /** Keep the user's projects; false (and said so) if the browser has no room for them. */
-  storeProjectList(list: StoredProject[]): boolean {
+  /** Keep the user's projects, if the browser has room for them. */
+  private fits(list: StoredProject[]): boolean {
     try {
       localStorage.setItem(PROJECTS_KEY, JSON.stringify(list));
       return true;
     } catch {
-      this.app.messages.notify("The browser has no room left to keep this project: save it to a file instead (Save & load), or delete some from the gallery.", 'error');
       return false;
     }
+  }
+
+  /** Keep the user's projects, `saved` (the one just saved) without its run if there is no room for that; what was kept: all, all but the run, or (said so) nothing. */
+  private storeSaved(list: StoredProject[], saved: StoredProject): 'all' | 'no run' | null {
+    if (this.fits(list)) return 'all';
+    if (!saved.project.run) return this.storeProjectList(list) ? 'all' : null;
+    delete saved.project.run;
+    return this.storeProjectList(list) ? 'no run' : null;
+  }
+
+  /** Keep the user's projects; false (and said so) if the browser has no room for them. */
+  storeProjectList(list: StoredProject[]): boolean {
+    if (this.fits(list)) return true;
+    this.app.messages.notify("The browser has no room left to keep this project: save it to a file instead (Save & load), or delete some from the gallery.", 'error');
+    return false;
   }
 
   /** A saved design made whole (from a copy: what is stored stays as it was). */
@@ -142,10 +160,11 @@ export class GalleryController {
   /** Save the current project to the gallery, in this browser, first in its list; its key, or null if there was no room. */
   saveCurrent(): string | null {
     const sp: StoredProject = { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, name: this.app.designTitle === 'linkage' ? 'Untitled project' : this.app.designTitle, description: '', savedAt: new Date().toISOString(), project: this.app.buildProject() };
-    if (!this.storeProjectList([sp, ...this.projects()])) return null;
+    const kept = this.storeSaved([sp, ...this.projects()], sp);
+    if (!kept) return null;
     this.app.setUnsaved(false);
     this.app.sfx('place');
-    this.app.messages.notify(`Saved “${sp.name}” to the gallery, in this browser: name it and describe it there.`);
+    this.app.messages.notify(`Saved “${sp.name}” to the gallery, in this browser${kept === 'no run' ? NO_RUN : ''}: name it and describe it there.`);
     return `p:${sp.id}`;
   }
 

@@ -3,9 +3,9 @@
  * force along it, as a `CanvasPanel` in the drawing (it pans and zooms with it, shows less drawn
  * small, drags and collapses by its title bar, enlarges). It follows the latest time as the
  * simulation runs, scrolls and zooms with the mouse, and works out values only for the time in
- * view (see `fillSeries`). After the run it shows the run's record, until `GraphPanels` marks it
- * deprecated (the mechanism or the settings changed, a part it graphs was removed): then it keeps
- * what it has, stamped, and works out nothing more. `GraphPanels` opens, selects and closes them.
+ * view (see `fillSeries`), from the run's record: during the run, after it, and from a project that
+ * keeps one. `GraphPanels` stamps it deprecated when the mechanism is no longer the one that ran (it
+ * still shows the record, worked out with the mechanism that ran); it opens, selects and closes them.
  *
  * @module
  */
@@ -34,11 +34,9 @@ export interface Series {
   m: Measure;
   at: (i: number) => number;
   vals: number[];
-  /** Not worked out yet: no run since it was opened from a project, or the run has no such force so far. */
-  waiting?: boolean;
 }
 
-/** Time spent working out graph values per animation frame (ms): the rest of the frame stays smooth. */
+/** Time spent working out graph values per animation frame (ms, all the graphs together): the rest of the frame stays smooth. */
 export const GRAPH_FILL_MS = 6;
 
 /** Seconds shown by default: the most recent 10. */
@@ -47,6 +45,12 @@ export const GRAPH_SPAN = 10;
 export const PHASE_ROT = { yaw: -0.6, pitch: 0.42 };
 /** The canvas's resolution follows the panel's scale, within these (×, on top of the screen's pixel ratio). */
 const RESOLUTION = [0.5, 3];
+
+/** A quantity found again in a mechanism: its measure, and how its value at a frame is worked out if not by that. */
+export interface Found {
+  m?: Measure;
+  at?: (i: number) => number;
+}
 
 /** The graph shown: its first quantity (a Series), and how it is shown. */
 export interface GraphState extends Series {
@@ -71,9 +75,11 @@ export interface GraphState extends Series {
 export interface GraphPanelApp extends CanvasPanelApp {
   readonly BEAM_Q: Record<BeamQ, { sym: string; name: string; unit: string }>;
   readonly TRAIL_SECONDS: number;
+  /** A bar's diagram at the record's latest frame. */
   readonly beamNow: (link: number) => BeamView | null;
   /** The size shown red on a graph's bar (its diagram's scale). */
   readonly beamScale: (g: GraphState) => number;
+  /** The design the record is of (else the drawing). */
   readonly design: Design;
   readonly esc: (t: string) => string;
   readonly history: History;
@@ -118,12 +124,10 @@ export class GraphPanel extends CanvasPanel {
   readonly canvas: HTMLCanvasElement;
   /** The graph shown. */
   current: GraphState | null = null;
-  /** Why the record it shows no longer fits the mechanism (its stamp's words), or null while it does. */
+  /** Why the mechanism is no longer the one its record is of (its stamp's words), or null while it is. */
   stale: string | null = null;
   /** A 3D phase plot being turned by dragging. */
   private phaseDrag: { x: number; y: number; yaw: number; pitch: number } | null = null;
-  /** A bar's diagram as last drawn, to show once the run is over. */
-  private lastBeam: { d: BeamView; labels: [string, string] } | null = null;
 
   constructor(
     protected override readonly app: GraphPanelApp,
@@ -146,7 +150,6 @@ export class GraphPanel extends CanvasPanel {
   /** Show one quantity over time (in place of what it showed). */
   show(kind: GraphKind, id: number, m: Measure, at?: (i: number) => number) {
     this.current = { kind, id, key: m.key, m, at: this.valueAt(m, at), vals: [], extra: [], rot: { ...PHASE_ROT }, hoverY: null, hoverX: null, view: { span: GRAPH_SPAN, end: null, yAuto: true, lo: 0, hi: 1 }, layout: null, drag: null };
-    this.lastBeam = null;
     this.setStale(null);
     this.fold(false);
     this.title();
@@ -202,22 +205,17 @@ export class GraphPanel extends CanvasPanel {
   }
 
   /**
-   * Each quantity worked out afresh for the mechanism as it is now (`find` gives its measure, or
-   * null if there is none: a force not acting, at least not yet, which then waits); or only those waiting.
+   * Its quantities for the mechanism its record is of now: `find` gives each one's measure (none for
+   * a force that does not act now: it keeps its label), and how it is worked out if not by the
+   * measure; null if there is no such quantity.
    */
-  remeasure(find: (kind: GraphKind, id: number, key: string) => { m: Measure; at?: (i: number) => number } | null, onlyWaiting = false) {
-    for (const x of this.series().filter((s) => !onlyWaiting || s.waiting)) {
+  remeasure(find: (kind: GraphKind, id: number, key: string) => Found | null) {
+    for (const x of this.series()) {
       const f = find(x.kind, x.id, x.key);
-      x.waiting = !f;
-      x.vals = [];
-      if (f) [x.m, x.at] = [f.m, this.valueAt(f.m, f.at)];
+      x.m = f?.m ?? x.m;
+      x.at = f ? this.valueAt(x.m, f.at) : () => NaN;
     }
     this.title();
-  }
-
-  /** Whether a quantity is still to be worked out. */
-  get waiting(): boolean {
-    return this.series().some((x) => x.waiting);
   }
 
   /** It as a project keeps it: its place and its quantities; null if it shows nothing. */
@@ -227,14 +225,13 @@ export class GraphPanel extends CanvasPanel {
     return { ...this.placement(), series };
   }
 
-  /** Show what a project kept, waiting for a run to work it out. */
+  /** Show the quantities a project kept, to be found in a run (`remeasure`). */
   restore(g: SavedGraph) {
     const [first, ...rest] = g.series;
     const q = rest.length ? null : beamOf(first);
     if (q) this.showBeam(first.id, q, unmeasured(first));
     else this.show(first.kind, first.id, unmeasured(first));
     for (const s of rest) this.addSeries(s.kind, s.id, unmeasured(s));
-    for (const x of this.series()) x.waiting = true;
     this.setPlacement(g);
   }
 
@@ -249,7 +246,6 @@ export class GraphPanel extends CanvasPanel {
   recordCleared() {
     if (this.current?.beam) [this.current.beam.lo, this.current.beam.hi] = [0, 0];
     for (const x of this.series()) x.vals = [];
-    this.lastBeam = null;
   }
 
   /** The record dropped `drop` frames from its front (it was full): the values' indices follow. */
@@ -288,15 +284,15 @@ export class GraphPanel extends CanvasPanel {
     this.setTitle(`<span class="g-title">${html}</span>`, plain(html));
   }
 
-  /** Bring the graph's values up to date with the record (none once deprecated), and draw it (every frame). */
-  update() {
+  /** Bring the graph's values up to date with the record, spending `ms` at most on it, and draw it (every frame). */
+  update(ms: number) {
     const g = this.current;
     if (!g || this.collapsed || this.detail !== 'full') return;
-    if (!this.app.sim) return this.setWait('Play to fill this graph.');
-    this.setWait(this.waiting ? 'Not acting so far in this run.' : null);
+    this.setWait(this.app.sim ? null : 'Play to fill this graph.');
+    if (!this.app.sim) return;
     if (g.beam) return this.updateBeam(g);
     const h = this.app.history;
-    const complete = this.stale !== null || this.fill(g, h.t.length);
+    const complete = this.fill(g, h.t.length, performance.now() + ms);
     const all = this.series().map((x) => ({ m: x.m, vals: x.m.angle ? unwrapDegrees(x.vals) : x.vals }));
     this.el.querySelector('.g-now')!.textContent = all.map(nowText).join(', ');
     if (g.extra.length) {
@@ -424,10 +420,9 @@ export class GraphPanel extends CanvasPanel {
 
   /**
    * The values to draw worked out, of n in the history: only what is in view, a little each frame
-   * (the latest always, for the readout). Whether all of them are.
+   * (the latest always, for the readout), until `deadline`. Whether all of them are.
    */
-  private fill(g: GraphState, n: number): boolean {
-    const deadline = performance.now() + GRAPH_FILL_MS;
+  private fill(g: GraphState, n: number, deadline: number): boolean {
     const series = this.series();
     for (const x of series) {
       if (x.vals.length < n) x.vals.length = n;
@@ -459,19 +454,17 @@ export class GraphPanel extends CanvasPanel {
     return complete;
   }
 
-  /** A bar's diagram, as it is now (as last drawn once the run is over, or deprecated): the range seen so far grows with it. */
+  /** A bar's diagram at the record's latest frame: the range seen so far grows with it. */
   private updateBeam(g: GraphState) {
     const bm = g.beam!;
     const l = this.app.design.links.find((x) => x.id === bm.link);
-    const live = this.stale === null && l ? this.app.beamNow(bm.link) : null;
-    if (live && l) this.lastBeam = { d: live, labels: [pointLabel(l.a), pointLabel(l.b)] };
-    const shown = this.lastBeam;
-    if (!shown) return this.clearBeam(g, bm);
-    const vals = shown.d[bm.q];
+    const d = this.app.beamNow(bm.link);
+    if (!d || !l) return this.clearBeam(g, bm);
+    const vals = d[bm.q];
     for (const v of vals) if (Number.isFinite(v)) [bm.lo, bm.hi] = [Math.min(bm.lo, v), Math.max(bm.hi, v)];
     this.el.querySelector('.g-now')!.textContent = `peak ${fmt3(peak(vals).v)} ${g.m.unit}`;
-    g.layout = this.app.plotter.drawBeam(this.canvas, shown.d, vals, g.m.unit, g.view, bm, this.app.beamScale(g), g.hoverX, shown.labels);
-    bm.hoverS = placeAlong(g.layout, g.hoverX, shown.d.L);
+    g.layout = this.app.plotter.drawBeam(this.canvas, d, vals, g.m.unit, g.view, bm, this.app.beamScale(g), g.hoverX, [pointLabel(l.a), pointLabel(l.b)]);
+    bm.hoverS = placeAlong(g.layout, g.hoverX, d.L);
   }
 
   /** A bar's diagram with nothing to show (no forces worked out yet): cleared. */
@@ -496,8 +489,8 @@ export class GraphPanel extends CanvasPanel {
     for (;;) {
       for (let i = Math.ceil(lo / stride) * stride; i <= hi; i += stride)
         if (x.vals[i] === undefined) {
+          if (performance.now() >= deadline) return false;
           x.vals[i] = x.at(i);
-          if (performance.now() > deadline) return false;
         }
       if (stride <= Math.max(1, finest)) return true;
       stride = Math.max(Math.max(1, finest), stride / 2);
