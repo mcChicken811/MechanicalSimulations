@@ -232,7 +232,7 @@ if (args.includes('--record-full') && e2e) recordFull();
 /** Note this full run: its commit (and whether the tree had changes beyond it), its date, how many browser tests it measured. */
 function recordFull() {
   const git = (...a) => execFileSync('git', a, { cwd: web, encoding: 'utf8' }).trim();
-  const run = { commit: git('rev-parse', '--short', 'HEAD'), uncommitted: git('status', '--porcelain', '--', 'src', 'e2e').length > 0, date: new Date().toISOString().slice(0, 10), browserTests: e2e.tests };
+  const run = { commit: git('rev-parse', '--short', 'HEAD'), uncommitted: git('status', '--porcelain', '--', 'src', 'e2e').length > 0, date: new Date().toLocaleDateString('sv'), // (local: YYYY-MM-DD, as the journal's) browserTests: e2e.tests };
   writeFileSync(resolve(web, 'tools/crap-full-run.json'), `${JSON.stringify(run, null, 2)}\n`);
   console.log(`Full run noted in tools/crap-full-run.json (commit ${run.commit}): commit it with the change.`);
 }
