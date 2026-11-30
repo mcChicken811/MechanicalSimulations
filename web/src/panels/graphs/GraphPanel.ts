@@ -4,7 +4,8 @@
  * small, drags and collapses by its title bar, enlarges). It follows the latest time as the
  * simulation runs, scrolls and zooms with the mouse, and works out values only for the time in
  * view (see `fillSeries`), from the run's record: during the run, after it, and from a project that
- * keeps one. `GraphPanels` stamps it deprecated when the mechanism is no longer the one that ran (it
+ * keeps one. Or, for one quantity, its spectrum or spectrogram over the time window it shows
+ * (`SpectrumView`). `GraphPanels` stamps it deprecated when the mechanism is no longer the one that ran (it
  * still shows the record, worked out with the mechanism that ran); it opens, selects and closes them.
  *
  * @module
@@ -14,10 +15,12 @@ import type { History } from '../../app/History';
 import { peak, type BeamQ, type BeamView } from '../../mechanics/beam';
 import { pointLabel, type Design } from '../../mechanics/model';
 import type { Simulator } from '../../mechanics/simulate';
+import type { InkStyleName } from '../../render/inkstyle';
 import type { Vec } from '../../render/render';
 import { StateAt, unwrapDegrees, type Measure } from '../../ui/measure';
 import { CanvasPanel, type CanvasPanelApp } from '../canvas/CanvasPanel';
 import { beamOf, type SavedGraph, unmeasured } from './savedGraphs';
+import { SpectrumView } from './SpectrumView';
 import { fmt3, graphWindow, type GraphLayout, type GraphView, type Plotter } from './Plotter';
 
 export type GraphKind = 'point' | 'link' | 'gear' | 'spring' | 'system';
@@ -87,6 +90,8 @@ export interface GraphPanelApp extends CanvasPanelApp {
   /** Where a part is now (world), or null if it is not in the drawing. */
   readonly placeOf: (kind: Exclude<GraphKind, 'system'>, id: number) => Vec | null;
   readonly plotter: Plotter;
+  /** The drawing style the page is in (a spectrogram's colours). */
+  readonly uiInk: () => InkStyleName | null;
   /** The simulator the record is of: the run's, or after it the last run's. */
   readonly sim: Simulator | null;
 }
@@ -128,6 +133,8 @@ export class GraphPanel extends CanvasPanel {
   current: GraphState | null = null;
   /** A 3D phase plot being turned by dragging. */
   private phaseDrag: { x: number; y: number; yaw: number; pitch: number } | null = null;
+  /** Its quantity's spectrum or spectrogram, and the controls choosing them. */
+  readonly spectrum: SpectrumView;
 
   constructor(
     protected override readonly app: GraphPanelApp,
@@ -136,6 +143,13 @@ export class GraphPanel extends CanvasPanel {
     super(app, at, { className: 'graph-panel', info: '<span class="g-now"></span>' });
     this.body.innerHTML = '<canvas></canvas><div class="g-wait muted" hidden></div>';
     this.canvas = this.body.querySelector('canvas')!;
+    this.spectrum = new SpectrumView({
+      span: () => this.current?.view.span ?? GRAPH_SPAN,
+      setSpan: (s) => this.current && (this.current.view.span = s),
+      ink: () => app.uiInk(),
+      changed: () => this.title(),
+    });
+    this.body.prepend(this.spectrum.row);
     this.canvas.addEventListener('wheel', (e) => this.wheel(e), { passive: false });
     this.canvas.addEventListener('pointerdown', (e) => this.pressPlot(e));
     this.canvas.addEventListener('pointermove', (e) => this.move(e));
@@ -147,8 +161,11 @@ export class GraphPanel extends CanvasPanel {
     this.canvas.addEventListener('dblclick', (e) => this.doubleClick(e));
   }
 
-  /** Show one quantity over time (in place of what it showed). */
+  /** Show one quantity (in place of what it showed): over time, or as its spectrum, as the panel shows it. */
   show(kind: GraphKind, id: number, m: Measure, at?: (i: number) => number) {
+    this.spectrum.set({});
+    [this.spectrum.f, this.spectrum.y] = [null, null];
+    this.spectrum.cleared();
     this.current = { kind, id, key: m.key, m, at: this.valueAt(m, at), vals: [], extra: [], rot: { ...PHASE_ROT }, hoverY: null, hoverX: null, view: { span: GRAPH_SPAN, end: null, yAuto: true, lo: 0, hi: 1 }, layout: null, drag: null };
     this.setStale(null);
     this.fold(false);
@@ -199,6 +216,11 @@ export class GraphPanel extends CanvasPanel {
     return this.current ? [this.current, ...this.current.extra] : [];
   }
 
+  /** Whether the graph shows its quantity's spectrum or spectrogram (one quantity over time, analysed). */
+  get analysed(): boolean {
+    return !!this.current && !this.current.extra.length && !this.current.beam && this.spectrum.on;
+  }
+
   /** Whether a quantity is in the graph. */
   isGraphed(kind: GraphKind, id: number, key: string): boolean {
     return this.series().some((x) => x.kind === kind && x.id === id && x.key === key);
@@ -222,7 +244,7 @@ export class GraphPanel extends CanvasPanel {
   saved(): SavedGraph | null {
     if (!this.current) return null;
     const series = this.series().map(({ kind, id, key, m }) => ({ kind, id, key, sym: m.sym, name: m.name, unit: m.unit, ...(m.angle && { angle: true }) }));
-    return { ...this.placement(), series };
+    return { ...this.placement(), series, ...(this.spectrum.on && { spectrum: { ...this.spectrum.settings } }) };
   }
 
   /** Show the quantities a project kept, to be found in a run (`remeasure`). */
@@ -232,6 +254,7 @@ export class GraphPanel extends CanvasPanel {
     if (q) this.showBeam(first.id, q, unmeasured(first));
     else this.show(first.kind, first.id, unmeasured(first));
     for (const s of rest) this.addSeries(s.kind, s.id, unmeasured(s));
+    if (g.spectrum) this.spectrum.set(g.spectrum);
     this.setPlacement(g);
   }
 
@@ -246,6 +269,7 @@ export class GraphPanel extends CanvasPanel {
   recordCleared() {
     if (this.current?.beam) [this.current.beam.lo, this.current.beam.hi] = [0, 0];
     for (const x of this.series()) x.vals = [];
+    this.spectrum.cleared();
   }
 
   /** The record dropped `drop` frames from its front (it was full): the values' indices follow. */
@@ -275,7 +299,7 @@ export class GraphPanel extends CanvasPanel {
       const l = this.app.design.links.find((x) => x.id === g.beam!.link);
       const q = this.app.BEAM_Q[g.beam.q];
       html = `<b>${q.sym}</b> ${esc(q.name)} <span class="muted">· along ${esc(this.app.partTitle('link', g.beam.link))}${l ? `, ${esc(pointLabel(l.a))} → ${esc(pointLabel(l.b))}` : ''}</span>`;
-    } else if (!g.extra.length) html = `<b>${g.m.sym}</b> ${esc(g.m.name)} <span class="muted">· ${where(g)}</span>`;
+    } else if (!g.extra.length) html = `<b>${g.m.sym}</b> ${esc(g.m.name)} <span class="muted">· ${where(g)}${this.spectrum.on ? ` · ${this.spectrum.settings.mode}` : ''}</span>`;
     else html = `${g.extra.length + 1}D phase: ${this.series().map((x, i) => `<b>${x.m.sym}</b><span class="muted"> (${['x', 'y', 'z'][i]}, ${where(x)})</span>`).join(' · ')}`;
     this.setTitle(`<span class="g-title">${html}</span>`, plain(html));
   }
@@ -284,6 +308,7 @@ export class GraphPanel extends CanvasPanel {
   update(ms: number) {
     const g = this.current;
     if (!g || this.collapsed || this.detail !== 'full') return;
+    this.spectrum.sync(!g.extra.length && !g.beam);
     this.setWait(this.app.sim ? null : 'Play to fill this graph.');
     if (!this.app.sim) return;
     if (g.beam) return this.updateBeam(g);
@@ -291,10 +316,28 @@ export class GraphPanel extends CanvasPanel {
     const complete = this.fill(g, h.t.length, performance.now() + ms);
     const all = this.series().map((x) => ({ m: x.m, vals: x.m.angle ? unwrapDegrees(x.vals) : x.vals }));
     this.el.querySelector('.g-now')!.textContent = all.map(nowText).join(', ');
+    if (this.analysed) return this.drawAnalysis(g, all[0].vals, complete);
     if (g.extra.length) {
       g.layout = null;
       this.app.plotter.drawPhase(this.canvas, h.t, all, g.rot, g.hoverX, g.hoverY);
     } else g.layout = this.app.plotter.drawGraph(this.canvas, h.t, all[0].vals, g.m, g.view, g.hoverX, !complete);
+  }
+
+  /** The spectrum or spectrogram of the quantity's values (unwrapped, for an angle) over the window shown: worked out if need be, drawn, the strongest peak read out. */
+  private drawAnalysis(g: GraphState, vals: number[], complete: boolean) {
+    const h = this.app.history;
+    const w = graphWindow(h.t, Math.min(h.t.length, vals.length), g.view);
+    const sv = this.spectrum;
+    if (complete) sv.analyse(h.t, vals, w, complete);
+    this.setWait(sv.wanting);
+    const [scrolled, loading] = [g.view.end !== null, !complete];
+    const sp = sv.settings.mode === 'spectrum' ? sv.spectrumChart(g.m, scrolled, loading) : null;
+    const gram = sp ? null : sv.gramChart(g.m, w, scrolled, loading);
+    if (sp) this.el.querySelector('.g-now')!.textContent = sv.readout(g.m);
+    if (sp) g.layout = this.app.plotter.drawSpectrum(this.canvas, sp, g.hoverX);
+    else if (gram) g.layout = this.app.plotter.drawSpectrogram(this.canvas, gram, g.hoverX === null || g.hoverY === null ? null : [g.hoverX, g.hoverY]);
+    else [g.layout] = [null, this.app.plotter.clear(this.canvas)];
+    sv.laidOut(g.layout);
   }
 
   // ---- the graph's mouse: scroll through time, and set either axis's scale ----
@@ -306,6 +349,11 @@ export class GraphPanel extends CanvasPanel {
     if (!g || !l) return;
     e.preventDefault();
     const zone = this.zone(e.offsetX, e.offsetY);
+    if (!(this.analysed && this.spectrum.wheel(zone, l, e))) this.wheelTime(g, l, zone, e);
+  }
+
+  /** The wheel over a graph over time (or a spectrogram's time, or a bar diagram's value axis). */
+  private wheelTime(g: GraphState, l: GraphLayout, zone: ReturnType<GraphPanel['zone']>, e: WheelEvent) {
     if (g.extra.length || (g.beam && zone !== 'y')) return;
     const f = Math.exp((e.deltaY || e.deltaX) * 0.0025);
     if (zone === 'y') this.zoomValues(g, l, e.offsetY, f);
@@ -339,8 +387,13 @@ export class GraphPanel extends CanvasPanel {
     if (g.extra.length) return this.startTurning(g, e);
     const zone = this.zone(e.offsetX, e.offsetY);
     if (!zone || (g.beam && zone !== 'y')) return;
-    const l = g.layout!;
     this.canvas.setPointerCapture(e.pointerId);
+    this.startDrag(g, g.layout!, zone, e);
+  }
+
+  /** A drag begins: the spectrum's own, or through time (the plot, the time axis) or the values (their axis). */
+  private startDrag(g: GraphState, l: GraphLayout, zone: 'plot' | 'x' | 'y', e: PointerEvent) {
+    if (this.analysed && this.spectrum.press(zone, l, e.offsetX, e.offsetY)) return;
     g.drag = { mode: zone === 'y' ? 'y' : 'pan', x: e.offsetX, y: e.offsetY, end: l.b, lo: l.lo, hi: l.hi };
   }
 
@@ -359,6 +412,7 @@ export class GraphPanel extends CanvasPanel {
     g.hoverY = e.offsetY;
     if (g.extra.length) return this.turn(g, e);
     this.canvas.style.cursor = cursorValue(graphCursor(g, this.zone(e.offsetX, e.offsetY)));
+    if (this.spectrum.move(e.offsetX, e.offsetY)) return;
     const l = g.layout;
     if (!g.drag || !l) return;
     if (g.drag.mode === 'pan') this.setEnd(g.drag.end - ((e.offsetX - g.drag.x) / (l.W - l.L - l.R)) * (l.b - l.a)); // the plot moves with the mouse
@@ -381,6 +435,7 @@ export class GraphPanel extends CanvasPanel {
     const g = this.current;
     if (!g) return;
     if (g.extra.length) g.rot = { ...PHASE_ROT };
+    else if (this.analysed && this.spectrum.doubleClick(this.zone(e.offsetX, e.offsetY))) return;
     else if (g.beam) {
       g.view.yAuto = true;
       [g.beam.lo, g.beam.hi] = [0, 0];
@@ -394,6 +449,7 @@ export class GraphPanel extends CanvasPanel {
   }
 
   private endDrag() {
+    this.spectrum.endDrag();
     if (this.current) this.current.drag = null;
     this.phaseDrag = null;
   }
@@ -441,7 +497,8 @@ export class GraphPanel extends CanvasPanel {
   /** A graph's window, at most about four values per pixel of the plot; then half a window either side, ready for scrolling. */
   private fillWindow(g: GraphState, n: number, deadline: number): boolean {
     const w = graphWindow(this.app.history.t, n, g.view);
-    const finest = Math.max(1, Math.floor((w.i1 - w.i0) / (4 * Math.max(50, this.canvas.clientWidth - 68))));
+    // (a spectrum takes every value: about four a pixel draw a graph over time)
+    const finest = this.analysed ? 1 : Math.max(1, Math.floor((w.i1 - w.i0) / (4 * Math.max(50, this.canvas.clientWidth - 68))));
     const complete = this.fillSeries(g, w.i0, w.i1, finest, deadline);
     if (complete) {
       const margin = Math.round((w.i1 - w.i0) / 2);

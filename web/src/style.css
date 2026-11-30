@@ -1267,6 +1267,66 @@ body.scrubbing * {
   cursor: var(--cursor-default, default);
 }
 
+.graph-panel .g-modes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  flex: none;
+  font-size: 11.5px;
+}
+
+.graph-panel .g-modes[hidden],
+.graph-panel .g-modes [hidden] {
+  display: none;
+}
+
+.graph-panel .g-seg {
+  display: flex;
+}
+
+.graph-panel .g-seg button {
+  padding: 1px 7px;
+  font-size: 11.5px;
+  border-radius: 0;
+}
+
+.graph-panel .g-seg button:first-child {
+  border-radius: 6px 0 0 6px;
+}
+
+.graph-panel .g-seg button:last-child {
+  border-radius: 0 6px 6px 0;
+}
+
+.graph-panel .g-seg button + button {
+  margin-left: -1px;
+}
+
+.graph-panel .g-seg button.on {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  position: relative;
+}
+
+.graph-panel .g-opts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.graph-panel .g-opts select {
+  padding: 1px 4px;
+  font-size: 11.5px;
+}
+
+.graph-panel .g-avg {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
 .graph-panel .g-wait {
   position: absolute;
   inset: 0;

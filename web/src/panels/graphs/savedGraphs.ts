@@ -7,6 +7,7 @@
 import type { BeamQ } from '../../mechanics/beam';
 import type { Measure } from '../../ui/measure';
 import { type Placement, validPlacement } from '../canvas/savedPlacement';
+import { CHOICES, SPECTRUM_DEFAULTS, type SpectrumSettings } from './SpectrumView';
 import type { GraphKind } from './GraphPanel';
 
 /** A quantity of a saved graph: its part, which one, and how it is labelled until a run works it out. */
@@ -20,9 +21,20 @@ export interface SavedSeries {
   angle?: boolean;
 }
 
-/** A saved graph panel: its place, and its quantities (a phase plot's in order: x, y, z). */
+/** A saved graph panel: its place, its quantities (a phase plot's in order: x, y, z), and its spectrum's settings if it shows one. */
 export interface SavedGraph extends Placement {
   series: SavedSeries[];
+  spectrum?: SpectrumSettings;
+}
+
+/** A graph's spectrum settings from a file: each one that is a choice, the rest the defaults; none if it shows no spectrum. */
+export function validSpectrum(v: unknown): SpectrumSettings | undefined {
+  const s = v as Partial<Record<keyof SpectrumSettings, unknown>> | null;
+  if (!s || typeof s !== 'object') return undefined;
+  const out = { ...SPECTRUM_DEFAULTS };
+  for (const k of ['mode', 'window', 'scale', 'trend'] as const) if ((CHOICES[k] as readonly unknown[]).includes(s[k])) (out[k] as string) = s[k] as string;
+  out.average = s.average === true;
+  return out.mode === 'time' ? undefined : out;
 }
 
 const KINDS: GraphKind[] = ['point', 'link', 'gear', 'spring', 'system'];
@@ -45,7 +57,8 @@ function validGraph(v: unknown): SavedGraph | null {
   if (!place || !Array.isArray(list)) return null;
   const series = list.slice(0, 3).map(validSeries);
   if (!series.length || series.includes(null)) return null;
-  return { ...place, series: series as SavedSeries[] };
+  const spectrum = series.length === 1 ? validSpectrum((v as Partial<SavedGraph>).spectrum) : undefined;
+  return { ...place, series: series as SavedSeries[], ...(spectrum && { spectrum }) };
 }
 
 /** The graphs in a project file that can be shown (none from a project without them). */

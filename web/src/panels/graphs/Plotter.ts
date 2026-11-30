@@ -9,6 +9,7 @@ import { type BeamDiagram, valueAt } from '../../mechanics/beam';
 import { stressColor } from '../../render/render';
 import { type Measure } from '../../ui/measure';
 import { inkedContext, type InkStyleName } from '../../render/inkstyle';
+import { gramChart, type GramChart, spectrumChart, type SpectrumChart } from './spectrumPlot';
 import { across, besideCursor, type Box, clipTo, cursorLine, dot, down, fitted, niceStep, note, padded, Pen, seg, tickLabel, tooltip, xGrid, yGrid, yScale, zeroLine } from './plotting';
 
 export { niceStep, seg } from './plotting';
@@ -447,6 +448,23 @@ export class Plotter {
     const [nx, ny] = project(n - 1);
     if (Number.isFinite(nx) && Number.isFinite(ny)) dot(c, nx, ny, 4);
     if (hx !== null && hy !== null) phaseHover(c, W, H, t, series, trail, hx, hy);
+  }
+
+  /** A quantity's spectrum (panels/graphs/spectrumPlot); the layout, for the mouse. */
+  drawSpectrum(cv: HTMLCanvasElement, ch: SpectrumChart, hoverX: number | null): GraphLayout {
+    const { c, W, H } = this.begin(cv);
+    return spectrumChart(c, W, H, ch, hoverX);
+  }
+
+  /** A quantity's spectrogram, in the page's drawing style's colours; the layout, for the mouse. */
+  drawSpectrogram(cv: HTMLCanvasElement, ch: GramChart, hover: [number, number] | null): GraphLayout {
+    const { c, W, H } = this.begin(cv);
+    return gramChart(c, W, H, ch, hover);
+  }
+
+  /** Nothing to draw: the canvas cleared. */
+  clear(cv: HTMLCanvasElement) {
+    this.begin(cv);
   }
 
   /**

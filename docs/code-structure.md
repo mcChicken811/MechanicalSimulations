@@ -360,6 +360,21 @@ flowchart LR
 - **Undo past an opening:** each undo step has the opening it was of; going back past one makes the project null, as the settings are still the other project's.
 - **`ProjectFiles.resume`** leaves the drawing and what the browser keeps alone. The run saved is of the project's own design, not of the drawing edited since.
 
+
+### A graph's spectrum
+
+```mermaid
+flowchart LR
+  rec["History.t, the graph's values<br/>(every one in the window: GraphPanel.fill)"] -- "graphWindow i0…i1" --> res["resample: evenly at the mean<br/>frame interval, cubic Hermite"]
+  res --> det["detrend: mean, or a line"]
+  det -- "Spectrum" --> sp["spectrum: window, FFT (×2 zero-padded),<br/>or Welch's average; amplitude, PSD"]
+  sp --> pk["findPeaks: past the window's sidelobes,<br/>refined between bins; halfPower: ζ"]
+  det -- "Spectrogram" --> gr["spectrogram: stretches every quarter,<br/>a picture of the columns"]
+  pk --> draw["Plotter.drawSpectrum / drawSpectrogram<br/>(spectrumPlot)"]
+  gr --> draw
+```
+
+`SpectrumView` (one per graph panel) keeps the settings, works the analysis out again when the window or a setting changes (a moving window at most every `ANALYSE_MS`, 200 ms), and takes the mouse over a spectrum and over a spectrogram's frequency axis; `GraphPanel` keeps the time window and its mouse.
 ## The background
 
 `background/background.ts` describes each frame once, and either painter draws it.
@@ -453,9 +468,10 @@ Sizes are lines of code.
 | `inspector/savedPins.ts`, `canvas/savedPlacement.ts` | 30, 29 | The pinned inspectors as a project file keeps them, and a canvas panel's place (the graphs' too), read back safely |
 | `program/ProgramEditor.ts`, `program/CodeEditorView.ts` | 31, 103 | `ProgramEditor`, what a program window holds (named so as not to clash with CodeMirror's `EditorView`), told the window's scale if it needs it (`setScale`; CodeMirror copes with a CSS scale); the Python editor (CodeMirror 6): highlighting, Tab taking a suggestion or indenting by four spaces, long lines scrolled sideways, suggestions at once and on the page (not cut off by the window), the chip's topics completed in strings (and its own completions of fields and methods until Jedi is ready), the error's line marked |
 | `program/pythonHelp.ts` | 198 | Jedi's help in the code editor, as VS Code gives it: completions with their docs beside the list; signature help on `(` and `,` (above the line, the parameter being typed in bold with its description, following the cursor through the call; Esc, leaving the call or the editor closes it; Ctrl/⌘+Shift+Space opens it); hover (300 ms) |
-| `graphs/GraphPanels.ts`, `graphs/GraphPanel.ts` | 252, 495 | `GraphPanels`: the graphs, several at once: a quantity clicked shown in the selected graph panel or a new one, shift-clicked into the selected one's phase plot; kept after the run, each deprecated (stamped) when a part it graphs is removed or the design or settings differ from the run's; found again at the next run (closed if its part is gone) and when bars break; saved in projects and restored from them (`saved`, `restore`); the status bar's energy figures. `GraphPanel` (a canvas panel): one graph's state, lazy loading, mouse, its canvas's resolution following its scale |
-| `graphs/savedGraphs.ts` | 65 | The graph panels as a project file keeps them (place and quantities), read back safely: bad ones dropped, sizes and counts bounded, no markup in symbols but `<sub>` and `<sup>` |
-| `graphs/Plotter.ts` | 477 | Drawing a time graph, a phase plot or a beam diagram on a canvas, each from steps (axes, the curve, the cursor and its tooltip; a phase plot's 2D axes or turnable box, its fading path) |
+| `graphs/GraphPanels.ts`, `graphs/GraphPanel.ts` | 252, 552 | `GraphPanels`: the graphs, several at once: a quantity clicked shown in the selected graph panel or a new one, shift-clicked into the selected one's phase plot; kept after the run, each deprecated (stamped) when a part it graphs is removed or the design or settings differ from the run's; found again at the next run (closed if its part is gone) and when bars break; saved in projects and restored from them (`saved`, `restore`); the status bar's energy figures. `GraphPanel` (a canvas panel): one graph's state, lazy loading, mouse, its canvas's resolution following its scale |
+| `graphs/spectrum.ts`, `graphs/SpectrumView.ts`, `graphs/spectrumPlot.ts` | 323, 316, 285 | Fourier analysis: the record resampled evenly, detrended, windowed, FFT (radix 2), amplitude and PSD, Welch averaging, peaks refined, damping from half power, spectrograms; a graph panel's analysis and its row of controls and mouse; drawing a spectrum and a spectrogram |
+| `graphs/savedGraphs.ts` | 78 | The graph panels as a project file keeps them (place and quantities), read back safely: bad ones dropped, sizes and counts bounded, no markup in symbols but `<sub>` and `<sup>` |
+| `graphs/Plotter.ts` | 495 | Drawing a time graph, a phase plot or a beam diagram on a canvas, each from steps (axes, the curve, the cursor and its tooltip; a phase plot's 2D axes or turnable box, its fading path) |
 | `graphs/plotting.ts` | 181 | What graphs are drawn from: a plot box and its scales, gridlines with labelled ticks, a range fitted to the data, a line through points with holes, the cursor and its tooltip |
 | `side/SideBar.ts` | 322 | The top block, tool buttons, foldable blocks, the equations panel's fold, sliding panels, the message bar's instruction; keeps the run strip current |
 | `side/RunStrip.ts` | 60 | The run strip: whether the simulation runs (a light and a word), Play / Pause and Reset as icons, at the top left while the side bar is away (shown by the stylesheet, clear of the edge that brings the side bar back and of the message bar) |
@@ -678,6 +694,8 @@ Test helpers live in `web/src/testing/` (left out of coverage): `canvas.ts`, a c
 | `panels/program/program.test.ts` | 24 | Completing a chip's program: its topics in strings, fields and methods after a dot |
 | `app/Follower.test.ts` | 202 | What is followed and picked; the view kept with a body, from one to another, upright after; a body's frame; a joint's path in it |
 | `app/savedRun.test.ts` | 119 | Every example run, saved and opened: the same frames, and joint forces to the rates' 7 figures; bars broken; parameters changed while it ran; records refused; files that are not a run |
+| `panels/graphs/spectrum.test.ts` | 150 | The FFT against the DFT; resampling uneven frames and holes; detrending; windows; a sine's frequency and amplitude, white noise's PSD (Parseval); Welch; peaks, not sidelobes; damping from half power; a spectrogram following a change |
+| `panels/graphs/SpectrumView.test.ts` | 209 | A graph's spectrum worked out from its window (again for a new one at most every 200 ms), its controls, its mouse; a spectrogram's; drawing both in every style; in a project |
 | `panels/graphs/savedGraphs.test.ts` | 31 | Graphs in a project file: read back as saved, bad ones left out, bounded, markup kept out |
 | `app/drawing.test.ts` | 84 | Every example saved and opened again is the same drawing, and another when changed; Undo; a design's signature; the project open, kept beside the drawing |
 | `panels/canvas/PinnedPanels.test.ts` | 34 | Side panels and program windows in a project file: read back as saved, bad ones left out; a place's order; when a panel is away and back |
@@ -716,6 +734,7 @@ Test helpers live in `web/src/testing/` (left out of coverage): `canvas.ts`, a c
 | `e2e/follow.spec.ts` | 221 | The view following a body in the browser: picked, from the right-click list, lost when deleted; kept and turned with, worked where it shows, zoomed and panned, upright after; the background turning (WebGL and 2D); in a project |
 | `e2e/files.spec.ts` | 370 | Files and the gallery in the browser: a project exported and opened again, designs exported, imported (added, or in place of the drawing) and refused, a package exported; saving to the project open or as a new one (each way none is open), a new project, a reload with one open; the gallery's projects opened (asked about unsaved changes), updated, renamed, imported and deleted; the background editor with images |
 | `e2e/panels.spec.ts` | 159 | Settings kept in the browser read back (good and odd ones); number boxes dragged; levers dragged and centred; a PID controller's sensor picked; deleting a gear with its lever and controller; the right-click list by keyboard and its sliders; the beam colouring; panning |
+| `e2e/spectrum.spec.ts` | 98 | A pendulum's spectrum in the browser: its frequency as theory has it (to 0.01 Hz), every setting, the mouse, a spectrogram while it runs, none for a phase plot, in a project |
 | `e2e/graphs.spec.ts` | 417 | The graph's mouse in the browser: the wheel, drags and double clicks on each axis and the plot, enlarged, phase plots built, turned and taken apart, a bar's diagram, while running; every energy figure on the status bar; graph panels in the drawing (a second one opened when none is selected, a phase plot into the selected one, a click replacing what the selected one shows, the record kept after Reset, deprecated by a dragged joint and a deleted bar and back on Undo, the deleted bar's graph closed at the next run, enlarged and back, scaled with the zoom); graph panels saved in a project with their run, their plots back pixel for pixel, stamps too; a contact's graph over two runs; bars breaking under a graph, saved and opened; the gallery with no room for a run |
 | `e2e/pins.spec.ts` | 613 | Panels pinned on the drawing in the browser: the equations and the status bar (not at the side, live, back when closed), inspectors (each edited on its own, number boxes dragged, a press just after typing in another, links moving with parts), quantities graphed from them, deprecated and back, every kind of part, saved in a project and opened again; the side bar's blocks; away during a run and back; every kind of panel in a project |
 | `panels/graphs/GraphPanel.test.ts` | 15 | Which part of a graph a point is over; the place along a bar under the mouse |

@@ -1065,6 +1065,7 @@ const graphs: GraphPanels = new GraphPanels({
   get placeOf() { return locate.place.bind(locate); },
   get partTitle() { return inspectorView.partTitle.bind(inspectorView); },
   get plotter() { return plotter; },
+  get uiInk() { return () => bgBlock.uiInk; },
   get sfx() { return sfx; },
   get sim() { return session.record?.sim ?? null; },
   get toScreen() { return (v: Vec) => toScreen(viewport.view, v); },

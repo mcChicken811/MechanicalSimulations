@@ -27,6 +27,12 @@ Contents: [At a glance](#at-a-glance) · [Key findings](#key-findings) · [Bugs 
 
 Research conclusions, measurements, and things learned about the physics or the platform that shaped the design.
 
+**30 Nov · Fourier analysis of the record: resample, mind the frame rate, refine the peaks**
+- The record's frames are at whole integrator steps, 16 and 17 ms apart at 1 ms steps, so it is resampled onto even times first. With only a step of jitter, that and an FFT match Lomb-Scargle, which is meant for real gaps. Cubic Hermite with second-order slopes (three-point, for uneven spacing) is within 2·10⁻⁵ of a 1.3 Hz sine at 60 frames/s; linear interpolation would damp 15 Hz by 19 %.
+- One value per drawn frame means nothing above 30 Hz of simulated time at speed 1 (300 Hz at 0.1×): gear teeth and stiff contacts fold back as false low peaks. The panel says so rather than hide it.
+- A peak refined by a parabola through the logarithms of three bins: a sine's frequency to a twentieth of a bin with Hann, a fifth with the flat-top; its height to 2 % with Hann, 0.3 % with the flat-top. A window's sidelobes are local maxima too, so peaks are kept only above the window's sidelobe level and beyond its first sidelobes (Hann 4 %, 3 bins; flat-top 1 %, 6; none 25 %, 2).
+- Sources: Heinzel, Rüdiger, Schilling (2002), *Spectrum and spectral density estimation by the DFT*; VanderPlas (2018), *Understanding the Lomb-Scargle periodogram*; Gasior (CERN), interpolated FFT peaks.
+
 **30 Nov · Turning a drawing: turn the canvas, not the drawing code**
 - Each part's drawing works angles out in the screen's axes (a label to the right, hatching below the ground, a lever's stick, a propeller's blades), so a turn given to each is a change to nearly every file of `render/`. An upright drawing on a square as wide as the screen's diagonal, put on a canvas turned about its middle, is the same picture, and leaves them alone.
 - Only text must be turned back. Turned about its own middle it keeps its distance from its part at any turn; about its anchor it would cross the part.
@@ -414,6 +420,12 @@ Each bug with its symptom, its cause and the fix.
 ## Change log
 
 ### Sunday 30 November: panels, the view
+
+**01:32 · Spectra and spectrograms in the graph panels** → [docs/project-description.md](project-description.md#measuring-while-it-runs), [docs/code-structure.md](code-structure.md#a-graphs-spectrum)
+- Asked: research numerical Fourier analysis for the graph panels, then implement it. Built the plan's first two stages: a spectrum (amplitude, dB or PSD; Hann, flat-top or no window; the mean or a line taken off; Welch averaging; peaks refined, damping from half power) and a spectrogram. Order analysis (against a gear's turn) is not built.
+- The record is one value per drawn frame at whole integrator steps, so it is resampled evenly first, and holds nothing above half the frame rate (in simulated time: 30 Hz at speed 1), said on every spectrum.
+- `spectrum.ts` (our own radix-2 FFT: no dependency), `SpectrumView.ts`, `spectrumPlot.ts`; `GraphPanel` fills every value in the window for them; projects keep each graph's choices.
+- Tests: `spectrum.test.ts`, `SpectrumView.test.ts`, `spectrum.spec.ts` (a pendulum's 0.863 Hz read to 0.01 Hz). `crap:changed`: 1,556 lines since the full run, 902 functions, none above 10. 615 unit, 127 in the browser.
 
 **00:41 · The view follows a rigid body, turning with it** → [docs/project-description.md](project-description.md#building-a-mechanism), [docs/code-structure.md](code-structure.md#one-frame)
 - Asked: *Follow the mechanism* to act on individual rigid bodies, the component chosen by clicking the option's choice and then the component (blank: the mechanism), or from a body's right-click list; following a body, the viewport and the background turn with it, and a selected joint's path is the one seen in the viewport.

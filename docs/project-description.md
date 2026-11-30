@@ -473,6 +473,23 @@ The bar whose diagram is open in a graph panel keeps that diagram's colouring (w
   - **Kept:** values once worked out are kept, so scrolling back over them is instant.
   - **Phase plots:** these only work out their path, as far back as a joint's trail.
 
+**Spectrum and spectrogram.** A graph of one quantity has a row under its title: **Time · Spectrum · Spectrogram**. The spectrum shows which frequencies the quantity moves at, and how strongly; the spectrogram shows how that changes over time.
+- **What is analysed:** the time the graph shows: the last 10 s (or the span chosen in the row, up to the whole run), ending now while it runs or where the graph was scrolled back to in Time. It is worked out again as that changes, at most 5 times a second while the run goes.
+- **How:** the record (one value per drawn frame) is resampled onto evenly spaced times (cubic Hermite interpolation), the trend taken off, multiplied by a window, and Fourier transformed (FFT, zero-padded to twice the next power of two).
+- **The row's choices:**
+  - **Span:** 2 s to 2 minutes, or the whole run. A longer span tells closer frequencies apart: peaks closer than about twice 1/span (0.1 Hz for 10 s) run together.
+  - **Window:** *Hann* (the default) to tell peaks apart; *Flat-top* to read their heights true (to about 0.3 %, at the cost of wider peaks); *No window* only for a whole number of periods.
+  - **Scale:** *Amplitude* (a sine's peak amplitude, in the quantity's unit), *Amplitude, dB* (below the strongest peak, down 100 dB), or *Power density* (dB re 1 unit²/Hz, for broadband or chaotic motion).
+  - **Trend:** take off the mean (the default), or the straight line through the values (for something that drifts or keeps turning, such as a crank's angle), or nothing.
+  - **Average** (Welch): the average of half-overlapping segments a quarter as long. Steadier, especially for chaotic motion, but four times coarser.
+- **Peaks:** the three strongest are dotted and labelled with their frequency. Their frequency and height are refined between bins (a parabola through the logarithms of three bins), to a small fraction of 1/span. The strongest is the readout beside the title: frequency and amplitude.
+- **Hovering:** the frequency and value under the mouse; near a peak, its frequency, period, amplitude and damping ratio ζ ≈ (f₂ − f₁)/(2f₀) from where it falls to 1/√2. When the peak is too sharp to measure against the window's own width (as a lightly damped one is over a short span), it says only ζ < the most it could be.
+- **The record's limit:** the record holds one value per drawn frame, so nothing above half that rate: 30 Hz at speed 1, 300 Hz at 0.1×, 15 Hz at 2×. It is written at the top right, and dashed on the axis when in view. Faster motion (gear teeth, stiff contacts) folds back below it, so slow the speed down to see it.
+- **Spectrogram:** spectra of short stretches (a power of two about a twelfth of the span, overlapping by three quarters) side by side: time across, as on the graph (scrolled and zoomed the same), frequency up, amplitude as colour over 60 dB from the strongest (dark to bright; in the drawing styles, their own ramp).
+- **The mouse:** over a spectrum, the wheel zooms the frequencies about the mouse (sideways: slides them), and over its value axis the values; dragging slides them; double-clicking fits them again. Over a spectrogram, its frequency axis does the same for the frequencies, and the rest is the graph's time.
+- **Not for** phase plots and a bar's diagram: the row is hidden while the graph is one, and comes back as it was.
+- **Kept:** a project keeps each graph's choices (Span with the graph's time window).
+
 **Phase plots.** With a graph panel selected, **Shift-click** another quantity, on the same part, another part or the status bar. With none selected, a shift-click opens the quantity in a new graph panel, as a click does.
 - **Two quantities:** the graph becomes a phase plot, the first quantity across (x) and the second up (y).
 - **Three quantities:** a 3D phase plot, the third along z. Drag it to turn it, and double-click to turn it back. Each axis is scaled to the path shown and labelled with its quantity and largest value.
