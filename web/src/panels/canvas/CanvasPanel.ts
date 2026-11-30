@@ -6,7 +6,9 @@
  * of it, collapsed or drawn small) is its handle: press and move DRAG_START px to drag it, release
  * before that to collapse it to its title bar or open it out; drawn small, a click instead pops it
  * up (`popUp`) at its own size, until it is no longer selected (`deselected`) unless kept (`keep`,
- * its ✓ button, or moving or resizing it); drawn smaller, a click does nothing. Its corner (`.cp-grip`) resizes it at
+ * its ✓ button, or moving or resizing it); drawn smaller, a click does nothing. Enlarged (⤢), it stands
+ * in the middle of the screen at its own scale whatever the view does, its button the one that
+ * shrinks it back (as does a click anywhere else; the view still pans about it). Its corner (`.cp-grip`) resizes it at
  * its scale; past its smallest size it scales down with the pointer instead, its shape kept, and
  * dragged back it scales up again first, to the scale it had (`resized`). ⤢ enlarges it
  * in the middle of the screen (⤡ puts it back); × closes it. `CanvasPanels` places, selects and
@@ -67,6 +69,12 @@ export function resized(start: Vec, d: Vec, min: Vec): { size: Vec; r: number } 
   return { size: [w / r, h / r], r };
 }
 
+/** The enlarge and shrink buttons' icons: corners out, corners in. */
+const ICONS = {
+  enlarge: '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  shrink: '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M6 2v4H2M14 6h-4V2M10 14v-4h4M2 10h4v4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+};
+
 /** One panel in the drawing. */
 export class CanvasPanel {
   readonly el: HTMLDivElement;
@@ -117,7 +125,7 @@ export class CanvasPanel {
     const tip = 'Drag to move; click to collapse or open out';
     const small = 'Drag to move; click to see it at its own size';
     this.el.innerHTML = `
-      <div class="cp-head" title="${tip}"><b class="cp-name"></b>${opts.info ?? ''}<span class="cp-buttons">${opts.buttons ?? ''}<button class="cp-keep" title="Keep it at this size and scale">✓</button><button class="cp-big" title="Enlarge">⤢</button><button class="cp-close" title="Close">×</button></span></div>
+      <div class="cp-head" title="${tip}"><b class="cp-name"></b>${opts.info ?? ''}<span class="cp-buttons">${opts.buttons ?? ''}<button class="cp-keep" title="Keep it at this size and scale">✓</button><button class="cp-big" title="Enlarge">${ICONS.enlarge}</button><button class="cp-close" title="Close">×</button></span></div>
       <div class="cp-body"></div>
       <div class="cp-label" title="${small}"><span></span></div>
       <div class="cp-grip" title="Drag to resize; past its smallest, it scales down"></div>`;
@@ -182,7 +190,7 @@ export class CanvasPanel {
 
   /** How much it is scaled for the zoom now: 1 at the zoom it opened (or was enlarged) at. */
   scale(): number {
-    return this.app.zoom() / this.openedAt;
+    return this.before ? 1 : this.app.zoom() / this.openedAt; // (enlarged: its own, whatever the zoom)
   }
 
   /** Show as much of it as fits its scale; drawn small, the keyboard leaves it. */
@@ -196,6 +204,7 @@ export class CanvasPanel {
 
   /** Where it is drawn on screen (px): its corner, and its size as scaled. */
   rect(): { x: number; y: number; w: number; h: number } {
+    if (this.before) return { x: (innerWidth - this.size[0]) / 2, y: (innerHeight - this.size[1]) / 2, w: this.size[0], h: this.size[1] }; // (enlarged: in the middle of the screen)
     const [x, y] = this.app.toScreen(this.at);
     const k = this.scale();
     return { x, y, w: this.size[0] * k, h: this.size[1] * k };
@@ -219,30 +228,39 @@ export class CanvasPanel {
     this.fold(!!p.collapsed);
   }
 
-  /** Enlarge it in the middle of the screen, at its own scale (1) whatever the zoom; or put it back where it was, at its size. */
+  /**
+   * Enlarge it: in the middle of the screen, at its own scale (1), whatever the view does (`rect`,
+   * `scale`), until its shrink button or a click anywhere else; or put it back where it was, at its size.
+   */
   enlarge(on: boolean) {
     const b = this.el.querySelector<HTMLButtonElement>('.cp-big')!;
-    [b.textContent, b.title] = on ? ['⤡', 'Shrink back'] : ['⤢', 'Enlarge'];
+    [b.innerHTML, b.title] = on ? [ICONS.shrink, 'Shrink back'] : [ICONS.enlarge, 'Enlarge'];
     this.el.classList.toggle('enlarged', on);
     if (on === !!this.before) return;
     if (!on) {
       const was = this.before!;
       this.before = null;
       [this.at, this.openedAt, this.el.style.width, this.el.style.height, this.own] = [was.at, was.openedAt, was.width, was.height, was.own];
+      window.removeEventListener('pointerdown', this.pressElsewhere, true);
       return;
     }
     this.before = { at: this.at, openedAt: this.openedAt, width: this.el.style.width, height: this.el.style.height, own: this.own };
     this.own = null;
     const [w, h] = enlargedSize();
-    this.openedAt = this.app.zoom();
     [this.el.style.width, this.el.style.height] = [`${w}px`, `${h}px`];
-    this.at = this.app.toWorld([(innerWidth - w) / 2, (innerHeight - h) / 2]);
+    this.size = [w, h]; // (its place in the middle at once: the observer is a frame late)
     this.fold(false);
+    window.addEventListener('pointerdown', this.pressElsewhere, true);
   }
+
+  /** While enlarged: a click anywhere but on it (a primary press: the others pan the view) shrinks it back. */
+  private readonly pressElsewhere = (e: PointerEvent) => {
+    if (e.button === 0 && !this.el.contains(e.target as Node)) this.enlarge(false);
+  };
 
   /** Whether a press on target takes the panel: its title bar, or anywhere while it shows no content (never its buttons). */
   private isHandle(target: HTMLElement): boolean {
-    if (target.closest('button')) return false;
+    if (target.closest('button') || this.before) return false; // (enlarged: it stays in the middle, open)
     return this.collapsed || this.detail !== 'full' || !!target.closest('.cp-head');
   }
 
@@ -349,6 +367,7 @@ export class CanvasPanel {
 
   /** Take it out of the page. */
   dispose() {
+    window.removeEventListener('pointerdown', this.pressElsewhere, true);
     this.resize.disconnect();
     this.el.remove();
   }

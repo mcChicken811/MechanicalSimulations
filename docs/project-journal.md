@@ -421,6 +421,11 @@ Each bug with its symptom, its cause and the fix.
 
 ### Sunday 30 November: panels, the view
 
+**02:21 · An enlarged panel stays in the middle of the screen** → [docs/project-description.md](project-description.md#building-a-mechanism)
+- Asked: the enlarge button to become a shrink button while enlarged; enlarged, the panel to stick to the centre rather than the drawing; a click anywhere else to undo it (answered before starting: shrink it back).
+- The button was a ⤢ that became ⤡, too alike to tell apart: now icons of corners out and corners in, titled Enlarge and Shrink back. `CanvasPanel.rect` and `scale` place an enlarged panel on the screen, not in the world; a primary press outside it shrinks it back (the middle and right buttons still pan, as the view still moves about it).
+- Tests: `panelsize.spec.ts` (timing made to hold under load: the panel is placed at the next frame). `crap:changed`: 1,954 lines since the full run, none above 10. 617 unit, 130 in the browser.
+
 **02:04 · A panel drawn small pops up at its own size when clicked** → [docs/project-description.md](project-description.md#building-a-mechanism)
 - Asked: a panel showing only its name, or nothing, no longer to collapse or open out on a click; showing its name, a click to scale it to the size and scale it would open at for the zoom now, collapsed or not, for as long as it stays selected, with a button beside Enlarge to keep it. Answered before starting: moving or resizing it keeps it too.
 - `CanvasPanel.popUp`, `keep`, `deselected` (from `CanvasPanels.select`); `placement` saves it as it was while it is up.

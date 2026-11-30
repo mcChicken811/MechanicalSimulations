@@ -2625,6 +2625,10 @@ html[class*='theme-'] input[type='range'] {
   padding: 2px 8px;
 }
 
+.canvas-panel .cp-buttons button svg {
+  display: block;
+}
+
 .canvas-panel .cp-body {
   flex: 1;
   min-height: 0;
