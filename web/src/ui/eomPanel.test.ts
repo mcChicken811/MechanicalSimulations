@@ -36,7 +36,7 @@ test('propellers, slider stops, motors and tension-only springs each explained',
   expect(el.textContent).toContain('Propellers');
   renderEomPanel(el, derive('Bead on a swinging rod'), null);
   expect(el.textContent).toContain('Slider stops');
-});
+}, 30_000); // (typesetting: over 5 s under coverage)
 
 test('an equation too long to typeset at once shows on demand', () => {
   const el = document.createElement('div');

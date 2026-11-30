@@ -28,6 +28,7 @@ import { esc } from '../../ui/dom';
 import { engineering, type Measure, measuresOf, StateAt } from '../../ui/measure';
 import type { LeverDock } from '../LeverDock';
 import type { Selection } from '../../render/render';
+import { pinButton } from '../canvas/pinIcon';
 import type { GraphPanels } from '../graphs/GraphPanels';
 import type { BackgroundBlock } from '../side/BackgroundBlock';
 import { BarSection } from './BarSection';
@@ -36,6 +37,7 @@ import { GearSection, motorTorqueHtml } from './GearSection';
 import { GroundSection } from './GroundSection';
 import { GroupSection } from './GroupSection';
 import { JointSection } from './JointSection';
+import type { PinnedInspectors } from './PinnedInspectors';
 import { SpringSection } from './SpringSection';
 import { WireSection } from './WireSection';
 import type { Messages } from '../../ui/messages';
@@ -45,7 +47,8 @@ export interface InspectorApp {
   readonly beamAnalysis: BeamAnalysis;
   readonly bgBlock: BackgroundBlock;
   readonly constrainTool: ConstrainTool;
-  readonly designChanged: (opts?: { keepInspector?: boolean; }) => void;
+  /** `pinned`: changed in a pinned inspector. */
+  readonly designChanged: (opts?: { keepInspector?: boolean; pinned?: boolean }) => void;
   readonly doc: DesignDocument;
   readonly duplicator: DuplicatePlacement;
   readonly editor: PartEditor;
@@ -58,6 +61,8 @@ export interface InspectorApp {
   readonly locate: PartLocator;
   readonly messages: Messages;
   readonly pids: PidControllers;
+  /** The inspectors pinned on the drawing (null in one of those). */
+  readonly pins: PinnedInspectors | null;
   readonly selModel: SelectionModel;
   readonly session: SimulationSession;
   readonly settings: { gravity: boolean; labels: boolean; follow: boolean; damping: number; stiffness: number; speed: number; };
@@ -383,6 +388,33 @@ export class Inspector {
   render() {
     this.comeOut();
     this.measureView = null;
+    const sel = this.app.selModel.current;
+    if (sel && this.app.pins?.has(sel)) this.renderPinned(sel);
+    else this.renderPart();
+    this.offerPin();
+  }
+
+  /** The selected part is pinned on the drawing: where it is. */
+  private renderPinned(sel: Selection) {
+    this.app.levers.render();
+    this.app.inspectorEl.innerHTML = `
+      <h4>Inspector</h4>
+      <p class="muted">The selected part's inspector is pinned on the drawing. <button id="i-showpin">Show it</button></p>
+      <p class="muted">Select another part to inspect it here; close the pinned one (×) to have it back.</p>`;
+    this.app.inspectorEl.querySelector('#i-showpin')!.addEventListener('click', () => this.app.pins!.show(sel));
+  }
+
+  /** A pin beside the selected part's title, to pin its inspector on the drawing. */
+  private offerPin() {
+    const sel = this.app.selModel.current;
+    const title = this.app.inspectorEl.querySelector('h4');
+    if (!this.app.pins || !sel || !title || this.app.pins.has(sel) || title.querySelector('.pin')) return;
+    title.insertAdjacentHTML('beforeend', pinButton('Pin on the drawing'));
+    title.querySelector('.pin')!.addEventListener('click', () => this.app.pins!.pin(sel, this.app.inspectorEl.getBoundingClientRect()));
+  }
+
+  /** The part selected: its measurements while it runs, else its settings. */
+  private renderPart() {
     const part = this.measured();
     if (!part) return this.renderPanel();
     const key = `${part.kind}:${part.id}`;
@@ -447,6 +479,7 @@ export class Inspector {
       this.inspectSettings = true;
       this.render();
     });
+    this.offerPin(); // (drawn again as loads come and go)
     this.updateMeasures();
   }
 
@@ -472,6 +505,19 @@ export class Inspector {
     const m = measures.find((x) => x.key === b.dataset.key)!;
     if (shift) this.app.graphs.addSeries(kind, id, m);
     else this.app.graphs.open(kind, id, m);
+  }
+
+  /** What changes by itself in a controller's or a lever's panel: what it is doing, where it is set. */
+  live() {
+    const sel = this.app.selModel.current;
+    if (sel?.kind !== 'pid' && sel?.kind !== 'lever') return;
+    const g = this.app.doc.design.gears.find((x) => x.id === sel.id);
+    const put = (id: string, text: string) => {
+      const el = this.app.inspectorEl.querySelector(id);
+      if (el && el.textContent !== text) el.textContent = text;
+    };
+    if (sel.kind === 'pid' && g?.motor?.pid) put('#i-plive', this.app.pids.liveText(g));
+    if (sel.kind === 'lever' && leverOf(g?.motor)) put('#i-lpos', this.app.levers.settingText(g!));
   }
 
   /** Refresh the measurements shown (every frame while running). */

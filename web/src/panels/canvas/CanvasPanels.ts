@@ -1,7 +1,8 @@
 /**
- * The layer of panels in the drawing (`CanvasPanel`s: the chips' program windows, the graphs),
+ * The layer of panels in the drawing (`CanvasPanel`s: the chips' program windows, the graphs, and
+ * what is pinned: inspectors, the equations, the status bar),
  * over the canvas and under the app's panels: each placed and scaled every frame as the view
- * moves, shown as much as its scale allows, and pointing at what it is about (its `target`). One
+ * moves, shown as much as its scale allows, and linked to what it is about (its `targets`). One
  * of them is selected, outlined: the one last pressed or opened; a press on the drawing selects
  * none (`select(null)`). A press brings a panel to the front.
  *
@@ -23,7 +24,7 @@ export class CanvasPanels {
   readonly el: HTMLDivElement;
   private readonly pointers: SVGSVGElement;
   private readonly panels = new Set<CanvasPanel>();
-  private readonly lines = new Map<CanvasPanel, SVGGElement>();
+  private readonly lines = new Map<CanvasPanel, SVGGElement[]>();
   private z = 0;
   /** The panel last pressed or opened, outlined; null for none. */
   selected: CanvasPanel | null = null;
@@ -48,7 +49,7 @@ export class CanvasPanels {
   remove(p: CanvasPanel) {
     if (this.selected === p) this.select(null);
     this.panels.delete(p);
-    this.lines.get(p)?.remove();
+    for (const g of this.lines.get(p) ?? []) g.remove();
     this.lines.delete(p);
     p.dispose();
   }
@@ -69,7 +70,7 @@ export class CanvasPanels {
 
   /**
    * Place and scale the panels for the view as it is now, show as much of each as its scale
-   * allows, and point each at its target (every frame). It writes to the page only what changed,
+   * allows, and link each to its targets (every frame). It writes to the page only what changed,
    * and never reads its layout: either would make the page lay itself out again every frame, a
    * frame's delay for every key typed.
    */
@@ -84,20 +85,27 @@ export class CanvasPanels {
         p.zoomed();
       }
       p.setDetail(detailAt(p.scale()));
-      const at = p.target();
-      this.point(p, at ? this.toScreen(at) : null, r);
+      this.link(p, p.targets(), r);
     }
   }
 
-  /** A panel's pointer: from its nearest edge to its target (none if the target is under it, or there is none). */
-  private point(p: CanvasPanel, to: Vec | null, r: { x: number; y: number; w: number; h: number }) {
-    let g = this.lines.get(p);
-    if (!g) {
-      g = document.createElementNS(SVG, 'g');
-      g.innerHTML = '<line class="cp-line"></line><circle class="cp-dot" r="4"></circle>';
-      this.pointers.append(g);
-      this.lines.set(p, g);
-    }
+  /** A panel's links, one to each of its targets. */
+  private link(p: CanvasPanel, targets: Vec[], r: { x: number; y: number; w: number; h: number }) {
+    const lines = this.lines.get(p) ?? [];
+    this.lines.set(p, lines);
+    while (lines.length < targets.length) lines.push(this.line());
+    lines.forEach((g, i) => this.point(g, targets[i] ? this.toScreen(targets[i]) : null, r));
+  }
+
+  private line(): SVGGElement {
+    const g = document.createElementNS(SVG, 'g');
+    g.innerHTML = '<line class="cp-line"></line><circle class="cp-dot" r="4"></circle>';
+    this.pointers.append(g);
+    return g;
+  }
+
+  /** A link: from a panel's nearest edge to its target (none if the target is under it, or there is none). */
+  private point(g: SVGGElement, to: Vec | null, r: { x: number; y: number; w: number; h: number }) {
     const q = to && nearestOnRect(to, r);
     const show = !!to && !!q && Math.hypot(to[0] - q[0], to[1] - q[1]) > 6;
     const key = show ? `${q[0].toFixed(1)},${q[1].toFixed(1)},${to[0].toFixed(1)},${to[1].toFixed(1)}` : 'none';

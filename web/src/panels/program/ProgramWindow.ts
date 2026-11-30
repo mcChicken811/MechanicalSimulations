@@ -109,9 +109,10 @@ export class ProgramWindow extends CanvasPanel {
   }
 
   /** It points at its chip. */
-  override target(): Vec | null {
+  override targets(): Vec[] {
     const c = this.app.chips().find((x) => x.id === this.chip);
-    return c ? this.app.chipAt(c) : null;
+    const at = c && this.app.chipAt(c);
+    return at ? [at] : [];
   }
 
   /** Its title: the program's name. */

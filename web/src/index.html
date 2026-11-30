@@ -276,15 +276,15 @@
     <aside id="eom-wrap" class="panel">
       <header>
         <h2>Equations of motion</h2>
-        <button id="eom-toggle" title="Collapse">–</button>
+        <span class="eom-buttons"><button id="eom-pin" class="pin" title="Pin on the drawing"></button><button id="eom-toggle" title="Collapse">–</button></span>
       </header>
       <div id="eom"></div>
       <div id="eom-progress" hidden><div class="fill"></div><span class="label"></span></div>
     </aside>
 
-    <div id="inspector" class="panel"></div>
+    <div id="inspector" class="panel inspector-body"></div>
     <div id="levers" class="panel" hidden><div class="lever-scroll"></div></div>
-    <div id="status" class="panel"></div>
+    <div id="status-bar" class="panel"><div id="status"></div><button id="status-pin" class="pin" title="Pin on the drawing"></button></div>
 
     <script type="module" src="./main.ts"></script>
   </body>

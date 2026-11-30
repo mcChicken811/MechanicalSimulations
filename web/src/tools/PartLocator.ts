@@ -27,6 +27,8 @@ export interface PartLocatorApp {
 const withKind = <K extends Selection['kind']>(kind: K, x: { id: number } | null | undefined): Selection | null => (x ? ({ kind, id: x.id } as Selection) : null);
 const mapId = (kind: 'point', id: number | null): Selection | null => (id === null ? null : { kind, id });
 
+const mapNullable = <T, R>(x: T | undefined, f: (x: T) => R | null): R | null => (x === undefined ? null : f(x));
+
 /** Positions of the parts now, and hit testing. */
 export class PartLocator {
   constructor(private readonly app: PartLocatorApp) {}
@@ -301,6 +303,33 @@ export class PartLocator {
 
   housing(w: Vec): DGear | null {
     return this.housingsAt(w)[0] ?? null;
+  }
+
+  /** Where a part is now, for a link to it: a joint, a bar's or spring's middle, a gear's centre (a motor's lever and controller too), a chip, a wire's middle; null if it is not in the drawing. */
+  place(kind: Selection['kind'], id: number): Vec | null {
+    const d = this.app.doc.design;
+    const middle = (x?: { a: number; b: number }): Vec | null => {
+      if (!x) return null;
+      const [a, b] = [this.pos(x.a), this.pos(x.b)];
+      return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    };
+    const centre = () => mapNullable(d.gears.find((g) => g.id === id), (g) => this.pos(g.center));
+    const places: Record<Selection['kind'], () => Vec | null> = {
+      point: () => (d.points.some((p) => p.id === id) ? this.pos(id) : null),
+      link: () => middle(d.links.find((l) => l.id === id)),
+      spring: () => middle(d.springs.find((s) => s.id === id)),
+      gear: centre,
+      lever: centre,
+      pid: centre,
+      chip: () => mapNullable(d.chips?.find((c) => c.id === id), (c) => chipPlace(d, c, this.pose)),
+      wire: () => mapNullable(d.wires?.find((w) => w.id === id), (w) => this.wireMiddle(w)),
+    };
+    return places[kind]();
+  }
+
+  private wireMiddle(w: DWire): Vec | null {
+    const ends = wireEnds(this.app.doc.design, w, this.pose);
+    return ends && wirePoints(ends[0], ends[1], w.length, 2)[1];
   }
 
   /** World position of the point at offset (u, v) in a gear's frame. */

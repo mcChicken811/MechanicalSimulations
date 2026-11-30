@@ -108,7 +108,10 @@ export interface DesignDocumentApp {
 export class DesignDocument {
   unsaved: boolean;
   design: Design; // first visit: the Strandbeest leg
-  private readonly undoStack: Design[] = [];
+  private readonly undoStack: { design: Design; drawing: number }[] = [];
+  /** Which drawing this is: another once one is opened in its place (an example, a project, Clear), the same again with Undo. Parts' numbers mean nothing from one to another. */
+  drawing = 0;
+  private drawings = 0;
   /** While a number box is dragged: whether the drag has taken its one undo step yet (null: no drag). */
   private scrubUndo: boolean | null = null;
   /** A title for files: the example it came from, else "linkage". */
@@ -136,10 +139,16 @@ export class DesignDocument {
     }
   }
 
+  /** Open another drawing in this one's place. */
+  open(d: Design) {
+    this.design = d;
+    this.drawing = ++this.drawings;
+  }
+
   pushUndo() {
     if (this.scrubUndo === true) return; // the rest of a drag on a number box: one undo step for it all
     if (this.scrubUndo === false) this.scrubUndo = true;
-    this.undoStack.push(cloneDesign(this.persistable()));
+    this.undoStack.push({ design: cloneDesign(this.persistable()), drawing: this.drawing });
     if (this.undoStack.length > 200) this.undoStack.shift();
   }
 
@@ -164,7 +173,10 @@ export class DesignDocument {
 
   /** The design before the last edit, taken off the undo stack (null: nothing to undo). */
   popUndo(): Design | null {
-    return this.undoStack.pop() ?? null;
+    const before = this.undoStack.pop();
+    if (!before) return null;
+    this.drawing = before.drawing;
+    return before.design;
   }
 
   /** A number box is being dragged: the drag takes one undo step, however many changes it makes. */

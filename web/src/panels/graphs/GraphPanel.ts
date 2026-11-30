@@ -84,6 +84,8 @@ export interface GraphPanelApp extends CanvasPanelApp {
   readonly esc: (t: string) => string;
   readonly history: History;
   readonly partTitle: (kind: string, id: number) => string;
+  /** Where a part is now (world), or null if it is not in the drawing. */
+  readonly placeOf: (kind: Exclude<GraphKind, 'system'>, id: number) => Vec | null;
   readonly plotter: Plotter;
   /** The simulator the record is of: the run's, or after it the last run's. */
   readonly sim: Simulator | null;
@@ -124,8 +126,6 @@ export class GraphPanel extends CanvasPanel {
   readonly canvas: HTMLCanvasElement;
   /** The graph shown. */
   current: GraphState | null = null;
-  /** Why the mechanism is no longer the one its record is of (its stamp's words), or null while it is. */
-  stale: string | null = null;
   /** A 3D phase plot being turned by dragging. */
   private phaseDrag: { x: number; y: number; yaw: number; pitch: number } | null = null;
 
@@ -134,7 +134,7 @@ export class GraphPanel extends CanvasPanel {
     at: Vec,
   ) {
     super(app, at, { className: 'graph-panel', info: '<span class="g-now"></span>' });
-    this.body.innerHTML = '<canvas></canvas><div class="g-stamp" hidden>Deprecated</div><div class="g-wait muted" hidden></div>';
+    this.body.innerHTML = '<canvas></canvas><div class="g-wait muted" hidden></div>';
     this.canvas = this.body.querySelector('canvas')!;
     this.canvas.addEventListener('wheel', (e) => this.wheel(e), { passive: false });
     this.canvas.addEventListener('pointerdown', (e) => this.pressPlot(e));
@@ -253,14 +253,10 @@ export class GraphPanel extends CanvasPanel {
     for (const x of this.series()) x.vals.splice(0, Math.min(drop, x.vals.length));
   }
 
-  /** Mark the record it shows as no longer fitting the mechanism (why), or as fitting it (null). */
-  setStale(why: string | null) {
-    if (why === this.stale) return;
-    this.stale = why;
-    const stamp = this.body.querySelector<HTMLElement>('.g-stamp')!;
-    stamp.hidden = why === null;
-    stamp.title = why ?? '';
-    this.el.classList.toggle('stale', why !== null);
+  /** It is linked to the parts it graphs. */
+  override targets(): Vec[] {
+    const parts = new Map(this.series().map((x) => [`${x.kind}:${x.id}`, x]));
+    return [...parts.values()].map((x) => (x.kind === 'system' ? null : this.app.placeOf(x.kind, x.id))).filter((v) => v !== null);
   }
 
   /** Its canvas drawn at a resolution that follows its scale, so it stays sharp zoomed in. */

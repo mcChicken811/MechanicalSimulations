@@ -80,7 +80,7 @@ export function enableScrubbing(root: HTMLElement, hooks: ScrubHooks = {}) {
     const step = parseFloat(el.step);
     s = {
       id: el.id,
-      root,
+      root: el.closest<HTMLElement>('.inspector-body') ?? root, // (each inspector has boxes of the same ids)
       startX: e.clientX,
       lastX: e.clientX,
       start: el.value,

@@ -27,6 +27,9 @@ Contents: [At a glance](#at-a-glance) · [Key findings](#key-findings) · [Bugs 
 
 Research conclusions, measurements, and things learned about the physics or the platform that shaped the design.
 
+**29 Nov · A second inspector is the first, given another selection**
+- Every inspector section writes into `app.inspectorEl` and reads `app.selModel.current`, so a pinned inspector needs no section of its own: an `Inspector` on an object inheriting the app, with those two its own. What broke was what assumed one inspector on the page: a dragged number box was found again by its id anywhere (dragging one part's mass would have changed another's); a press on a quantity selected its panel, taking the selection from the graph it was for; a panel drawn again under a press lost the click; a box losing the keyboard as its panel was frozen changed a part of a drawing no longer open, and took an undo step in the new one. Each has a test that fails without its guard.
+
 **29 Nov · Keep the run, not the graphs**
 - Saving each graph's values (tried first) put the cost on the save: a joint force takes a solve per frame, about 38 ms for the hand, so four of its graphs just opened over 40 s kept 64 to 103 of 2,400 frames in the 2 s allowed. Saving the run's frames and working the graphs out as they are looked at keeps every frame: saves of 40 s take 27 ms (Strandbeest leg, hand) to 80 ms (Tower Bridge), files of 0.5 to 1.2 MB; the full 20,000 frames 86 and 193 ms in Node, 4.7 and 9.0 MB. Opening one held the page 101 ms at most.
 - Several graphs each solving a frame's force took the paused hand from 60 to 6 frames a second; a panel's turn a frame, 19 or 20.
@@ -401,6 +404,11 @@ Each bug with its symptom, its cause and the fix.
 ## Change log
 
 ### Saturday 29 November: chips and training
+
+**22:38 · The equations, the status bar and inspectors pinned on the drawing; links from inspectors and graphs to their parts** → [docs/project-description.md](project-description.md#building-a-mechanism), [docs/code-structure.md](code-structure.md#panels-in-the-drawing)
+- Asked: the equations of motion pinnable as a canvas panel, the side panel not showing meanwhile and back when it is closed; the same for the bottom data panel (the status bar); an inspector pinnable for its part, the side inspector staying, deprecated on the part's removal; a dashed link from it to the part, and from graphs.
+- `PinnablePanel` moves a side panel's contents to the drawing and back (`#status` is now inside `#status-bar`, which has its pin); `PinnedInspectors`, each an `Inspector` of its own. `CanvasPanel` has the stamp (from the graphs) and `targets()`, several links; `PartLocator.place`. `DesignDocument.open` tells one drawing from another, so a pinned part is not mistaken for one with its number.
+- Tests: `PinnedInspectors.test.ts`, `pins.spec.ts`; `eomPanel.test.ts` given 30 s (5 s was not enough under coverage). A full CRAP run, as 2,256 lines had changed since the last: none of 5,508 functions above 10, 94 % of statements run. 528 unit, 114 in the browser.
 
 **22:00 · The run saved in projects, and its graphs worked out from it** → [docs/project-description.md](project-description.md#building-a-mechanism), [docs/code-structure.md](code-structure.md#panels-in-the-drawing)
 - Asked: the graphs' history saved; then, in place of each graph's values (built first, not committed), the simulation's data saved and the graphs reconstructed from it, for performance, minding bars that break.

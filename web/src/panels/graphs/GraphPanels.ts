@@ -27,8 +27,8 @@ import type { SavedGraph } from './savedGraphs';
 export interface GraphPanelsApp extends GraphPanelApp {
   readonly layer: CanvasPanels;
   readonly friction: FrictionSettings;
-  readonly inspectorEl: HTMLDivElement;
-  readonly measureView: { kind: 'point' | 'link' | 'gear' | 'spring'; id: number; measures: Measure[]; sig: string } | null;
+  /** The measurements shown (the inspector's, and those pinned), each with the element they are in. */
+  readonly measureViews: () => { el: HTMLElement; view: { kind: GraphKind; id: number } }[];
   readonly sfx: (c: Cue) => void;
   readonly notify: (text: string) => void;
   /** A part's quantity in the mechanism the record is of; null if it has no such part or quantity. */
@@ -127,10 +127,9 @@ export class GraphPanels {
     return this.panels.some((p) => p.isGraphed(kind, id, key));
   }
 
-  /** Highlight the graphed quantities in the inspector. */
+  /** Highlight the graphed quantities in the inspectors. */
   markGraphed() {
-    const mv = this.app.measureView;
-    this.app.inspectorEl.querySelectorAll<HTMLElement>('.m-row').forEach((b) => b.classList.toggle('on', !!mv && this.isGraphed(mv.kind, mv.id, b.dataset.key!)));
+    for (const { el, view } of this.app.measureViews()) el.querySelectorAll<HTMLElement>('.m-row').forEach((b) => b.classList.toggle('on', this.isGraphed(view.kind, view.id, b.dataset.key!)));
   }
 
   /** A run started: its record replaces the last; each graph's quantities are worked out afresh, and a graph whose part is gone closes. */

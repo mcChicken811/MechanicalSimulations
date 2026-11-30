@@ -22,7 +22,6 @@ import type { GroundEditor } from '../tools/GroundEditor';
 import type { InitialStateTool } from '../tools/InitialStateTool';
 import type { PartEditor } from '../tools/PartEditor';
 import type { PartLocator } from '../tools/PartLocator';
-import type { PidControllers } from '../tools/PidControllers';
 import type { RunTool } from '../tools/RunTool';
 import type { SelectTool } from '../tools/SelectTool';
 import type { Snapper } from '../tools/Snapper';
@@ -48,6 +47,8 @@ export interface FrameLoopApp {
   readonly chips: ChipSession;
   /** The chips' program windows, placed in the drawing each frame. */
   readonly canvasPanels: { place(): void };
+  /** The inspectors pinned on the drawing. */
+  readonly pins: { update(): void };
   readonly bgBlock: BackgroundBlock;
   readonly bgGL: GLPainter | null;
   readonly constrainTool: ConstrainTool;
@@ -63,11 +64,9 @@ export interface FrameLoopApp {
   readonly groundEd: GroundEditor;
   readonly history: History;
   readonly initialTool: InitialStateTool;
-  readonly inspectorEl: HTMLDivElement;
   readonly inspectorView: Inspector;
   readonly jointTrail: JointTrail;
   readonly locate: PartLocator;
-  readonly pids: PidControllers;
   readonly recordState: () => void;
   readonly runTool: RunTool;
   readonly selModel: SelectionModel;
@@ -179,7 +178,7 @@ export class FrameLoop {
     this.app.toolCtl.updateCursor(); // (parts move under a still pointer)
   }
 
-  /** What moves on each frame: the run, its record and breaks, the view following it, the sounds, the measures, setting the initial state, a PID controller's live line, the graphs. */
+  /** What moves on each frame: the run, its record and breaks, the view following it, the sounds, the measures, setting the initial state, a PID controller's live line, the pinned inspectors, the graphs. */
   private stepFrame(dt: number) {
     const target = this.app.jointTrail.target();
     if (target !== this.app.jointTrail.path.id) this.app.jointTrail.reset(target);
@@ -190,6 +189,7 @@ export class FrameLoop {
     this.app.sound.ambient(this.app.bgBlock.backgroundHeard() ? this.app.bgBlock.backdrop.soundscape : null);
     if (sim) this.measuring();
     else if (this.app.initialTool.active) this.app.initialTool.step(dt);
+    this.app.pins.update();
     this.app.graphs.update(); // (after the run too: they show its record)
   }
 
@@ -204,13 +204,7 @@ export class FrameLoop {
   /** While there is a run: the inspector's measures and a PID controller's live line. */
   private measuring() {
     this.app.inspectorView.updateMeasures();
-    if (this.app.selModel.current?.kind === 'pid') this.pidLiveLine(this.app.selModel.current.id);
-  }
-
-  private pidLiveLine(gear: number) {
-    const live = this.app.inspectorEl.querySelector('#i-plive');
-    const g = this.app.doc.design.gears.find((x) => x.id === gear);
-    if (live && g?.motor?.pid) live.textContent = this.app.pids.liveText(g);
+    this.app.inspectorView.live();
   }
 
   /**

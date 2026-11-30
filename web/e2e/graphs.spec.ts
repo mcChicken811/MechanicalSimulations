@@ -100,7 +100,7 @@ test('graph panels in the drawing: several at once, phase plots into the selecte
   const [bar1, bar2] = await lab(page, (l) => [l.design.links[l.design.links.length - 1].id, l.design.links[l.design.links.length - 3].id]);
   const rows = page.locator('#inspector .m-row:not(.m-beam)');
   const panels = page.locator('.graph-panel');
-  const stamps = page.locator('.graph-panel .g-stamp:visible');
+  const stamps = page.locator('.graph-panel .cp-stamp:visible');
   // a quantity clicked with no graph panel selected: a new one, selected; shift-clicked: into its phase plot
   await page.mouse.click(...(await barMid(page, bar1)));
   await rows.nth(0).dispatchEvent('click');
@@ -138,7 +138,7 @@ test('graph panels in the drawing: several at once, phase plots into the selecte
   await page.mouse.move(joint[0] + 30, joint[1] + 10, { steps: 5 });
   await page.mouse.up();
   await expect(stamps).toHaveCount(2);
-  await expect(panels.first().locator('.g-stamp')).toHaveAttribute('title', /mechanism has changed/);
+  await expect(panels.first().locator('.cp-stamp')).toHaveAttribute('title', /mechanism has changed/);
   await expect(panels.first().locator('.g-now')).not.toHaveText('');
   // undone: the record fits again
   await page.getByRole('button', { name: 'Undo' }).dispatchEvent('click'); // (pressed itself: the side bar may have slid away)
@@ -146,8 +146,8 @@ test('graph panels in the drawing: several at once, phase plots into the selecte
   // the second graph's bar deleted: it says so; the first, that the mechanism changed
   await page.keyboard.press('d');
   await page.mouse.click(...(await barMid(page, bar2)));
-  await expect(panels.nth(1).locator('.g-stamp')).toHaveAttribute('title', /has been removed/);
-  await expect(panels.first().locator('.g-stamp')).toHaveAttribute('title', /mechanism has changed/);
+  await expect(panels.nth(1).locator('.cp-stamp')).toHaveAttribute('title', /has been removed/);
+  await expect(panels.first().locator('.cp-stamp')).toHaveAttribute('title', /mechanism has changed/);
   // the next run: the first worked out afresh, the second closed (its bar is gone)
   await page.keyboard.press('v');
   await page.mouse.move(700, 120);
@@ -249,26 +249,26 @@ test('graph panels saved in a project with their run: places, sizes, quantities 
   await page.mouse.move(700, 120);
   await page.keyboard.press('r');
   await page.waitForTimeout(150);
-  await expect(page.locator('.graph-panel .g-stamp:visible')).toHaveCount(0);
+  await expect(page.locator('.graph-panel .cp-stamp:visible')).toHaveCount(0);
   // a setting and a mass changed: deprecated, but still the run's own (worked out with the mechanism that ran), saved and loaded so, until they are put back
   const gravity = () => page.evaluate(() => (document.querySelector('#gravity') as HTMLInputElement).click());
   await gravity();
-  await expect(panels.first().locator('.g-stamp')).toHaveAttribute('title', /settings have changed/);
+  await expect(panels.first().locator('.cp-stamp')).toHaveAttribute('title', /settings have changed/);
   await select(page, 'link', bars[0]);
   await page.locator('#i-mass').fill('7');
   await page.locator('#i-mass').dispatchEvent('change');
-  await expect(panels.first().locator('.g-stamp')).toHaveAttribute('title', /mechanism has changed/);
+  await expect(panels.first().locator('.cp-stamp')).toHaveAttribute('title', /mechanism has changed/);
   const [again] = await Promise.all([page.waitForEvent('download'), press(page, '#save-project')]);
   await load(JSON.parse(await readFile((await again.path())!, 'utf8')));
-  await expect(panels.first().locator('.g-stamp')).toHaveAttribute('title', /mechanism has changed/);
+  await expect(panels.first().locator('.cp-stamp')).toHaveAttribute('title', /mechanism has changed/);
   const stamped = await shows();
   for (const i of [0, 2]) expect(stamped[i]).toEqual(plots[i]);
   await select(page, 'link', bars[0]);
   await page.locator('#i-mass').fill(String(file.design.links[0].mass));
   await page.locator('#i-mass').dispatchEvent('change');
-  await expect(panels.first().locator('.g-stamp')).toHaveAttribute('title', /settings have changed/);
+  await expect(panels.first().locator('.cp-stamp')).toHaveAttribute('title', /settings have changed/);
   await gravity();
-  await expect(page.locator('.graph-panel .g-stamp:visible')).toHaveCount(0);
+  await expect(page.locator('.graph-panel .cp-stamp:visible')).toHaveCount(0);
   // with no run in the file (an earlier version's), or one that cannot be used, they wait for a run, then fill
   await load({ ...file, run: { ...file.run, coords: ['x9'] } });
   await expect(page.locator('#hint')).toContainText('Its last run could not be read');
@@ -288,10 +288,10 @@ test('graph panels saved in a project with their run: places, sizes, quantities 
   await page.keyboard.press('r');
   // a settings change stamps them, and R while editing leaves the stamp
   await page.evaluate(() => (document.querySelector('#gravity') as HTMLInputElement).click());
-  await expect(panels.first().locator('.g-stamp')).toBeVisible();
+  await expect(panels.first().locator('.cp-stamp')).toBeVisible();
   await page.keyboard.press('r');
   await page.waitForTimeout(150);
-  await expect(panels.first().locator('.g-stamp')).toBeVisible();
+  await expect(panels.first().locator('.cp-stamp')).toBeVisible();
   // a graph of a part the drawing has not, left out; a project without graphs has none
   await load({ ...file, graphs: [{ ...file.graphs[0], series: [{ ...file.graphs[0].series[0], id: 9999 }] }, file.graphs[0], 'x'] });
   await expect(panels).toHaveCount(1);
@@ -356,7 +356,7 @@ test('bars breaking: a graph follows its piece, and the run is saved and shown w
   expect(parseFloat((await panels.locator('.g-now').textContent())!)).toBeCloseTo(middle, 2);
   const now = await panels.locator('.g-now').textContent();
   await page.keyboard.press('r');
-  await expect(panels.locator('.g-stamp')).toBeVisible(); // (the bars are whole again)
+  await expect(panels.locator('.cp-stamp')).toBeVisible(); // (the bars are whole again)
   await expect(panels.locator('.g-now')).toHaveText(now!);
   const [d] = await Promise.all([page.waitForEvent('download'), press(page, '#save-project')]);
   const file = JSON.parse(await readFile((await d.path())!, 'utf8'));
@@ -367,7 +367,7 @@ test('bars breaking: a graph follows its piece, and the run is saved and shown w
   await expect(page.locator('#hint')).toContainText('Loaded project');
   expect(await lab(page, (l) => l.design.links.length)).toBe(2);
   await expect(panels.locator('.g-now')).toHaveText(now!);
-  await expect(panels.locator('.g-stamp')).toBeVisible();
+  await expect(panels.locator('.cp-stamp')).toBeVisible();
   expect(errors).toEqual([]);
 });
 

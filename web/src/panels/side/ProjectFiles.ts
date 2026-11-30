@@ -235,7 +235,7 @@ export class ProjectFiles {
     if (this.app.initialTool.active || !this.app.initialTool.menu.hidden) this.app.initialTool.cancel();
     this.app.duplicator.active = null;
     this.app.doc.pushUndo();
-    this.app.doc.design = d;
+    this.app.doc.open(d);
     this.app.doc.title = title;
     this.app.selModel.current = null;
     this.app.selModel.multi = null;

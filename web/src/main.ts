@@ -78,7 +78,10 @@ import { SoundBlock } from './panels/side/SoundBlock';
 import { SideBar } from './panels/side/SideBar';
 import { ProjectFiles } from './panels/side/ProjectFiles';
 import { PidControllers } from './tools/PidControllers';
-import { Inspector } from './panels/inspector/Inspector';
+import { Inspector, type InspectorApp } from './panels/inspector/Inspector';
+import { PinnedInspectors } from './panels/inspector/PinnedInspectors';
+import { pinButton } from './panels/canvas/pinIcon';
+import { PinnablePanel } from './panels/canvas/PinnablePanel';
 import { CommandRegistry } from './panels/CommandRegistry';
 import { JointTrail, TRAIL_SECONDS } from './app/JointTrail';
 import { CursorLayer, iconsFromToolbar } from './panels/cursor/CursorLayer';
@@ -115,7 +118,7 @@ const messages: Messages = new Messages($<HTMLDivElement>('#hint'));
 const doc: DesignDocument = new DesignDocument({
   get session() { return session; },
 });
-const inspectorView: Inspector = new Inspector({
+const inspectorApp: InspectorApp = {
   get beamAnalysis() { return beamAnalysis; },
   get bgBlock() { return bgBlock; },
   get constrainTool() { return constrainTool; },
@@ -143,11 +146,18 @@ const inspectorView: Inspector = new Inspector({
   get chips() { return chipSession; },
   get editProgram() { return (chip: number) => void programWindows.show(chip); },
   get pids() { return pids; },
+  get pins() { return pins; },
   get selModel() { return selModel; },
   get session() { return session; },
   get settings() { return settings; },
   get sfx() { return sfx; },
-});
+};
+const inspectorView: Inspector = new Inspector(inspectorApp);
+/** The inspectors, the pinned ones at the next frame. */
+function renderInspectors() {
+  inspectorView.render();
+  pins.refresh();
+}
 
 const session: SimulationSession = new SimulationSession({
   get beamAnalysis() { return beamAnalysis; },
@@ -165,7 +175,7 @@ const session: SimulationSession = new SimulationSession({
   get recordState() { return recordState; },
   get recordTrail() { return jointTrail.record.bind(jointTrail); },
   get refreshControls() { return sideBar.refreshControls.bind(sideBar); },
-  get renderInspector() { return inspectorView.render.bind(inspectorView); },
+  get renderInspector() { return renderInspectors; },
   get resetHistory() { return resetHistory; },
   get selection() { return selModel.current; },
   set selection(v) { selModel.current = v; },
@@ -188,9 +198,9 @@ const session: SimulationSession = new SimulationSession({
         buttons: [{ id: 'cancel', label: 'Not now' }, { id: 'run', label: 'Run them', primary: true }],
       })).choice === 'run';
   },
-  get consoleChanged() { return (chip: number) => { inspectorView.chipConsoleChanged(chip); programWindows.consoleChanged(chip); }; },
+  get consoleChanged() { return (chip: number) => { for (const v of [inspectorView, ...pins.views]) v.chipConsoleChanged(chip); programWindows.consoleChanged(chip); }; },
   get programStopped() { return (e: ChipError) => programWindows.stopped(e); },
-  get graphChanged() { return (chip: number) => inspectorView.chipGraphChanged(chip); },
+  get graphChanged() { return (chip: number) => { for (const v of [inspectorView, ...pins.views]) v.chipGraphChanged(chip); }; },
 });
 // The keyboard as the chips' teleop node (`/keyboard`), while a run goes and a program listens.
 const chipKeyboard = new ChipKeyboard({
@@ -212,16 +222,18 @@ session.on('started', () => {
   constrainTool.active = null;
   jointTrail.reset();
   groundEd.selected = null;
-  inspectorView.render();
+  renderInspectors();
   sideBar.refreshControls();
 });
 session.on('stopped', () => {
   graphs.runStopped(); // (they keep showing the run's record)
   inspectorView.inspectSettings = false;
+  pins.stopped();
   jointTrail.reset();
   runTool.grab = null;
   toolCtl.setTool('select'); // back to editing: with the Select tool (Reset, an example, Clear)
 });
+session.on('rebuilt', () => pins.refresh());
 session.on('rebuilt', () => graphs.rebuilt()); // (bars broke, or a setting changed)
 session.on('toggled', () => sideBar.refreshControls());
 
@@ -316,7 +328,7 @@ const toolCtl: ToolController = new ToolController({
   get pickSensorAt() { return pids.pickAt.bind(pids); },
   get pidPick() { return pids.picking; },
   get refreshControls() { return sideBar.refreshControls.bind(sideBar); },
-  get renderInspector() { return inspectorView.render.bind(inspectorView); },
+  get renderInspector() { return renderInspectors; },
   get saveProject() { return projectFiles.saveProject.bind(projectFiles); },
   get selModel() { return selModel; },
   get selectTool() { return selectTool; },
@@ -350,7 +362,7 @@ const selectTool: SelectTool = new SelectTool({
   get snapper() { return snapper; },
   get locate() { return locate; },
   get messages() { return messages; },
-  get renderInspector() { return inspectorView.render.bind(inspectorView); },
+  get renderInspector() { return renderInspectors; },
   get sfx() { return sfx; },
   get viewport() { return viewport; },
 });
@@ -366,7 +378,7 @@ const runTool: RunTool = new RunTool({
 
   get doc() { return doc; },
   get locate() { return locate; },
-  get renderInspector() { return inspectorView.render.bind(inspectorView); },
+  get renderInspector() { return renderInspectors; },
   get selModel() { return selModel; },
   get session() { return session; },
   get sfx() { return sfx; },
@@ -404,6 +416,7 @@ for (const ev of ['pointerdown', 'keydown'] as const) window.addEventListener(ev
 const frameLoop: FrameLoop = new FrameLoop({
   get chips() { return chipSession; },
   get canvasPanels() { return canvasPanels; },
+  get pins() { return pins; },
   get beamAnalysis() { return beamAnalysis; },
   get bgBlock() { return bgBlock; },
   get bgGL() { return bgGL; },
@@ -420,11 +433,9 @@ const frameLoop: FrameLoop = new FrameLoop({
   get groundEd() { return groundEd; },
   get history() { return history; },
   get initialTool() { return initialTool; },
-  get inspectorEl() { return inspectorEl; },
   get inspectorView() { return inspectorView; },
   get jointTrail() { return jointTrail; },
   get locate() { return locate; },
-  get pids() { return pids; },
   get recordState() { return recordState; },
   get runTool() { return runTool; },
   get selModel() { return selModel; },
@@ -441,13 +452,16 @@ const frameLoop: FrameLoop = new FrameLoop({
 });
 
 
-function designChanged(opts: { keepInspector?: boolean } = {}) {
+function designChanged(opts: { keepInspector?: boolean; pinned?: boolean } = {}) {
   doc.setUnsaved(true);
   groundEd.keepGroundUnder(); // the ground gives way under anything moved below it
   doc.save();
   deriver.schedule();
-  if (!opts.keepInspector) inspectorView.render();
-  else levers.render();
+  if (!opts.keepInspector) renderInspectors();
+  else {
+    levers.render();
+    if (!opts.pinned) pins.refresh(); // (a pinned one changed refreshes the others itself)
+  }
   programWindows.designChanged();
   graphs.designChanged();
 }
@@ -479,7 +493,7 @@ const editor: PartEditor = new PartEditor({
   get messages() { return messages; },
   get mouseWorld() { return toolCtl.mouseWorld; },
   get rackLine() { return drawTool.rackLine.bind(drawTool); },
-  get renderInspector() { return inspectorView.render.bind(inspectorView); },
+  get renderInspector() { return renderInspectors; },
   get selModel() { return selModel; },
   get session() { return session; },
   get setTool() { return toolCtl.setTool.bind(toolCtl); },
@@ -511,7 +525,7 @@ const groundEd: GroundEditor = new GroundEditor({
   get deriver() { return deriver; },
   get doc() { return doc; },
   get locate() { return locate; },
-  get renderInspector() { return inspectorView.render.bind(inspectorView); },
+  get renderInspector() { return renderInspectors; },
   get screenOf() { return toolCtl.screenOf.bind(toolCtl); },
   get selModel() { return selModel; },
   get session() { return session; },
@@ -627,7 +641,7 @@ const commands: CommandPalette = new CommandPalette({
   get persistable() { return doc.persistable.bind(doc); },
   get pos() { return locate.pos.bind(locate); },
   get pushUndo() { return doc.pushUndo.bind(doc); },
-  get renderInspector() { return inspectorView.render.bind(inspectorView); },
+  get renderInspector() { return renderInspectors; },
   get selection() { return selModel.current; },
   set selection(v) { selModel.current = v; },
   get selectionExists() { return selModel.exists.bind(selModel); },
@@ -667,11 +681,10 @@ const sideBar: SideBar = new SideBar({
   get messages() { return messages; },
   get pidPick() { return pids.picking; },
   get recordState() { return recordState; },
-  get renderInspector() { return inspectorView.render.bind(inspectorView); },
+  get renderInspector() { return renderInspectors; },
   get selModel() { return selModel; },
   get session() { return session; },
   get sfx() { return sfx; },
-  get statusEl() { return statusEl; },
   get togglePlay() { return togglePlay; },
   get toolCtl() { return toolCtl; },
   get undo() { return undo; },
@@ -714,6 +727,28 @@ const programWindows: ProgramWindows = new ProgramWindows({
   get toWorld() { return (p: Vec) => toWorld(viewport.view, p); },
   get zoom() { return () => viewport.view.scale; },
 }, canvasPanels);
+const onCanvas = {
+  get toScreen() { return (v: Vec) => toScreen(viewport.view, v); },
+  get toWorld() { return (p: Vec) => toWorld(viewport.view, p); },
+  get zoom() { return () => viewport.view.scale; },
+};
+const pins: PinnedInspectors = new PinnedInspectors({
+  ...onCanvas,
+  get layer() { return canvasPanels; },
+  get doc() { return doc; },
+  get inspector() { return inspectorApp; },
+  get picked() { return () => inspectorView.render(); },
+  get placeOf() { return locate.place.bind(locate); },
+  get sfx() { return sfx; },
+});
+for (const id of ['#eom-pin', '#status-pin']) $<HTMLButtonElement>(id).outerHTML = pinButton('Pin on the drawing').replace('class="pin"', `id="${id.slice(1)}" class="pin"`);
+/** The equations of motion and the status bar, at the side or pinned on the drawing. */
+const equations: PinnablePanel = new PinnablePanel(onCanvas, canvasPanels, { title: 'Equations of motion', className: 'pinned-eom', side: $<HTMLElement>('#eom-wrap'), contents: [eomEl, $<HTMLElement>('#eom-progress')], button: $<HTMLElement>('#eom-pin'), size: [500, 420] });
+const statusPanel: PinnablePanel = new PinnablePanel(onCanvas, canvasPanels, { title: 'Status', className: 'pinned-status', side: $<HTMLElement>('#status-bar'), contents: [statusEl], button: $<HTMLElement>('#status-pin'), size: [420, 100] });
+registry.add(() => [
+  ...([['equations of motion', equations], ['status bar', statusPanel]] as const).map(([name, p]) => ({ label: p.pinned ? `Unpin the ${name}` : `Pin the ${name} on the drawing`, group: 'View', keywords: 'pin canvas panel drawing side', run: () => (p.pinned ? p.unpin() : p.pin()) })),
+  ...(selModel.current && !pins.has(selModel.current) ? [{ label: 'Pin the inspector of the selected part on the drawing', group: 'View', keywords: 'pin canvas panel', run: () => pins.pin(selModel.current!, inspectorEl.getBoundingClientRect()) }] : []),
+]);
 $<HTMLCanvasElement>('#canvas').after(canvasPanels.el); // (under the panels, over the drawing)
 $<HTMLCanvasElement>('#canvas').addEventListener('pointerdown', () => canvasPanels.select(null));
 
@@ -748,7 +783,7 @@ async function replayEpisode(source: RunSource, run: RunRecord, entry: EpisodeEn
     if (der.coords.length !== ep.frames[0]?.q.length) throw new Error(`its episode has ${ep.frames[0]?.q.length} coordinates, its design ${der.coords.length}`);
     session.stop();
     doc.pushUndo();
-    doc.design = design;
+    doc.open(design);
     doc.title = source.name;
     selModel.current = null;
     selModel.multi = null;
@@ -809,7 +844,7 @@ async function adoptRunDesign(source: RunSource): Promise<Design> {
   const design = normaliseDesign(cloneDesign(pkg.design));
   if (!design) throw new Error('its run’s package holds no design');
   doc.pushUndo();
-  doc.design = design;
+  doc.open(design);
   doc.title = source.name;
   viewport.fitReach();
   return design;
@@ -840,7 +875,7 @@ function openPreset(i: number) {
   if (initialTool.active || !initialTool.menu.hidden) initialTool.cancel();
   doc.pushUndo();
   sfx('preset');
-  doc.design = p.build();
+  doc.open(p.build());
   chipSession.trust.trust(...(doc.design.chips ?? []).map((c) => c.program)); // (the examples' programs are the app's own)
   doc.title = p.name.split(/[:(]/)[0].trim(); // files saved from it are named after it
   selModel.current = null;
@@ -902,7 +937,7 @@ const levers: LeverDock = new LeverDock({
   get multi() { return selModel.multi; },
   set multi(v) { selModel.multi = v; },
   get pushUndo() { return doc.pushUndo.bind(doc); },
-  get renderInspector() { return inspectorView.render.bind(inspectorView); },
+  get renderInspector() { return renderInspectors; },
   get saveSoon() { return doc.saveSoon.bind(doc); },
   get scheduleDerive() { return deriver.schedule.bind(deriver); },
   get selection() { return selModel.current; },
@@ -932,12 +967,16 @@ function resetHistory() {
 function recordState() {
   if (session.sim) history.record(session.sim);
 }
+/** The inspector measuring the selected part: the side one, or the part's pinned one. */
+function measuring(): Inspector {
+  return pins.viewOf(selModel.current) ?? inspectorView;
+}
 const forceAnalysis: ForceAnalysis = new ForceAnalysis({
   get design() { return session.record?.design ?? doc.design; }, // (what ran, not what it has been edited to since)
   get friction() { return session.record?.friction ?? friction; },
   get history() { return history; },
-  get inspectSettings() { return inspectorView.inspectSettings; },
-  get measureView() { return inspectorView.measureView; },
+  get inspectSettings() { return measuring().inspectSettings; },
+  get measureView() { return measuring().measureView; },
   get sim() { return session.record?.sim ?? null; },
 });
 const beamAnalysis: BeamAnalysis = new BeamAnalysis({
@@ -945,8 +984,8 @@ const beamAnalysis: BeamAnalysis = new BeamAnalysis({
   get forceAnalysis() { return forceAnalysis; },
   get graphs() { return graphs; },
   get history() { return history; },
-  get inspectorMeasure() { return inspectorView.renderMeasure.bind(inspectorView); },
-  get measureView() { return inspectorView.measureView; },
+  get inspectorMeasure() { return renderInspectors; },
+  get measureView() { return inspectorView.measureView ?? pins.measureViews()[0]?.view ?? null; },
   get record() { return session.record; },
   get sfx() { return sfx; },
   get sim() { return session.sim; },
@@ -960,10 +999,10 @@ const graphs: GraphPanels = new GraphPanels({
   get esc() { return esc; },
   get friction() { return session.record?.friction ?? friction; },
   get history() { return history; },
-  get inspectorEl() { return inspectorEl; },
   get layer() { return canvasPanels; },
-  get measureView() { return inspectorView.measureView; },
+  get measureViews() { return () => [...(inspectorView.measureView ? [{ el: inspectorEl, view: inspectorView.measureView }] : []), ...pins.measureViews()]; },
   get notify() { return (text: string) => messages.notify(text); },
+  get placeOf() { return locate.place.bind(locate); },
   get partTitle() { return inspectorView.partTitle.bind(inspectorView); },
   get plotter() { return plotter; },
   get sfx() { return sfx; },
@@ -1045,7 +1084,7 @@ Object.assign(window, {
     loadDesign: (d: Design, scale = 200) => {
       session.stop();
       doc.pushUndo();
-      doc.design = cloneDesign(d);
+      doc.open(cloneDesign(d));
       selModel.current = null;
       selModel.multi = null;
       designChanged();

@@ -62,7 +62,6 @@ export interface SideBarApp {
   readonly selModel: SelectionModel;
   readonly session: SimulationSession;
   readonly sfx: (c: Cue) => void;
-  readonly statusEl: HTMLDivElement;
   readonly togglePlay: () => void;
   readonly toolCtl: ToolController;
   readonly undo: () => void;
@@ -139,7 +138,7 @@ export class SideBar {
     this.clearBtn.addEventListener('click', () => {
       this.app.session.stop();
       this.app.doc.pushUndo();
-      this.app.doc.design = emptyDesign();
+      this.app.doc.open(emptyDesign());
       this.app.selModel.current = null;
       this.app.selModel.multi = null;
       this.app.constrainTool.active = null;
@@ -164,7 +163,7 @@ export class SideBar {
     autoHide($<HTMLElement>('#toolbar'), 'left', { timing: learned('side-bar') });
     autoHide($<HTMLElement>('#levers'), 'bottom', { part: 'span', timing: learned('levers') }); // the lever dock: down, off the bottom edge alongside it
     // the status bar (down, off the bottom edge) and the inspector (the bottom of the right edge)
-    autoHide(this.app.statusEl, 'bottom');
+    autoHide($<HTMLElement>('#status-bar'), 'bottom');
     this.app.inspectorPanel = autoHide(this.app.inspectorEl, 'right', { part: 'end', timing: learned('inspector', { min: 3 }) });
     this.hints = {
       select: 'Drag joints to reshape (hold Alt / Option to move on the grid), or drag on empty space to box-select. Ctrl/⌘+D duplicates; Ctrl/⌘+C and V copy and paste.',
@@ -313,7 +312,7 @@ export class SideBar {
         if (usable(b)) out.push({ label: textOf(b), group, hint: hint || undefined, keywords: b.title, run: () => b.click() });
       }
       const eom = $<HTMLButtonElement>('#eom-toggle');
-      out.push({ label: `Equations panel: ${eom.textContent === '–' ? 'collapse' : 'expand'}`, group: 'View', run: () => eom.click() });
+      if (!this.eomWrap.hidden) out.push({ label: `Equations panel: ${eom.textContent === '–' ? 'collapse' : 'expand'}`, group: 'View', run: () => eom.click() });
     return out;
   }
 }

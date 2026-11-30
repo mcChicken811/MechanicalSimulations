@@ -9,7 +9,8 @@
  * stacks them.
  *
  * What it holds goes in `body`; `info` (beside the title) and `buttons` (before ⤢ ×) are the
- * kind's own. A kind overrides `folded`, `zoomed` and `target` to follow those.
+ * kind's own. A kind overrides `folded`, `zoomed` and `targets` to follow those. Stamped
+ * (`setStale`), it is deprecated: what it shows is no longer of the drawing.
  *
  * @module
  */
@@ -66,6 +67,8 @@ export class CanvasPanel {
   detail: Detail = 'full';
   /** Its size as laid out (px, before its scale), kept by a ResizeObserver so placing it never reads the layout. */
   size: Vec = [0, 0];
+  /** Why it is deprecated (its stamp's tooltip), or null while it is not. */
+  stale: string | null = null;
   /** While enlarged, where it was and how big, to put it back. */
   private before: { at: Vec; openedAt: number; width: string; height: string } | null = null;
   /** Called on every press in the panel (bring it forward and select it; set by `CanvasPanels`). */
@@ -94,7 +97,8 @@ export class CanvasPanel {
     this.body = this.el.querySelector('.cp-body')!;
     this.el.querySelector('.cp-big')!.addEventListener('click', () => this.enlarge(!this.before));
     this.el.querySelector('.cp-close')!.addEventListener('click', () => this.onClose?.());
-    this.el.addEventListener('pointerdown', () => this.activate(this), { capture: true });
+    // (a quantity pressed, in an inspector or the status bar, goes to the graph selected: it stays so)
+    this.el.addEventListener('pointerdown', (e) => (e.target as Element).closest('.m-row, [data-q]') || this.activate(this), { capture: true });
     this.el.addEventListener('pointerdown', (e) => this.press(e));
     this.resize.observe(this.el);
   }
@@ -118,9 +122,25 @@ export class CanvasPanel {
   /** The view zoomed: a kind whose content needs the scale (`scale()`) follows it. */
   zoomed() {}
 
-  /** A point of the world it points at (its chip), or null for none. */
-  target(): Vec | null {
-    return null;
+  /** The points of the world it is linked to (its chip, its part). */
+  targets(): Vec[] {
+    return [];
+  }
+
+  /** Stamp it deprecated (why), or not (null). */
+  setStale(why: string | null) {
+    if (why === this.stale) return;
+    this.stale = why;
+    let stamp = this.body.querySelector<HTMLElement>(':scope > .cp-stamp');
+    if (!stamp) {
+      stamp = document.createElement('div');
+      stamp.className = 'cp-stamp';
+      stamp.textContent = 'Deprecated';
+      this.body.append(stamp);
+    }
+    stamp.hidden = why === null;
+    stamp.title = why ?? '';
+    this.el.classList.toggle('stale', why !== null);
   }
 
   /** How much it is scaled for the zoom now: 1 at the zoom it opened (or was enlarged) at. */

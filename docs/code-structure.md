@@ -1,6 +1,6 @@
 # Code structure
 
-How the whole project fits together: the web app (`web/src/`), the app without the page (`web/src/headless/`), the chips' program runtimes, the training server and trainer (`python/`) and the C++ engine (`cpp/`). Diagrams first, then a reference of every module with its job. It reflects the code as of 29 November 2026: 191 modules in `web/src/` (about 36,000 lines), 63 unit-test files and 8 browser-test files, the Python package and the C++ engine.
+How the whole project fits together: the web app (`web/src/`), the app without the page (`web/src/headless/`), the chips' program runtimes, the training server and trainer (`python/`) and the C++ engine (`cpp/`). Diagrams first, then a reference of every module with its job. It reflects the code as of 29 November 2026: 194 modules in `web/src/` (about 36,000 lines), 64 unit-test files and 9 browser-test files, the Python package and the C++ engine.
 
 The diagrams are written in Mermaid, which GitHub renders. In VS Code they need a Mermaid preview extension.
 
@@ -284,7 +284,7 @@ The tools share `PartLocator` (where parts are, and which is under the mouse), `
 
 ## Panels in the drawing
 
-The chips' program windows and the graphs are `CanvasPanel`s: panels that are part of the drawing. One layer, `CanvasPanels`, places them every frame and keeps which one is selected; their owners open and close them.
+The chips' program windows, the graphs, and what is pinned (inspectors, the equations, the status bar) are `CanvasPanel`s: panels that are part of the drawing. One layer, `CanvasPanels`, places them every frame and keeps which one is selected; their owners open and close them.
 
 ```mermaid
 flowchart LR
@@ -292,7 +292,10 @@ flowchart LR
   layer --> panel["<b>CanvasPanel</b><br/>title bar: drag / click to collapse,<br/>⤢ enlarge, ×; title drawn small"]
   panel --> pw["ProgramWindow<br/>(editor, console)"]
   panel --> gp["GraphPanel<br/>(one graph, its mouse, stamp)"]
+  panel --> pi["PinnedInspector<br/>(an Inspector of its own)"]
   pws["ProgramWindows<br/>one per chip"] -- "add / remove" --> layer
+  pins["PinnedInspectors<br/>one per part"] -- "add / remove" --> layer
+  pp["PinnablePanel<br/>equations, status bar"] -- "moves the side panel's contents<br/>into one and back" --> layer
   gps["GraphPanels"] -- "add / remove;<br/>the selected one" --> layer
   ins["Inspector · StatusBar ·<br/>BeamAnalysis · partCommands"] -- "open, addSeries, openBeam:<br/>the selected graph or a new one" --> gps
   hist["History<br/>(kept after the run)"] -- "cleared, trimmed" --> gps
@@ -302,7 +305,10 @@ flowchart LR
 ```
 
 - **A panel's place:** its corner is a point of the world; it is drawn at `--k`, the zoom now over the zoom it opened (or was enlarged) at, so it opens at its CSS size. `detailAt(k)`: everything from 0.6, its title from 0.25, blank below. The layer writes only what changed and never reads the layout.
-- **The selected panel** is the last pressed or opened (outlined); `GraphPanels` sends a clicked quantity to the selected graph panel, or opens a new one when the selected panel is not a graph.
+- **Links:** `targets()` are the world points a panel is linked to (its chip; its part; the parts it graphs), from `PartLocator.place`.
+- **Pinned inspectors:** each is an `Inspector` given the app with its own `inspectorEl` and a `selModel` whose `current` is its part (`Object.create` over the app's), so every section works in it as it is; a part picked in one goes to the real selection. It is drawn again at the next frame after a change, once no press or typing in it is under way. Boxes of the same id are told apart by `.inspector-body` (`ui/scrub`).
+- **The same part?** `PartWatch` says whether a pinned part is gone: its own data is not in the drawing, another has taken its number (it comes back only as it was), or `DesignDocument.drawing` is another (`open` makes a new one, Undo goes back to the old).
+- **The selected panel** is the last pressed or opened (outlined; a press on a quantity, `.m-row` or `[data-q]`, leaves it); `GraphPanels` sends a clicked quantity to the selected graph panel, or opens a new one when the selected panel is not a graph.
 - **The record:** `SimulationSession.record` says what `History`'s frames are of: the simulator, the design it simulated and its friction. During a run they are the run's own; `stop` keeps the simulator with *copies* of the design (broken bars and all) and the friction until the next `start`. `ForceAnalysis`, `BeamAnalysis.now` and the graphs go by it, never by the drawing, so edits after a run do not reach its graphs. `GraphPanels` compares the design (as JSON, without dimensions, an empty list the same as none) after each edit and the settings every frame with those the run ended with, and stamps a graph that no longer fits. A `stop` while editing notes nothing. On `rebuilt` (bars broke, a setting changed) the quantities are found again, as a measure keeps its part's joints and mass.
 - **In a project:** only the run is saved, never what a graph shows of it; the graphs work it out again.
 
@@ -353,7 +359,7 @@ Sizes are lines of code.
 
 | Module | Lines | Role |
 |---|---:|---|
-| `DesignDocument.ts` | 178 | The design as a document: kept in the browser, brought up to date when read (`normaliseDesign`), its undo history, whether it is saved, its title |
+| `DesignDocument.ts` | 190 | The design as a document: kept in the browser, brought up to date when read (`normaliseDesign`), its undo history, whether it is saved, its title |
 | `SimulationSession.ts` | 430 | A run: start, play and pause, step in real time through its step gate (the chips' ticks), or replay a recorded episode in its place; rebuild on a setting change, break bars and carry on, stop (keeping `record`, what the frames are of, until the next start); its events. The run's setup is its `RunCore` |
 | `ChipSession.ts`, `ChipKeyboard.ts` | 285, 78 | The page's side of the chips: compiles their programs, makes the run's `ChipBank` with each chip on the runtime for its kind (policies in TypeScript, Python in the worker) and puts it in as the step gate, follows rebuilds; asks before running programs that came in a file; whether a program listens to the keyboard, and the keys for the run's chips; each chip's ROS graph as its program reports it (a policy's made here: one node); each chip's console; telling the cursor when the run starts and stops waiting for the chips' Python to load (not while asking whether to run a file's programs); what happens (snapped wires, errors with their line, a stuck program pausing the run), the status lights and the chips' real-time factor. `ChipKeyboard`: the keyboard as the chips' teleop node (see [Input](#input)); a key still held when the page loses the keyboard is released |
 | `ReplayDriver.ts` | 57 | Replaying a recorded episode: the simulator set to the recorded state (between ticks, linearly, for drawing), each frame recorded as it passes |
@@ -364,7 +370,7 @@ Sizes are lines of code.
 | `Viewport.ts` | 119 | The view's scale and origin, the window's size, fitting (or fitting what a mechanism can reach) and following |
 | `SelectionModel.ts` | 35 | The selected part, the hover, the parts chosen together, the clipboard |
 | `JointTrail.ts` | 73 | The selected joint's path while it runs |
-| `FrameLoop.ts` | 320 | The frame loop and the scene it draws |
+| `FrameLoop.ts` | 314 | The frame loop and the scene it draws |
 | `FrameClock.ts` | 95 | The time each frame stands for: whole refresh periods, locked to the clock |
 | `savedRun.ts` | 195 | `RunRecord`, what History's frames are of; a run's record packed into a project (`packRun`), read back with every part checked (`readRun`), and its simulator rebuilt from the design that ran, refused if its joints would be elsewhere (`rebuildRun`) |
 
@@ -389,7 +395,7 @@ Sizes are lines of code.
 | `PidControllers.ts` | 160 | Choosing a controller's sensor; the live text the inspector shows (the specs the simulator runs are `mechanics/run/controllerSpecs`) |
 | `ChipTool.ts` | 56 | Putting a chip on the body clicked (a bar, gear, wheel, propeller, motor housing) or on the ground |
 | `WireTool.ts` | 201 | Running wires from a chip to a motor, a PID controller or a part to sense; one driver per motor and per controller |
-| `PartLocator.ts` | 312 | Where parts are now (and the pose chips are placed at), and hit testing, chips and wires included |
+| `PartLocator.ts` | 341 | Where parts are now (and the pose chips are placed at), and hit testing, chips and wires included |
 | `PartEditor.ts` | 281 | Edits the tools share: joints, removing parts, rack meshes, joins, copy, paste, delete, masses |
 | `Snapper.ts` | 60 | Grid mode (Alt / Option) and snapping |
 | `GroundEditor.ts` | 223 | The ground's waypoints and block, and the contact settings it gives the run |
@@ -398,19 +404,21 @@ Sizes are lines of code.
 
 | Module | Lines | Role |
 |---|---:|---|
-| `inspector/Inspector.ts` | 559 | Which section shows; a lever's, PID controller's and propeller's inspector; the measurements while it runs |
+| `inspector/Inspector.ts` | 605 | Which section shows; a lever's, PID controller's and propeller's inspector; the measurements while it runs |
 | `inspector/JointSection.ts`, `BarSection.ts`, `SpringSection.ts`, `GearSection.ts`, `GroundSection.ts`, `GroupSection.ts`, `ChipSection.ts`, `WireSection.ts` | 38–223 | A section of the inspector per kind of part (a chip's with its program: new, upload, download, files, parameters, its ROS graph while it runs, console; and its wires; a wire's with its name and length) |
 | `inspector/rosGraph.ts` | 173 | A chip's ROS graph as SVG, as `rqt_graph` draws one: nodes as ovals, topics as boxes, arrows publisher → topic → subscriber; in layers top to bottom (what comes in, each node below what it reads, the commands last; cycles allowed), each layer ordered to cross less and wrapped to the width; each wire's topic with what it comes from or goes to, a snapped one broken, an unused one faint |
 | `program/BlockEditorView.ts` | 101 | The block editor (Blockly, `zelos`): the toolbox, the chip's wires in its dropdowns, the page's colours, the failed block marked; the window's CSS scale undone on Blockly's element (Blockly reads pointer moves as its own pixels) and given to Blockly as its zoom instead (`setScale`), its toolbox zoomed by it |
-| `program/ProgramWindows.ts`, `program/ProgramWindow.ts` | 75, 189 | The chips' program windows, one per chip, on the layer of canvas panels (see [Panels in the drawing](#panels-in-the-drawing)): opened beside their chip at 560 × 440 px, pointing at it; edits committed (one undo step) on Ctrl/⌘+S, on leaving it, on collapsing it and on closing; the line or block where the program stopped; following undo |
-| `canvas/CanvasPanel.ts`, `canvas/CanvasPanels.ts` | 221, 116 | `CanvasPanel`, a panel in the drawing: its corner a point of the world, drawn at the zoom now over the zoom it opened at; drawn small, only its title (`detailAt`: below 0.6), then nothing (below 0.25), its size kept; its title bar (all of it, collapsed or drawn small) dragged past 0.3 cm to move it, clicked to collapse it or open it out; resized from its corner; ⤢ enlarged in the middle of the screen at its own scale, ⤡ back; × closed. `CanvasPanels`, their layer: placed and scaled every frame, each pointing at its target, one selected (outlined), none after a press on the drawing |
+| `program/ProgramWindows.ts`, `program/ProgramWindow.ts` | 75, 190 | The chips' program windows, one per chip, on the layer of canvas panels (see [Panels in the drawing](#panels-in-the-drawing)): opened beside their chip at 560 × 440 px, pointing at it; edits committed (one undo step) on Ctrl/⌘+S, on leaving it, on collapsing it and on closing; the line or block where the program stopped; following undo |
+| `canvas/CanvasPanel.ts`, `canvas/CanvasPanels.ts` | 241, 124 | `CanvasPanel`, a panel in the drawing: its corner a point of the world, drawn at the zoom now over the zoom it opened at; drawn small, only its title (`detailAt`: below 0.6), then nothing (below 0.25), its size kept; its title bar (all of it, collapsed or drawn small) dragged past 0.3 cm to move it, clicked to collapse it or open it out; resized from its corner; ⤢ enlarged in the middle of the screen at its own scale, ⤡ back; × closed. `CanvasPanels`, their layer: placed and scaled every frame, each linked to its targets, one selected (outlined), none after a press on the drawing |
+| `canvas/PinnablePanel.ts`, `canvas/pinIcon.ts` | 79, 10 | `PinnablePanel`, a side panel that can be pinned on the drawing (the equations, the status bar): its contents moved into a canvas panel and back; the pin button |
+| `inspector/PinnedInspectors.ts` | 241 | Inspectors of parts pinned on the drawing (see [Panels in the drawing](#panels-in-the-drawing)), deprecated when their part goes; `PartWatch`, whether it has |
 | `program/ProgramEditor.ts`, `program/CodeEditorView.ts` | 31, 103 | `ProgramEditor`, what a program window holds (named so as not to clash with CodeMirror's `EditorView`), told the window's scale if it needs it (`setScale`; CodeMirror copes with a CSS scale); the Python editor (CodeMirror 6): highlighting, Tab taking a suggestion or indenting by four spaces, long lines scrolled sideways, suggestions at once and on the page (not cut off by the window), the chip's topics completed in strings (and its own completions of fields and methods until Jedi is ready), the error's line marked |
 | `program/pythonHelp.ts` | 198 | Jedi's help in the code editor, as VS Code gives it: completions with their docs beside the list; signature help on `(` and `,` (above the line, the parameter being typed in bold with its description, following the cursor through the call; Esc, leaving the call or the editor closes it; Ctrl/⌘+Shift+Space opens it); hover (300 ms) |
-| `graphs/GraphPanels.ts`, `graphs/GraphPanel.ts` | 255, 499 | `GraphPanels`: the graphs, several at once: a quantity clicked shown in the selected graph panel or a new one, shift-clicked into the selected one's phase plot; kept after the run, each deprecated (stamped) when a part it graphs is removed or the design or settings differ from the run's; found again at the next run (closed if its part is gone) and when bars break; saved in projects and restored from them (`saved`, `restore`); the status bar's energy figures. `GraphPanel` (a canvas panel): one graph's state, lazy loading, mouse, its canvas's resolution following its scale |
+| `graphs/GraphPanels.ts`, `graphs/GraphPanel.ts` | 254, 495 | `GraphPanels`: the graphs, several at once: a quantity clicked shown in the selected graph panel or a new one, shift-clicked into the selected one's phase plot; kept after the run, each deprecated (stamped) when a part it graphs is removed or the design or settings differ from the run's; found again at the next run (closed if its part is gone) and when bars break; saved in projects and restored from them (`saved`, `restore`); the status bar's energy figures. `GraphPanel` (a canvas panel): one graph's state, lazy loading, mouse, its canvas's resolution following its scale |
 | `graphs/savedGraphs.ts` | 67 | The graph panels as a project file keeps them (place and quantities), read back safely: bad ones dropped, sizes and counts bounded, no markup in symbols but `<sub>` and `<sup>` |
 | `graphs/Plotter.ts` | 477 | Drawing a time graph, a phase plot or a beam diagram on a canvas, each from steps (axes, the curve, the cursor and its tooltip; a phase plot's 2D axes or turnable box, its fading path) |
 | `graphs/plotting.ts` | 181 | What graphs are drawn from: a plot box and its scales, gridlines with labelled ticks, a range fitted to the data, a line through points with holes, the cursor and its tooltip |
-| `side/SideBar.ts` | 319 | The top block, tool buttons, foldable blocks, the equations panel's fold, sliding panels, the message bar's instruction; keeps the run strip current |
+| `side/SideBar.ts` | 318 | The top block, tool buttons, foldable blocks, the equations panel's fold, sliding panels, the message bar's instruction; keeps the run strip current |
 | `side/RunStrip.ts` | 60 | The run strip: whether the simulation runs (a light and a word), Play / Pause and Reset as icons, at the top left while the side bar is away (shown by the stylesheet, clear of the edge that brings the side bar back and of the message bar) |
 | `side/SimulationBlock.ts` | 129 | Integrator, step, tolerance, drag, pull stiffness, speed, friction, gravity |
 | `side/BackgroundBlock.ts` | 270 | The background, its animation and weather, and the drawing style it gives |
@@ -630,6 +638,7 @@ Test helpers live in `web/src/testing/` (left out of coverage): `canvas.ts`, a c
 | `panels/program/program.test.ts` | 24 | Completing a chip's program: its topics in strings, fields and methods after a dot |
 | `app/savedRun.test.ts` | 119 | Every example run, saved and opened: the same frames, and joint forces to the rates' 7 figures; bars broken; parameters changed while it ran; records refused; files that are not a run |
 | `panels/graphs/savedGraphs.test.ts` | 31 | Graphs in a project file: read back as saved, bad ones left out, bounded, markup kept out |
+| `panels/inspector/PinnedInspectors.test.ts` | 44 | A pinned part's own data by kind; when it is gone, and when it is back; where a pinned panel opens |
 | `panels/canvas/CanvasPanel.test.ts` | 22 | How much of a canvas panel shows at each scale; its pointer from its nearest edge |
 | `programs/policy.test.ts` | 89 | A policy's evaluation against the formula; binding to a chip; programs as attachments; a policy driving the chip, and a run checked against its own record parting by nothing |
 | `mechanics/integrators.test.ts` | 92 | Each integrator's order and energy behaviour |
@@ -662,6 +671,7 @@ Test helpers live in `web/src/testing/` (left out of coverage): `canvas.ts`, a c
 | `e2e/files.spec.ts` | 173 | Files and the gallery in the browser: a project saved and loaded back, designs loaded, imported and refused, a package exported; the gallery's projects saved, opened (asked about unsaved changes), updated, renamed, imported and deleted; the background editor with images |
 | `e2e/panels.spec.ts` | 159 | Settings kept in the browser read back (good and odd ones); number boxes dragged; levers dragged and centred; a PID controller's sensor picked; deleting a gear with its lever and controller; the right-click list by keyboard and its sliders; the beam colouring; panning |
 | `e2e/graphs.spec.ts` | 411 | The graph's mouse in the browser: the wheel, drags and double clicks on each axis and the plot, enlarged, phase plots built, turned and taken apart, a bar's diagram, while running; every energy figure on the status bar; graph panels in the drawing (a second one opened when none is selected, a phase plot into the selected one, a click replacing what the selected one shows, the record kept after Reset, deprecated by a dragged joint and a deleted bar and back on Undo, the deleted bar's graph closed at the next run, enlarged and back, scaled with the zoom); graph panels saved in a project with their run, their plots back pixel for pixel, stamps too; a contact's graph over two runs; bars breaking under a graph, saved and opened; the gallery with no room for a run |
+| `e2e/pins.spec.ts` | 307 | Panels pinned on the drawing in the browser: the equations and the status bar (not at the side, live, back when closed), inspectors (each edited on its own, number boxes dragged, a press just after typing in another, links moving with parts), quantities graphed from them, deprecated and back, every kind of part |
 | `panels/graphs/GraphPanel.test.ts` | 15 | Which part of a graph a point is over; the place along a bar under the mouse |
 | `panels/side/RunStrip.test.ts` | 30 | The run strip's Play button: its icon from the first render; Pause, Resume and the state in words; its buttons |
 | `ui/palette.test.ts` | 51 | The right-click list's rows: hovered, clicked (not on their own control); a row's slider and number box moved, set with Enter, up and down from a slider, Esc |
