@@ -1,10 +1,11 @@
 /**
  * The layer of panels in the drawing (`CanvasPanel`s: the chips' program windows, the graphs, and
- * what is pinned: inspectors, the equations, the status bar),
+ * what is pinned: inspectors, the side bar's blocks, the equations, the status bar),
  * over the canvas and under the app's panels: each placed and scaled every frame as the view
  * moves, shown as much as its scale allows, and linked to what it is about (its `targets`). One
  * of them is selected, outlined: the one last pressed or opened; a press on the drawing selects
- * none (`select(null)`). A press brings a panel to the front.
+ * none (`select(null)`). A press brings a panel to the front. During a run, one that can go away
+ * does once it is far out of the view (`AWAY`).
  *
  * @module
  */
@@ -18,6 +19,26 @@ export function nearestOnRect(p: Vec, r: { x: number; y: number; w: number; h: n
   return [Math.min(r.x + r.w, Math.max(r.x, p[0])), Math.min(r.y + r.h, Math.max(r.y, p[1]))];
 }
 
+/** What the layer needs from the rest of the app. */
+export interface CanvasPanelsApp {
+  readonly toScreen: (v: Vec) => Vec;
+  /** The view's size (px). */
+  readonly size: () => Vec;
+  /** Whether a run is in progress (going or paused). */
+  readonly running: () => boolean;
+}
+
+/** During a run, a panel wholly outside this many times the view (about its middle) goes away… */
+export const AWAY = 2;
+/** …and is back once some of it is within this many times the view (nearer, not to come and go at the edge). */
+export const BACK = 1.5;
+
+/** Whether a rectangle (screen px) is wholly outside `times` the view of size [W, H], about its middle. */
+export function outside(r: { x: number; y: number; w: number; h: number }, [W, H]: Vec, times: number): boolean {
+  const [mx, my] = [((times - 1) / 2) * W, ((times - 1) / 2) * H];
+  return r.x > W + mx || r.x + r.w < -mx || r.y > H + my || r.y + r.h < -my;
+}
+
 /** The panels in the drawing. */
 export class CanvasPanels {
   /** Their layer over the drawing (only the panels take the pointer). */
@@ -29,7 +50,7 @@ export class CanvasPanels {
   /** The panel last pressed or opened, outlined; null for none. */
   selected: CanvasPanel | null = null;
 
-  constructor(private readonly toScreen: (v: Vec) => Vec) {
+  constructor(private readonly app: CanvasPanelsApp) {
     this.el = document.createElement('div');
     this.el.id = 'canvas-panels';
     this.pointers = document.createElementNS(SVG, 'svg');
@@ -68,6 +89,13 @@ export class CanvasPanels {
     this.select(p);
   }
 
+  /** Put the panels in front of one another by the order they now have, those that have the same as they were opened. */
+  restack() {
+    const order = [...this.panels].sort((a, b) => Number(a.el.style.zIndex) - Number(b.el.style.zIndex));
+    order.forEach((p, i) => (p.el.style.zIndex = String(i + 1)));
+    this.z = order.length;
+  }
+
   /**
    * Place and scale the panels for the view as it is now, show as much of each as its scale
    * allows, and link each to its targets (every frame). It writes to the page only what changed,
@@ -75,8 +103,10 @@ export class CanvasPanels {
    * frame's delay for every key typed.
    */
   place() {
+    const running = this.app.running();
     for (const p of this.panels) {
       const r = p.rect();
+      if (p.onAway) this.sendAway(p, running && outside(r, this.app.size(), p.away ? BACK : AWAY));
       const t = `${Math.round(r.x)}px ${Math.round(r.y)}px`;
       if (p.el.style.translate !== t) p.el.style.translate = t;
       const k = p.scale().toFixed(4); // (CSS scales the panel by it)
@@ -85,8 +115,13 @@ export class CanvasPanels {
         p.zoomed();
       }
       p.setDetail(detailAt(p.scale()));
-      this.link(p, p.targets(), r);
+      this.link(p, p.away ? [] : p.targets(), r);
     }
+  }
+
+  private sendAway(p: CanvasPanel, away: boolean) {
+    p.setAway(away);
+    if (p.away && this.selected === p) this.select(null);
   }
 
   /** A panel's links, one to each of its targets. */
@@ -94,7 +129,7 @@ export class CanvasPanels {
     const lines = this.lines.get(p) ?? [];
     this.lines.set(p, lines);
     while (lines.length < targets.length) lines.push(this.line());
-    lines.forEach((g, i) => this.point(g, targets[i] ? this.toScreen(targets[i]) : null, r));
+    lines.forEach((g, i) => this.point(g, targets[i] ? this.app.toScreen(targets[i]) : null, r));
   }
 
   private line(): SVGGElement {

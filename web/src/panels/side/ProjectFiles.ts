@@ -17,7 +17,7 @@ import type { Cue } from '../../audio/sound';
 import { NO_BACKGROUND } from '../../background/background';
 import { fragmentCentre } from '../../mechanics/fragment';
 import type { Derivation } from '../../mechanics/derive';
-import { cloneDesign, type Design } from '../../mechanics/model';
+import { cloneDesign, type Design, emptyDesign } from '../../mechanics/model';
 import type { ConstrainTool } from '../../tools/ConstrainTool';
 import type { DuplicatePlacement } from '../../tools/DuplicatePlacement';
 import type { GroundEditor } from '../../tools/GroundEditor';
@@ -31,11 +31,10 @@ import type { FrictionSettings } from '../../mechanics/simulate';
 import type { Messages } from '../../ui/messages';
 import type { Command } from '../../ui/palette';
 import type { GraphPanels } from '../graphs/GraphPanels';
-import { validGraphs } from '../graphs/savedGraphs';
-import type { PinnedInspectors } from '../inspector/PinnedInspectors';
-import { validPins } from '../inspector/savedPins';
+import type { SavedPanels } from '../canvas/savedPanels';
 import { type BackgroundBlock, validBackground } from './BackgroundBlock';
 import type { SideBar } from './SideBar';
+import { inSide, isInSide } from './sideBlocks';
 
 // ---- Save & load: designs (the drawing) and projects (the drawing and every setting), see ui/files.ts ----
 /** Side-panel controls that are part of the design (the ground) or of the beam colouring (saved with it): not saved as settings. */
@@ -54,7 +53,8 @@ export interface ProjectFilesApp {
   readonly duplicator: DuplicatePlacement;
   readonly friction: FrictionSettings;
   readonly graphs: GraphPanels;
-  readonly pins: PinnedInspectors;
+  /** The panels in the drawing, every kind. */
+  readonly panels: SavedPanels;
   readonly history: History;
   /** The gravity the record's run had (m/s²). */
   readonly runGravity: () => number;
@@ -99,7 +99,7 @@ function setInput(el: HTMLInputElement, v: boolean | string) {
 export function applyControls(c: Record<string, boolean | string>) {
   for (const [id, v] of Object.entries(c)) {
     const el = document.getElementById(id);
-    if (!el?.closest('#toolbar')) continue;
+    if (!el || !isInSide(el)) continue;
     if (el instanceof HTMLSelectElement && typeof v === 'string') setSelect(el, v);
     else if (el instanceof HTMLInputElement && !NOT_SETTINGS.has(id)) setInput(el, v);
   }
@@ -154,7 +154,7 @@ export class ProjectFiles {
   /** The side panel's settings, by control id: ticked or not, or the value. */
   captureControls(): Record<string, boolean | string> {
     const out: Record<string, boolean | string> = {};
-    document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('#toolbar input[id], #toolbar select[id]').forEach((el) => {
+    document.querySelectorAll<HTMLInputElement | HTMLSelectElement>(`${inSide('input[id]')}, ${inSide('select[id]')}`).forEach((el) => {
       if (NOT_SETTINGS.has(el.id)) return;
       out[el.id] = el instanceof HTMLInputElement && el.type === 'checkbox' ? el.checked : el.value;
     });
@@ -181,9 +181,14 @@ export class ProjectFiles {
     return ok;
   }
 
-  /** The project as it is now: the drawing, the side panel's settings, the beam colouring, the view, the background, the graph panels with the run they show, the pinned inspectors. */
+  /** The project as it is now: the drawing, the side panel's settings, the beam colouring, the view, the background, the panels in the drawing, with the run the graphs show. */
   buildProject(): ProjectFile {
-    return { format: PROJECT_FORMAT, version: 1, savedAt: new Date().toISOString(), design: cloneDesign(this.app.doc.persistable()), controls: this.captureControls(), beamColour: { ...this.app.beamAnalysis.colour, fixed: { ...this.app.beamAnalysis.colour.fixed } }, view: { ...this.app.viewport.view }, background: this.app.bgBlock.backgroundNow(), graphs: this.app.graphs.saved(), pins: this.app.pins.saved(), run: this.runToSave() };
+    return { format: PROJECT_FORMAT, version: 1, savedAt: new Date().toISOString(), design: cloneDesign(this.app.doc.persistable()), controls: this.captureControls(), beamColour: { ...this.app.beamAnalysis.colour, fixed: { ...this.app.beamAnalysis.colour.fixed } }, view: { ...this.app.viewport.view }, background: this.app.bgBlock.backgroundNow(), ...this.app.panels.saved(), run: this.runToSave() };
+  }
+
+  /** A new project: an empty drawing, with the settings and background there are now, and no panels in the drawing. */
+  blankProject(): ProjectFile {
+    return { ...this.buildProject(), design: emptyDesign(), view: undefined, ...this.app.panels.none(), run: undefined };
   }
 
   /** The record of the run the graphs show, with the settings it had if they have changed since; none with no graphs, or no run. */
@@ -266,7 +271,7 @@ export class ProjectFiles {
     this.app.messages.notify(`Opened project ${f.name}: its drawing, settings and view. Save keeps it in the gallery, as a new project.${shown ? '' : ' Its last run could not be read, or this version simulates it differently: Play to fill its graphs.'}`);
   }
 
-  /** Put a project (a gallery's, `of.project`, or from a file) in place of everything: its drawing, its settings, its beam colouring, its view, its background, its graphs with the run they show and its pinned inspectors. Whether a run it has could be shown. */
+  /** Put a project (a gallery's, `of.project`, or from a file) in place of everything: its drawing, its settings, its beam colouring, its view, its background, its panels in the drawing, with the run the graphs show. Whether a run it has could be shown. */
   applyProject(project: ProjectFile, d: Design, of: { project: string | null; title: string }): boolean {
     this.replaceDesign(d, of);
     this.app.doc.setUnsaved(false);
@@ -286,7 +291,7 @@ export class ProjectFiles {
 
   /**
    * The gallery project open before the page was reloaded: what the browser did not keep of it
-   * (`FORGOTTEN`, the view, the graphs with their run, the pinned inspectors) as it was saved. The
+   * (`FORGOTTEN`, the view, the panels in the drawing, with the graphs' run) as it was saved. The
    * drawing, with its unsaved changes, and the settings the browser keeps stay as they were left.
    */
   resume(project: ProjectFile, d: Design, title: string) {
@@ -302,13 +307,11 @@ export class ProjectFiles {
     else this.app.viewport.fit();
   }
 
-  /** A project's graphs, with the run they show (of its design d, unless it has the run's own), and its pinned inspectors, in place of those open. Whether a run it has could be shown. */
+  /** A project's panels in the drawing, with the run the graphs show (of its design d, unless it has the run's own), in place of those open. Whether a run it has could be shown. */
   private showPanels(project: ProjectFile, d: Design): boolean {
     const run = this.runOf(project, d);
     this.app.session.setRecord(run?.record ?? null, run?.saved.frames ?? []);
-    const then = (project.run as { settingsThen?: unknown } | undefined)?.settingsThen;
-    this.app.graphs.restore(validGraphs(project.graphs), typeof then === 'string' ? then : null);
-    this.app.pins.restore(validPins(project.pins));
+    this.app.panels.restore(project);
     return !project.run || !!run;
   }
 

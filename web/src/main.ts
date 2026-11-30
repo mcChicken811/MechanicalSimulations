@@ -80,8 +80,13 @@ import { ProjectFiles } from './panels/side/ProjectFiles';
 import { PidControllers } from './tools/PidControllers';
 import { Inspector, type InspectorApp } from './panels/inspector/Inspector';
 import { PinnedInspectors } from './panels/inspector/PinnedInspectors';
-import { pinButton } from './panels/canvas/pinIcon';
-import { PinnablePanel } from './panels/canvas/PinnablePanel';
+import { pinButton, PIN_TITLE } from './panels/canvas/pinIcon';
+import { type Pinnable, PinnablePanel } from './panels/canvas/PinnablePanel';
+import { PinnedPanels } from './panels/canvas/PinnedPanels';
+import { SavedPanels } from './panels/canvas/savedPanels';
+import { validGraphs } from './panels/graphs/savedGraphs';
+import { validPins } from './panels/inspector/savedPins';
+import { sideBlocks } from './panels/side/sideBlocks';
 import { CommandRegistry } from './panels/CommandRegistry';
 import { JointTrail, TRAIL_SECONDS } from './app/JointTrail';
 import { CursorLayer, iconsFromToolbar } from './panels/cursor/CursorLayer';
@@ -572,7 +577,7 @@ const projectFiles: ProjectFiles = new ProjectFiles({
   get duplicator() { return duplicator; },
   get friction() { return friction; },
   get graphs() { return graphs; },
-  get pins() { return pins; },
+  get panels() { return savedPanels; },
   get history() { return history; },
   get runGravity() { return () => forceAnalysis.gravity(); },
   get derive() {
@@ -702,8 +707,12 @@ const trainingPanel: TrainingPanel = new TrainingPanel({
   get derivation() { return () => deriver.derivation; },
 });
 document.body.append(trainingPanel.el);
-/** The panels in the drawing: the chips' program windows and the graphs. */
-const canvasPanels: CanvasPanels = new CanvasPanels((v: Vec) => toScreen(viewport.view, v));
+/** The panels in the drawing. */
+const canvasPanels: CanvasPanels = new CanvasPanels({
+  toScreen: (v) => toScreen(viewport.view, v),
+  size: () => [viewport.W, viewport.H],
+  running: () => !!session.sim,
+});
 const programWindows: ProgramWindows = new ProgramWindows({
   get chips() { return () => doc.design.chips ?? []; },
   get manifest() { return (c: DChip) => manifestOf(doc.design, c); },
@@ -742,12 +751,33 @@ const pins: PinnedInspectors = new PinnedInspectors({
   get placeOf() { return locate.place.bind(locate); },
   get sfx() { return sfx; },
 });
-for (const id of ['#eom-pin', '#status-pin']) $<HTMLButtonElement>(id).outerHTML = pinButton('Pin on the drawing').replace('class="pin"', `id="${id.slice(1)}" class="pin"`);
-/** The equations of motion and the status bar, at the side or pinned on the drawing. */
-const equations: PinnablePanel = new PinnablePanel(onCanvas, canvasPanels, { title: 'Equations of motion', className: 'pinned-eom', side: $<HTMLElement>('#eom-wrap'), contents: [eomEl, $<HTMLElement>('#eom-progress')], button: $<HTMLElement>('#eom-pin'), size: [500, 420] });
-const statusPanel: PinnablePanel = new PinnablePanel(onCanvas, canvasPanels, { title: 'Status', className: 'pinned-status', side: $<HTMLElement>('#status-bar'), contents: [statusEl], button: $<HTMLElement>('#status-pin'), size: [420, 100] });
+for (const id of ['#eom-pin', '#status-pin']) $<HTMLButtonElement>(id).outerHTML = pinButton(PIN_TITLE).replace('class="pin"', `id="${id.slice(1)}" class="pin"`);
+/** The side panels that can be pinned on the drawing: the side bar's blocks, the equations of motion and the status bar. */
+const pinnable: Record<string, Pinnable> = {
+  ...sideBlocks(),
+  equations: { title: 'Equations of motion', name: 'equations of motion', className: 'pinned-eom', side: $<HTMLElement>('#eom-wrap'), contents: [eomEl, $<HTMLElement>('#eom-progress')], button: $<HTMLButtonElement>('#eom-pin') },
+  status: { title: 'Status', name: 'status bar', className: 'pinned-status', side: $<HTMLElement>('#status-bar'), contents: [statusEl], button: $<HTMLButtonElement>('#status-pin') },
+};
+const sidePanels: PinnedPanels = new PinnedPanels(Object.fromEntries(Object.entries(pinnable).map(([id, what]) => [id, new PinnablePanel(onCanvas, canvasPanels, what)])));
+/** Every kind of panel in the drawing, as a project keeps it. */
+const savedPanels: SavedPanels = new SavedPanels(
+  [
+    {
+      key: 'graphs',
+      saved: () => graphs.saved(),
+      restore: (v, project) => {
+        const then = (project.run as { settingsThen?: unknown } | undefined)?.settingsThen;
+        graphs.restore(validGraphs(v), typeof then === 'string' ? then : null);
+      },
+    },
+    { key: 'pins', saved: () => pins.saved(), restore: (v) => pins.restore(validPins(v)) },
+    { key: 'sidePanels', saved: () => sidePanels.saved(), restore: (v) => sidePanels.restore(v) },
+    { key: 'programs', saved: () => programWindows.saved(), restore: (v) => programWindows.restore(v) },
+  ],
+  canvasPanels,
+);
 registry.add(() => [
-  ...([['equations of motion', equations], ['status bar', statusPanel]] as const).map(([name, p]) => ({ label: p.pinned ? `Unpin the ${name}` : `Pin the ${name} on the drawing`, group: 'View', keywords: 'pin canvas panel drawing side', run: () => (p.pinned ? p.unpin() : p.pin()) })),
+  ...sidePanels.commands(),
   ...(selModel.current && !pins.has(selModel.current) ? [{ label: 'Pin the inspector of the selected part on the drawing', group: 'View', keywords: 'pin canvas panel', run: () => pins.pin(selModel.current!, inspectorEl.getBoundingClientRect()) }] : []),
 ]);
 $<HTMLCanvasElement>('#canvas').after(canvasPanels.el); // (under the panels, over the drawing)
@@ -757,6 +787,7 @@ session.on('started', () => programWindows.runChanged());
 session.on('stopped', () => programWindows.runChanged());
 const galleryCtl: GalleryController = new GalleryController({
   get applyProject() { return projectFiles.applyProject.bind(projectFiles); },
+  get blankProject() { return projectFiles.blankProject.bind(projectFiles); },
   get buildProject() { return projectFiles.buildProject.bind(projectFiles); },
   get doc() { return doc; },
   get exportProject() { return projectFiles.exportProject.bind(projectFiles); },

@@ -31,6 +31,7 @@ export class BlockEditorView implements ProgramEditor {
   private div: HTMLElement | null = null;
   /** The window's scale Blockly is zoomed by. */
   private k = 1;
+  private disposed = false;
 
   constructor(private readonly ctx: BlockContext) {}
 
@@ -39,6 +40,7 @@ export class BlockEditorView implements ProgramEditor {
     this.base = program;
     host.innerHTML = '<p class="muted" style="padding: 8px">Loading the block editor…</p>';
     const { B, base } = await loadBlockly();
+    if (this.disposed) return; // (closed meanwhile)
     host.innerHTML = '<div class="pp-blockly"></div>';
     this.div = host.firstElementChild as HTMLElement;
     this.B = B;
@@ -94,6 +96,7 @@ export class BlockEditorView implements ProgramEditor {
   focus() {}
 
   dispose() {
+    this.disposed = true;
     this.resize?.disconnect();
     this.ws?.dispose();
     this.ws = null;

@@ -170,9 +170,9 @@ export class GraphPanels {
     this.panels.forEach((p, i) => p.update(i === this.turn ? GRAPH_FILL_MS : 0));
   }
 
-  /** The graph panels as a project keeps them, back to front. */
+  /** The graph panels as a project keeps them. */
   saved(): SavedGraph[] {
-    return [...this.panels].sort((a, b) => Number(a.el.style.zIndex) - Number(b.el.style.zIndex)).map((p) => p.saved()).filter((g) => g !== null);
+    return this.panels.map((p) => p.saved()).filter((g) => g !== null);
   }
 
   /** The settings the record's run ended with, if they have changed since; null if not (or it is still going). */
@@ -180,15 +180,13 @@ export class GraphPanels {
     return this.record && this.record.settings !== this.app.settingsSignature() ? this.record.settings : null;
   }
 
-  /** The graph panels of a project in place of those open, showing the project's run (`settingsThen`, as it was saved) if it has one, else waiting for a run; none selected. Those of parts neither the drawing nor the run has are left out. */
+  /** The graph panels of a project in place of those open, showing the project's run (`settingsThen`, as it was saved) if it has one, else waiting for a run. Those of parts neither the drawing nor the run has are left out. */
   restore(graphs: SavedGraph[], settingsThen: string | null) {
     for (const p of [...this.panels]) this.close(p);
     this.record = this.app.sim ? { design: this.app.designSignature('run'), settings: settingsThen ?? this.app.settingsSignature() } : null;
     this.designDirty = true;
     for (const g of graphs) if (g.series.every((s) => this.app.partExists(s.kind, s.id) || this.app.remeasure(s.kind, s.id, s.key))) this.create().restore(g);
     if (this.app.sim) this.rebuilt();
-    this.app.layer.select(null);
-    this.app.layer.place();
   }
 
   /**

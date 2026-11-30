@@ -40,6 +40,8 @@ export const NO_WARN_KEY = 'linkage-lab:no-unsaved-warning';
 export interface GalleryControllerApp {
   readonly applyProject: (project: ProjectFile, d: Design, of: { project: string; title: string }) => unknown;
   readonly buildProject: () => ProjectFile;
+  /** A new project's contents. */
+  readonly blankProject: () => ProjectFile;
   readonly doc: DesignDocument;
   /** Write the project to a file; whether it was. */
   readonly exportProject: () => Promise<boolean>;
@@ -181,12 +183,12 @@ export class GalleryController {
     return this.kept(sp, this.storeSaved([sp, ...this.projects()], sp));
   }
 
-  /** Make a new project (asking about unsaved changes, then its name): an empty drawing with the settings there are, and no graphs nor pinned inspectors; kept in the gallery, and opened. Whether it was. */
+  /** Make a new project (asking about unsaved changes, then its name): an empty drawing with the settings there are, and no panels in the drawing; kept in the gallery, and opened. Whether it was. */
   async create(): Promise<boolean> {
     if (!(await this.confirmReplace('A new project'))) return false;
     const name = await this.askName('New project', 'It starts with an empty drawing and the settings as they are now, and is kept in the gallery, in this browser.', UNTITLED, 'Create');
     if (name === null) return false;
-    const sp = this.newProject(name, { ...this.app.buildProject(), design: emptyDesign(), view: undefined, graphs: [], pins: [], run: undefined });
+    const sp = this.newProject(name, this.app.blankProject());
     if (!this.storeProjectList([sp, ...this.projects()])) return false;
     this.app.applyProject(sp.project, emptyDesign(), { project: sp.id, title: name });
     this.app.messages.notify(`New project “${name}”, in the gallery.`);

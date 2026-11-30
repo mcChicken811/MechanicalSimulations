@@ -408,6 +408,14 @@ Each bug with its symptom, its cause and the fix.
 
 ## Change log
 
+### Sunday 30 November: panels
+
+**00:14 · The side bar's blocks pinned; every panel in the drawing saved in projects; pinned panels far away during a run back at the side** → [docs/project-description.md](project-description.md#building-a-mechanism), [docs/code-structure.md](code-structure.md#panels-in-the-drawing)
+- Asked: each left side panel pinnable (taken from the side, back on close); saving canvas panels in the project to be general; a pinned equations, status, left side panel or inspector at two times the viewport's range during runtime to come back as a side panel, not to be pinned again.
+- Read as: during a run (going or paused), wholly outside twice the view about its middle; back on the drawing within 1.5 times (nearer, so that it does not come and go at the edge) or when the run ends.
+- `sideBlocks`, `PinnedPanels`; `CanvasPanel.setAway`, `CanvasPanels` (`AWAY`, `BACK`); `SavedPanels`: the graphs and pinned inspectors, now with the side panels and the program windows, in front of one another as they were. The blocks' controls are found by `inSide`, so a pinned block's settings are still saved and in the right-click list. A block editor closed while it loads no longer goes on loading.
+- Tests: `PinnedPanels.test.ts`, three in `pins.spec.ts`. `crap:changed`: none above 10. 583 unit, 121 in the browser.
+
 ### Saturday 29 November: chips and training
 
 **23:39 · The gallery's project open: saved to by Ctrl/⌘+S; designs exported and imported, projects opened from files** → [docs/project-description.md](project-description.md#using-the-simulation), [docs/code-structure.md](code-structure.md#the-project-open)

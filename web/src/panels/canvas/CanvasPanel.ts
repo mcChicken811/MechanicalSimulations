@@ -10,7 +10,8 @@
  *
  * What it holds goes in `body`; `info` (beside the title) and `buttons` (before ⤢ ×) are the
  * kind's own. A kind overrides `folded`, `zoomed` and `targets` to follow those. Stamped
- * (`setStale`), it is deprecated: what it shows is no longer of the drawing.
+ * (`setStale`), it is deprecated: what it shows is no longer of the drawing. One pinned from the side
+ * (`onAway`) goes away while it is far out of the view during a run, and shows at the side instead.
  *
  * @module
  */
@@ -45,6 +46,12 @@ export function enlargedSize(): Vec {
   return [Math.min(960, innerWidth * 0.84), Math.min(600, innerHeight * 0.74)];
 }
 
+/** Whether something in el is being typed in. */
+export function typingIn(el: HTMLElement): boolean {
+  const a = document.activeElement;
+  return !!a && el.contains(a) && a.matches('input:not([type="checkbox"]):not([type="range"]), textarea');
+}
+
 /** One panel in the drawing. */
 export class CanvasPanel {
   readonly el: HTMLDivElement;
@@ -65,9 +72,16 @@ export class CanvasPanel {
   private before: { at: Vec; openedAt: number; width: string; height: string } | null = null;
   /** Called on every press in the panel (bring it forward and select it; set by `CanvasPanels`). */
   activate: (p: CanvasPanel) => void = () => {};
+  /** Whether it is away: not on the drawing for now (its size and place kept). */
+  away = false;
+  /** It went away (it is at the side instead), or is back; null for a panel that never does. */
+  onAway: ((away: boolean) => void) | null = null;
+  /** Whether what it shows is in use at the side, so that it is not to come back yet. */
+  busy: () => boolean = () => false;
   /** Called when its × is pressed. */
   onClose: (() => void) | null = null;
   private readonly resize = new ResizeObserver(([e]) => {
+    if (this.away) return; // (its size is kept)
     const b = e.borderBoxSize?.[0];
     this.size = b ? [b.inlineSize, b.blockSize] : [this.el.offsetWidth, this.el.offsetHeight];
   });
@@ -135,6 +149,14 @@ export class CanvasPanel {
     this.el.classList.toggle('stale', why !== null);
   }
 
+  /** Take it off the drawing (it shows at the side instead), or put it back once it is not in use there. */
+  setAway(away: boolean) {
+    if (away === this.away || (!away && this.busy())) return;
+    this.away = away;
+    this.el.hidden = away;
+    this.onAway?.(away);
+  }
+
   /** How much it is scaled for the zoom now: 1 at the zoom it opened (or was enlarged) at. */
   scale(): number {
     return this.app.zoom() / this.openedAt;
@@ -159,7 +181,7 @@ export class CanvasPanel {
   /** Where it is (enlarged: where it goes back to). */
   placement(): Placement {
     const { at, openedAt, width, height } = this.before ?? { at: this.at, openedAt: this.openedAt, width: this.el.style.width, height: this.el.style.height };
-    return { at: [...at], zoom: openedAt, width: parseFloat(width) || undefined, height: parseFloat(height) || undefined, collapsed: this.collapsed };
+    return { at: [...at], zoom: openedAt, width: parseFloat(width) || undefined, height: parseFloat(height) || undefined, collapsed: this.collapsed, z: Number(this.el.style.zIndex) };
   }
 
   /** Put it where `placement` said it was. */
@@ -168,6 +190,7 @@ export class CanvasPanel {
     this.openedAt = p.zoom;
     this.el.style.width = p.width ? `${p.width}px` : '';
     this.el.style.height = p.height ? `${p.height}px` : '';
+    if (p.z !== undefined) this.el.style.zIndex = String(p.z);
     this.fold(!!p.collapsed);
   }
 

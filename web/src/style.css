@@ -128,6 +128,10 @@ body {
   z-index: 10;
 }
 
+#toolbar[hidden] {
+  display: none; /* (every block pinned on the drawing) */
+}
+
 #toolbar::-webkit-scrollbar {
   display: none;
 }
@@ -141,7 +145,9 @@ body {
 
 /* the first group of a block needs no rule above it */
 #toolbar .block > .group:first-of-type,
-#toolbar .block-body > .group:first-child {
+#toolbar .block-body > .group:first-child,
+.pinned-side .cp-body > .group:first-of-type,
+.pinned-side .block-body > .group:first-child {
   border-top: none;
   padding-top: 2px;
 }
@@ -801,7 +807,24 @@ button.pin {
   color: var(--muted);
 }
 
-button.pin:hover {
+#toolbar .block > .pin {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 4px;
+  border-color: transparent;
+  background: none;
+}
+
+#toolbar .collapsible > .pin {
+  top: 5px; /* (level with its heading) */
+}
+
+#toolbar .block-head {
+  padding-right: 34px; /* (clear of its pin) */
+}
+
+button.pin:hover:not(:disabled) {
   color: var(--primary);
 }
 
@@ -1489,7 +1512,8 @@ body.scrubbing * {
   transform: translateY(-4px);
   transition: opacity 0.15s, transform 0.15s, visibility 0s 0.15s;
 }
-#toolbar.away-left ~ #run-strip {
+#toolbar.away-left ~ #run-strip,
+#toolbar[hidden] ~ #run-strip {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
@@ -2442,6 +2466,10 @@ html[class*='theme-'] input[type='range'] {
   stroke-width: 2;
 }
 
+.canvas-panel[hidden] {
+  display: none !important; /* (away) */
+}
+
 .canvas-panel {
   position: absolute;
   left: 0;
@@ -2566,7 +2594,7 @@ html[class*='theme-'] input[type='range'] {
   text-overflow: ellipsis;
 }
 
-/* what is pinned on the drawing: inspectors, the equations, the status bar */
+/* what is pinned on the drawing: inspectors, the side bar's blocks, the equations, the status bar */
 .canvas-panel .cp-body {
   position: relative;
 }
@@ -2590,6 +2618,22 @@ html[class*='theme-'] input[type='range'] {
 
 .pinned-inspector.stale .inspector-body {
   opacity: 0.55;
+}
+
+/* a block of the side bar: as wide as it was there, as tall as it needs until resized */
+.pinned-side {
+  width: 232px;
+  min-width: 190px;
+  min-height: 60px;
+}
+
+.pinned-side .cp-body {
+  overflow-y: auto;
+  gap: 0;
+}
+
+.pinned-side .block-body {
+  padding: 0;
 }
 
 .pinned-eom {

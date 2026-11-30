@@ -12,7 +12,7 @@
 export const DESIGN_FORMAT = 'linkage-lab-design';
 export const PROJECT_FORMAT = 'linkage-lab-project';
 
-/** A project: the design, the side panel's settings by control id, the beam colouring, the view, the background, the graph panels. */
+/** A project: the design, the side panel's settings by control id, the beam colouring, the view, the background, the panels in the drawing. */
 export interface ProjectFile {
   format: typeof PROJECT_FORMAT;
   version: 1;
@@ -27,6 +27,10 @@ export interface ProjectFile {
   graphs?: unknown;
   /** The inspectors pinned on the drawing: whose, and where (panels/inspector/savedPins.ts). */
   pins?: unknown;
+  /** The side panels pinned on the drawing: which, and where (panels/canvas/PinnedPanels.ts). */
+  sidePanels?: unknown;
+  /** The chips' program windows open: whose, and where (panels/program/ProgramWindows.ts). */
+  programs?: unknown;
   /** The last run's record, which the graphs are worked out from (app/savedRun.ts): only with graphs. */
   run?: unknown;
 }

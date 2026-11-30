@@ -390,3 +390,224 @@ test('pinned inspectors saved in a project, and not deprecated when it is opened
   await back();
   expect(errors).toEqual([]);
 });
+
+const block = (page: Page, id: string) => page.locator(id === 'main' ? '#blk-main' : `#toolbar > [data-block="${id}"]`);
+const pinBlock = (page: Page, id: string) => press(page, id === 'main' ? '#blk-main > .pin' : `#toolbar > [data-block="${id}"] > .pin`);
+const BLOCKS = ['main', 'file', 'training', 'tools', 'sim', 'view', 'beams', 'physics', 'background', 'sound'];
+const onDrawing = (page: Page, title: string) => page.locator('.pinned-side').filter({ has: page.locator('.cp-name', { hasText: title }) });
+
+test('the side bar’s blocks pinned on the drawing, each taken from the side bar and working there; closed, back in their order', async ({ page }) => {
+  const errors = await open(page);
+  await loadDesign(page, bars);
+  // where it was beside, on the screen, whole; a folded one opens out
+  await pinBlock(page, 'sim');
+  await expect(block(page, 'sim')).toBeHidden();
+  const sim = onDrawing(page, 'Simulation');
+  const b = (await sim.boundingBox())!;
+  expect([b.x >= 236, b.y >= 8, b.x + b.width <= 1400, b.y + b.height <= 900]).toEqual([true, true, true, true]);
+  // its controls work, the right-click list's among them
+  await sim.locator('#gravity').click();
+  await expect(sim.locator('#gravity')).not.toBeChecked();
+  await page.mouse.click(700, 120, { button: 'right' });
+  await page.keyboard.type('Gravity');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  await expect(sim.locator('#gravity')).toBeChecked();
+  // zoomed and dragged as any panel in the drawing
+  await page.mouse.move(700, 120);
+  await page.mouse.wheel(0, 150);
+  await page.waitForTimeout(200);
+  expect((await sim.boundingBox())!.width).toBeCloseTo(b.width * Math.exp(-0.225), 0);
+  await page.mouse.wheel(0, -150);
+  await page.waitForTimeout(200);
+  await moveTo(page, sim, 600, 420);
+  expect((await sim.locator('.cp-head').boundingBox())!.x).toBeCloseTo(600, 0);
+  // the tools, and the run
+  await pinBlock(page, 'tools');
+  await onDrawing(page, 'Tools').locator('[data-tool="bar"]').click();
+  expect(await page.evaluate(() => (window as unknown as { linkageLab: { tool: string } }).linkageLab.tool)).toBe('bar');
+  await pinBlock(page, 'main');
+  await onDrawing(page, 'Linkage Lab').locator('#play').click();
+  await expect.poll(() => lab(page, (l) => l.running)).toBe(true);
+  await onDrawing(page, 'Linkage Lab').locator('#reset').click();
+  // the rest, so that the side bar goes, and the strip that stands for it comes; a number of them at once are apart
+  for (const id of BLOCKS) if (await block(page, id).isVisible()) await pinBlock(page, id);
+  await expect(page.locator('.pinned-side')).toHaveCount(10);
+  await expect(page.locator('#toolbar')).toBeHidden();
+  await expect(page.locator('#run-strip')).toBeVisible();
+  const corners = await page.locator('.pinned-side').evaluateAll((es) => es.map((e) => `${Math.round(e.getBoundingClientRect().x)},${Math.round(e.getBoundingClientRect().y)}`));
+  expect(new Set(corners).size).toBe(10);
+  // closed, or unpinned from the list: back in their order, as they were folded
+  await page.mouse.click(700, 60, { button: 'right' });
+  await page.keyboard.type('Unpin the Tools block');
+  await page.keyboard.press('Enter');
+  await expect(block(page, 'tools')).toBeVisible();
+  while (await page.locator('.pinned-side').count()) await press(page, '.pinned-side .cp-close');
+  expect(await page.locator('#toolbar > .block').evaluateAll((es) => es.map((e) => [(e as HTMLElement).dataset.block ?? 'main', (e as HTMLElement).hidden, e.querySelectorAll('.group').length > 0]))).toEqual(BLOCKS.map((id) => [id, false, true]));
+  await expect(block(page, 'sim').locator('.block-body')).toBeHidden(); // (folded)
+  expect(errors).toEqual([]);
+});
+
+/** Pan the view by (dx, dy) screen px, dragging with the middle button. */
+async function pan(page: Page, dx: number, dy: number) {
+  for (let [x, y] = [dx, dy]; x || y; ) {
+    const [sx, sy] = [Math.max(-400, Math.min(400, x)), Math.max(-300, Math.min(300, y))];
+    await page.mouse.move(640 - sx / 2, 450 - sy / 2);
+    await page.mouse.down({ button: 'middle' });
+    await page.mouse.move(640 + sx / 2, 450 + sy / 2, { steps: 3 });
+    await page.mouse.up({ button: 'middle' });
+    [x, y] = [x - sx, y - sy];
+  }
+  await page.waitForTimeout(100);
+}
+
+test('pinned panels over twice the view away during a run: at the side meanwhile, not to be pinned again; back on the drawing near it, or when the run ends', async ({ page }) => {
+  const errors = await open(page);
+  await loadDesign(page, bars);
+  await pinPart(page, 'link', 0);
+  // (clear of where `pan` presses)
+  await moveTo(page, pinned(page), 960, 60);
+  await press(page, '#status-pin');
+  await moveTo(page, page.locator('.pinned-status'), 300, 120);
+  await press(page, '#eom-pin');
+  await moveTo(page, page.locator('.pinned-eom'), 880, 480);
+  await pinBlock(page, 'sim');
+  await moveTo(page, onDrawing(page, 'Simulation'), 300, 480);
+  await select(page, 'link', 0);
+  const side = page.locator('#inspector');
+  const away = async (yes: boolean) => {
+    for (const p of [page.locator('.pinned-status'), page.locator('.pinned-eom'), onDrawing(page, 'Simulation'), pinned(page)]) await (yes ? expect(p).toBeHidden() : expect(p).not.toHaveAttribute('hidden'));
+    for (const s of ['#status-bar', '#eom-wrap']) await (yes ? expect(page.locator(s)).toBeVisible() : expect(page.locator(s)).toBeHidden());
+    await (yes ? expect(block(page, 'sim')).not.toHaveAttribute('hidden') : expect(block(page, 'sim')).toHaveAttribute('hidden'));
+    for (const pin of ['#status-pin', '#eom-pin', '[data-block="sim"] > .pin']) expect(await page.locator(pin).evaluate((b) => (b as HTMLButtonElement).disabled)).toBe(yes);
+    await (yes ? expect(side).not.toContainText('pinned on the drawing') : expect(side).toContainText('pinned on the drawing'));
+  };
+  // editing, they stay where they are, however far
+  await pan(page, 3200, 0);
+  await away(false);
+  await pan(page, -3200, 0);
+  const before = await page.locator('.canvas-panel').evaluateAll((es) => es.map((e) => [e.getBoundingClientRect().x, e.getBoundingClientRect().y].map(Math.round)));
+  // running, within twice the view they stay; then at the side, live
+  await page.keyboard.press('Space');
+  await select(page, 'link', 0);
+  await pan(page, 800, 0);
+  await away(false);
+  await pan(page, 2400, 0);
+  await away(true);
+  await expect(page.locator('#status-bar')).toContainText('Running');
+  await expect(side).toContainText('Bar 1');
+  await expect(side.locator('.m-row').first()).toBeVisible();
+  await expect(side.locator('h4 .pin')).toBeDisabled();
+  await expect(page.locator('.canvas-panel.selected')).toHaveCount(0);
+  await expect(page.locator('#canvas-panels .cp-line:visible')).toHaveCount(0);
+  await page.evaluate(() => (document.querySelector('#gravity') as HTMLInputElement).click());
+  // its pin does nothing
+  await press(page, '#status-pin');
+  await away(true);
+  // near again: back where they were
+  await pan(page, -3200, 0);
+  await away(false);
+  expect(await page.locator('.canvas-panel').evaluateAll((es) => es.map((e) => [e.getBoundingClientRect().x, e.getBoundingClientRect().y].map(Math.round)))).toEqual(before);
+  await expect(onDrawing(page, 'Simulation').locator('#gravity')).not.toBeChecked();
+  // paused and away, then the run ends
+  await page.keyboard.press('Space');
+  await pan(page, 0, 2400);
+  await away(true);
+  await page.keyboard.press('r');
+  await select(page, 'link', 0);
+  await away(false);
+  // unpinned while away: at the side for good, its pin to be pressed again
+  await page.keyboard.press('Space');
+  await page.mouse.click(700, 400, { button: 'right' });
+  await page.keyboard.type('Unpin the status bar');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.pinned-status')).toHaveCount(0);
+  await expect(page.locator('#status-pin')).toBeEnabled();
+  await page.keyboard.press('r');
+  await expect(page.locator('#status-bar')).toContainText('Editing');
+  // off to the left, its width counts: back while its corner is still out of range
+  await pan(page, 0, -2400);
+  await page.keyboard.press('Space');
+  await pan(page, -2000, 0);
+  const sim = onDrawing(page, 'Simulation');
+  await expect(sim).toBeHidden();
+  await pan(page, 1200, 0); // (its corner at -509 px, its right side at -277 px: 1.5 views reach to -350 px)
+  await expect(sim).not.toHaveAttribute('hidden');
+  await page.keyboard.press('r');
+  // a box in use at the side stays there until it is not
+  await pinBlock(page, 'beams');
+  await moveTo(page, onDrawing(page, 'Beam forces'), 900, 620);
+  await pan(page, 4000, 0);
+  await page.keyboard.press('Space');
+  await expect(block(page, 'beams')).not.toHaveAttribute('hidden');
+  await press(page, '[data-block="beams"] > .block-head');
+  await page.locator('#deflect-scale').focus();
+  await press(page, '#reset');
+  await expect(sim).not.toHaveAttribute('hidden');
+  await expect(block(page, 'beams')).not.toHaveAttribute('hidden');
+  await page.locator('#deflect-scale').blur();
+  await expect(block(page, 'beams')).toHaveAttribute('hidden');
+  expect(errors).toEqual([]);
+});
+
+test('every kind of panel in the drawing saved in a project: the side panels pinned and the program windows too, in front of one another as they were; none in a new project', async ({ page }) => {
+  const errors = await open(page);
+  await page.evaluate(() => delete (window as unknown as { showSaveFilePicker?: unknown }).showSaveFilePicker);
+  await loadDesign(page, { ...bars, chips: [{ id: 0, on: null, at: [0, -0.3], rateHz: 100, program: { kind: 'python', fileName: 'a.py', source: 'print(1)' } }], wires: [] });
+  await select(page, 'chip', 0);
+  await pinBlock(page, 'sim');
+  await moveTo(page, onDrawing(page, 'Simulation'), 300, 480);
+  await onDrawing(page, 'Simulation').locator('#gravity').click();
+  await page.evaluate(() => [...document.querySelectorAll<HTMLButtonElement>('#inspector button')].find((b) => /Edit program/.test(b.textContent!))!.click());
+  await expect(page.locator('.program-window .cm-content')).toBeVisible();
+  await moveTo(page, page.locator('.program-window'), 620, 300);
+  await press(page, '#status-pin');
+  await moveTo(page, page.locator('.pinned-status'), 640, 340); // (over the program window)
+  await pinPart(page, 'link', 0);
+  await moveTo(page, pinned(page), 320, 60);
+  await onDrawing(page, 'Simulation').locator('.cp-head').click({ position: { x: 12, y: 8 } }); // (collapsed, in front)
+  await deselect(page);
+  const where = () =>
+    page.locator('.canvas-panel').evaluateAll((es) =>
+      es
+        .sort((a, b) => Number((a as HTMLElement).style.zIndex) - Number((b as HTMLElement).style.zIndex))
+        .map((e) => [e.querySelector('.cp-name')!.textContent, e.classList.contains('collapsed'), ...[e.getBoundingClientRect()].flatMap((r) => [r.x, r.y, r.width, r.height].map(Math.round))]),
+    );
+  const places = await where();
+  expect(places).toHaveLength(4);
+  const [d] = await Promise.all([page.waitForEvent('download'), press(page, '#export-project')]);
+  const text = await readFile((await d.path())!, 'utf8');
+  const file = JSON.parse(text);
+  expect([file.controls.gravity, file.pins.length, file.sidePanels.map((p: { panel: string }) => p.panel).sort(), file.programs.map((p: { chip: number }) => p.chip)]).toEqual([false, 1, ['sim', 'status'], [0]]);
+  const load = async (body: string) => {
+    const [c] = await Promise.all([page.waitForEvent('filechooser'), press(page, '#open-project')]);
+    await c.setFiles({ name: 'mine.json', mimeType: 'application/json', buffer: Buffer.from(body) });
+    await expect(page.locator('#hint')).toContainText('Opened project');
+    await page.waitForTimeout(300);
+  };
+  // in place of what is open; twice at once; then none of an earlier version's
+  await pinBlock(page, 'view');
+  await load(text);
+  expect(await where()).toEqual(places);
+  await expect(block(page, 'view')).not.toHaveAttribute('hidden');
+  await expect(page.locator('#gravity')).not.toBeChecked();
+  await load(text);
+  expect(await where()).toEqual(places);
+  await expect(page.locator('.program-window .cm-content')).toContainText('print(1)');
+  await load(JSON.stringify({ ...file, pins: undefined, sidePanels: undefined, programs: undefined }));
+  await expect(page.locator('.canvas-panel')).toHaveCount(0);
+  await expect(page.locator('#status-bar')).not.toHaveAttribute('hidden');
+  // the gallery: kept over a reload; a new project has none
+  await load(text);
+  await press(page, '#save-project');
+  await page.locator('.dialog [data-id="ok"]').click();
+  await page.reload();
+  await page.waitForFunction(() => 'linkageLab' in window);
+  await page.waitForTimeout(400);
+  expect(await where()).toEqual(places);
+  await press(page, '#gallery-btn');
+  await page.locator('#gallery .g-new').click();
+  await page.locator('.dialog [data-id="ok"]').click();
+  await expect(page.locator('.canvas-panel')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

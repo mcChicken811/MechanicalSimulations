@@ -28,7 +28,7 @@ import { esc } from '../../ui/dom';
 import { engineering, type Measure, measuresOf, StateAt } from '../../ui/measure';
 import type { LeverDock } from '../LeverDock';
 import type { Selection } from '../../render/render';
-import { pinButton } from '../canvas/pinIcon';
+import { pinButton, PIN_AWAY, PIN_TITLE } from '../canvas/pinIcon';
 import type { GraphPanels } from '../graphs/GraphPanels';
 import type { BackgroundBlock } from '../side/BackgroundBlock';
 import { BarSection } from './BarSection';
@@ -389,7 +389,7 @@ export class Inspector {
     this.comeOut();
     this.measureView = null;
     const sel = this.app.selModel.current;
-    if (sel && this.app.pins?.has(sel)) this.renderPinned(sel);
+    if (sel && this.app.pins?.shown(sel)) this.renderPinned(sel);
     else this.renderPart();
     this.offerPin();
   }
@@ -404,12 +404,13 @@ export class Inspector {
     this.app.inspectorEl.querySelector('#i-showpin')!.addEventListener('click', () => this.app.pins!.show(sel));
   }
 
-  /** A pin beside the selected part's title, to pin its inspector on the drawing. */
+  /** A pin beside the selected part's title, to pin its inspector on the drawing (not to be pressed while it is pinned, but away). */
   private offerPin() {
     const sel = this.app.selModel.current;
     const title = this.app.inspectorEl.querySelector('h4');
-    if (!this.app.pins || !sel || !title || this.app.pins.has(sel) || title.querySelector('.pin')) return;
-    title.insertAdjacentHTML('beforeend', pinButton('Pin on the drawing'));
+    if (!this.app.pins || !sel || !title || this.app.pins.shown(sel) || title.querySelector('.pin')) return;
+    const away = this.app.pins.has(sel);
+    title.insertAdjacentHTML('beforeend', pinButton(away ? PIN_AWAY : PIN_TITLE, away));
     title.querySelector('.pin')!.addEventListener('click', () => this.app.pins!.pin(sel, this.app.inspectorEl.getBoundingClientRect()));
   }
 

@@ -12,12 +12,15 @@
  * own drawing (Undo, or the same one opened again), and after a removal, as it was. A project keeps
  * the pinned inspectors and their places (`saved`, `restore`), not those deprecated.
  *
+ * One far out of the view during a run is away (`CanvasPanel.setAway`): the side inspector shows its
+ * part meanwhile, as any other, but not to be pinned again.
+ *
  * @module
  */
 import type { DesignDocument } from '../../app/DesignDocument';
 import type { Design } from '../../mechanics/model';
 import type { Selection, Vec } from '../../render/render';
-import { CanvasPanel, type CanvasPanelApp } from '../canvas/CanvasPanel';
+import { CanvasPanel, type CanvasPanelApp, typingIn } from '../canvas/CanvasPanel';
 import type { CanvasPanels } from '../canvas/CanvasPanels';
 import { Inspector, type InspectorApp } from './Inspector';
 import type { SavedPin } from './savedPins';
@@ -138,8 +141,8 @@ class PinnedInspector extends CanvasPanel {
     const gone = this.watch.gone();
     this.setStale(gone && `Deprecated: ${this.name()} ${gone === 'removed' ? 'has been removed' : 'is in another drawing'}.`);
     if (this.content.inert !== (gone !== null)) this.content.inert = gone !== null;
-    if (gone) {
-      this.dirty = true; // (drawn afresh if it comes back)
+    if (gone || this.away) {
+      this.dirty = true; // (drawn afresh when it is back)
       return;
     }
     if (this.dirty && !this.inUse()) this.draw();
@@ -178,6 +181,11 @@ export class PinnedInspectors {
     return !!this.find(s);
   }
 
+  /** Whether a part's inspector is on the drawing: pinned, and not away. */
+  shown(s: Selection): boolean {
+    return this.find(s)?.away === false;
+  }
+
   /** Pin a part's inspector, beside the side inspector at `beside`; or bring forward the one it has. */
   pin(s: Selection, beside: DOMRect) {
     if (this.has(s)) return this.show(s);
@@ -192,24 +200,24 @@ export class PinnedInspectors {
   private add(s: Selection, at: Vec): PinnedInspector {
     const p = new PinnedInspector(this.app, { ...s }, at, (but) => this.refresh(but));
     p.onClose = () => this.close(p);
+    const atSide = () => s.kind === this.app.inspector.selModel.current?.kind && s.id === this.app.inspector.selModel.current.id;
+    p.busy = () => atSide() && typingIn(this.app.inspector.inspectorEl);
+    p.onAway = () => atSide() && this.app.picked();
     this.panels.push(p);
     this.app.layer.add(p);
     p.draw();
     return p;
   }
 
-  /** The pinned inspectors as a project keeps them, back to front. */
+  /** The pinned inspectors as a project keeps them. */
   saved(): SavedPin[] {
-    const live = this.panels.filter((p) => p.watch.gone() === null);
-    return live.sort((a, b) => Number(a.el.style.zIndex) - Number(b.el.style.zIndex)).map((p) => ({ ...p.placement(), part: p.part }));
+    return this.panels.filter((p) => p.watch.gone() === null).map((p) => ({ ...p.placement(), part: p.part }));
   }
 
-  /** The pinned inspectors of a project in place of those open (those whose parts are in the drawing); none selected. */
+  /** The pinned inspectors of a project in place of those open (those whose parts are in the drawing). */
   restore(saved: SavedPin[]) {
     for (const p of [...this.panels]) this.remove(p);
     for (const s of saved) if (partOf(this.app.doc.design, s.part)) this.add(s.part, s.at).setPlacement(s);
-    this.app.layer.select(null);
-    this.app.layer.place();
     this.app.picked();
   }
 
@@ -255,9 +263,9 @@ export class PinnedInspectors {
     return this.panels.map((p) => p.view);
   }
 
-  /** The inspector pinned for a part, if any. */
+  /** The inspector pinned for a part, if it is on the drawing. */
   viewOf(s: Selection | null): Inspector | null {
-    return (s && this.find(s)?.view) ?? null;
+    return s && this.shown(s) ? this.find(s)!.view : null;
   }
 
   /** The measurements shown, each with the element they are in. */

@@ -18,6 +18,7 @@ import { type Selection, toWorld, type Vec, type View } from '../render/render';
 import { PartCommands } from './partCommands';
 import { $ } from '../ui/dom';
 import type { GraphPanels } from './graphs/GraphPanels';
+import { inSide } from './side/sideBlocks';
 import type { CommandRegistry } from './CommandRegistry';
 
 /** Set a side-panel control as if worked by hand: 'input' as it moves, 'change' when done. */
@@ -73,11 +74,9 @@ const ownPart = (hit: Selection): Selection => (hit.kind === 'lever' || hit.kind
 /** Builds the right-click list's entries from the side panel and the part under the mouse, and opens it. */
 export class CommandPalette {
   readonly palette: Palette;
-  readonly sidePanel: HTMLElement;
 
   constructor(private readonly app: CommandPaletteApp) {
     this.palette = new Palette();
-    this.sidePanel = $<HTMLElement>('#toolbar');
     // the list opens under the mouse: a right press on it works as on the drawing (drag: close it and pan; click: open it here)
     this.palette.el.addEventListener('contextmenu', (e) => e.preventDefault());
     this.palette.el.addEventListener('pointerdown', (e) => {
@@ -103,21 +102,21 @@ export class CommandPalette {
       if (usable(b)) out.push({ label: textOf(b), group: 'Simulation', hint: hint || undefined, keywords: b.title, run: () => b.click() });
     }
     // toggles
-    this.sidePanel.querySelectorAll<HTMLLabelElement>('label.check').forEach((l) => {
+    document.querySelectorAll<HTMLLabelElement>(inSide('label.check')).forEach((l) => {
       const box = l.querySelector<HTMLInputElement>('input[type="checkbox"]');
       if (!box || !usable(box)) return;
       out.push({ label: textOf(l).replace(/[≥×]$/, '').trim(), group: l.closest('#beam-colour') ? 'Beam forces' : 'Setting', keywords: l.title || l.closest<HTMLElement>('[title]')?.title, on: box.checked, toggle: true, run: () => box.click() });
     });
     // the beam colour switches
     const segName: Record<string, string> = { 'beam-q': 'Beam colour', 'beam-mode': 'Beam colour mode', 'beam-scale-mode': 'Beam colour scale' };
-    this.sidePanel.querySelectorAll<HTMLElement>('.seg').forEach((seg) => {
+    document.querySelectorAll<HTMLElement>(inSide('.seg')).forEach((seg) => {
       if (!usable(seg)) return;
       seg.querySelectorAll<HTMLButtonElement>('button').forEach((b) =>
         out.push({ label: `${segName[seg.id] ?? 'Option'}: ${textOf(b)}`, group: 'Beam forces', keywords: b.title, on: b.classList.contains('on'), toggle: true, run: () => b.click() }),
       );
     });
     // sliders and number boxes: worked right in the list, driving the side panel's own (its handlers do the rest)
-    this.sidePanel.querySelectorAll<HTMLLabelElement>('label.slider').forEach((l) => {
+    document.querySelectorAll<HTMLLabelElement>(inSide('label.slider')).forEach((l) => {
       const input = l.querySelector<HTMLInputElement>('input');
       if (!input || !usable(input)) return;
       const label = [...l.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join('').trim();

@@ -71,8 +71,8 @@ export class ProgramWindow extends CanvasPanel {
     });
   }
 
-  /** Show the chip's program; false if it has none an editor can show. */
-  async load(): Promise<boolean> {
+  /** Show the chip's program (the keyboard in its editor, if `focus`); false if it has none an editor can show. */
+  async load(focus = true): Promise<boolean> {
     const c = this.app.chips().find((x) => x.id === this.chip);
     if (!c?.program || c.program.kind === 'policy') return false;
     const editor: ProgramEditor | null = this.app.editorFor?.(c.program, c) ?? (c.program.kind === 'python' ? new CodeEditorView() : null);
@@ -94,7 +94,7 @@ export class ProgramWindow extends CanvasPanel {
     editor.setScale?.(this.scale());
     this.consoleChanged();
     this.state();
-    editor.focus();
+    if (focus) editor.focus();
     return true;
   }
 
