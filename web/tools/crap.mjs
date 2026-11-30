@@ -161,6 +161,10 @@ try {
 // the browser tests' coverage too, where tools/crap-e2e.mjs has run them (--unit: the unit tests' alone)
 const wanted = (file) => (!only || file.includes(only)) && (!listed || listed.includes(file));
 const files = Object.entries(coverage).filter(([path]) => wanted(relative(src, path)));
+if (listed && !files.length) {
+  console.error(`crap: none of --files has coverage: ${listed.join(', ')}`);
+  process.exit(2);
+}
 const queries = files.flatMap(([path, data]) => [
   ...Object.values(data.statementMap).map((loc) => ({ path, ...loc.start })),
   ...Object.values(data.fnMap).map((entry) => ({ path, ...entry.loc.start })),
@@ -232,7 +236,8 @@ if (args.includes('--record-full') && e2e) recordFull();
 /** Note this full run: its commit (and whether the tree had changes beyond it), its date, how many browser tests it measured. */
 function recordFull() {
   const git = (...a) => execFileSync('git', a, { cwd: web, encoding: 'utf8' }).trim();
-  const run = { commit: git('rev-parse', '--short', 'HEAD'), uncommitted: git('status', '--porcelain', '--', 'src', 'e2e').length > 0, date: new Date().toLocaleDateString('sv'), // (local: YYYY-MM-DD, as the journal's) browserTests: e2e.tests };
+  const date = new Date().toLocaleDateString('sv'); // (local, YYYY-MM-DD, as the journal's)
+  const run = { commit: git('rev-parse', '--short', 'HEAD'), uncommitted: git('status', '--porcelain', '--', 'src', 'e2e').length > 0, date, browserTests: e2e.tests };
   writeFileSync(resolve(web, 'tools/crap-full-run.json'), `${JSON.stringify(run, null, 2)}\n`);
   console.log(`Full run noted in tools/crap-full-run.json (commit ${run.commit}): commit it with the change.`);
 }

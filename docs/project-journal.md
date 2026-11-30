@@ -182,6 +182,14 @@ Research conclusions, measurements, and things learned about the physics or the 
 
 ## Bugs resolved
 
+**29 Nov · A Deprecated stamp wiped by R while editing** — changing gravity stamped the graphs, and R then took the stamp off. `GraphPanels.runStopped` noted the record again at every `stop`, with the settings as they were then, though no run had ended. It now notes it only as a run ends.
+
+**29 Nov · A contact's graph closed at the next Play** — its part was said to be gone. Quantities are found again at a run's first frame, where a contact (or a pull) does not act yet. Only a missing part closes a graph now; a quantity not found waits and is looked for every 200 ms.
+
+**29 Nov · `crap.mjs` did not parse (commit `da0195b`)** — the local-date fix put a `//` comment in the middle of a line, and it was committed without being run. Fixed; `--files` matching nothing is now an error (exit 2) rather than a pass of 0 functions.
+
+**29 Nov · The design-import browser test failed about one time in twelve** — it clicked to place the import before the file had been read (3 of 40 on the committed code; earlier put down to the coverage build). It waits for the placing cursor; 40 of 40 since.
+
 **29 Nov · The run strip's Play button blank after a reload** — after loading the page, the strip's Play / Pause button showed no icon until the first Play. The strip redraws the button only when its action changes, and it checked that against the button's `aria-label`; the page's markup already labels the button "Play" (with no icon), so the first render, editing, saw nothing to change. It now remembers what it drew itself.
 
 **29 Nov · "Failed to fetch" while following a training run** — the browser test of training on the local server failed about one time in three: a live event reloaded the run without catching a failed read, an unhandled rejection. Now caught, and the run read again at its next event.
@@ -385,6 +393,11 @@ Each bug with its symptom, its cause and the fix.
 ## Change log
 
 ### Saturday 29 November: chips and training
+
+**21:21 · Graph panels saved in projects** → [docs/project-description.md](project-description.md#building-a-mechanism)
+- Asked: the graph panels' placement saved with the project. A project (file or gallery) now has `graphs`: each panel's corner, zoom, size, collapsed state and stacking (`CanvasPanel.placement`), and its quantities, since a place alone could not bring a graph back. Loading a project closes the open graphs, forgets the last run's record and restores its own, waiting for Play (the record is not saved). What a file holds is checked (`savedGraphs.validGraphs`), as symbols are shown as HTML.
+- Found on the way and fixed (*Bugs resolved*): R wiping a Deprecated stamp, a contact's graph closing at the next Play, `crap.mjs` broken, the import test's race.
+- Tests: `savedGraphs.test.ts`; `graphs.spec.ts`: a project saved and loaded with a phase plot moved and resized, a force collapsed and a bar's diagram enlarged, filled by the next run; a contact's graph over two runs. `crap:changed`: 378 lines since the full run, 8 files, 829 functions, none above 10, all 106 browser tests (`main.ts` changed). 476 unit, 106 in the browser.
 
 **20:54 · Graph panels in the drawing, several at once; canvas panels for program windows and graphs; the record kept after Reset, stamped Deprecated when it no longer fits** → [docs/code-structure.md](code-structure.md#panels-in-the-drawing), [docs/project-description.md](project-description.md#measuring-while-it-runs)
 - Asked: the graph panel to work as the program windows do, through a new module for panels on the canvas; Shift-click to put a quantity into the phase plot of the selected graph panel, and with none selected to act as a click and open a new graph panel, selected; several graph panels; Enlarge kept and made general (program windows too); in editing, a graph to show the last run's results until stamped deprecated (top left, content still shown) when a part is removed or an edit changes what the data stand for.

@@ -12,7 +12,7 @@
 export const DESIGN_FORMAT = 'linkage-lab-design';
 export const PROJECT_FORMAT = 'linkage-lab-project';
 
-/** A project: the design, the side panel's settings by control id, the beam colouring, the view. */
+/** A project: the design, the side panel's settings by control id, the beam colouring, the view, the background, the graph panels. */
 export interface ProjectFile {
   format: typeof PROJECT_FORMAT;
   version: 1;
@@ -23,6 +23,8 @@ export interface ProjectFile {
   view?: { ox: number; oy: number; scale: number };
   /** The background: a scene, or an image (as a data URL) and where it lies (ui/background.ts). */
   background?: unknown;
+  /** The graph panels: where each is and what it shows (panels/graphs/savedGraphs.ts). */
+  graphs?: unknown;
 }
 
 /** What a file holds: a design (from a design file, a project, or bare), and the project if it is one. */

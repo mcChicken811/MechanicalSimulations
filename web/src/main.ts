@@ -556,6 +556,7 @@ const projectFiles: ProjectFiles = new ProjectFiles({
   get doc() { return doc; },
   get duplicator() { return duplicator; },
   get friction() { return friction; },
+  get graphs() { return graphs; },
   get gravity() { return settings.gravity ? GRAVITY : 0; },
   get settings() { return settings; },
   get groundEd() { return groundEd; },

@@ -171,6 +171,12 @@ export class SimulationSession {
     this.emit('started');
   }
 
+  /** Forget the last run's record (another project takes the drawing's place). */
+  forgetRecord() {
+    this.lastSim = this.lastDesign = null;
+    this.app.resetHistory();
+  }
+
   /** Back to editing: the bars as drawn again; the run's record (History) stays, of `lastSim` and `lastDesign`, until the next run starts. */
   stop() {
     this.lastSim = this.core?.sim ?? this.lastSim;

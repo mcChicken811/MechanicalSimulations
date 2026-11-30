@@ -45,6 +45,7 @@ test('a project saved as a file and loaded again; designs loaded, imported and r
   await expect(hint(page)).toContainText('is not a JSON file');
   // imported: its outline follows the mouse until a click places it
   await choose(page, '#import-design', 'bar.json', JSON.stringify(design));
+  await expect.poll(() => page.locator('#canvas').evaluate((c) => (c as HTMLElement).style.cursor)).toContain('copy'); // (the file read: its outline follows the mouse)
   await page.mouse.move(500, 300);
   await page.mouse.click(520, 320);
   expect(await lab(page, (l) => l.design.links.length)).toBe(2);

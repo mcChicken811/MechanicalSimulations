@@ -1210,6 +1210,15 @@ body.scrubbing * {
   cursor: var(--cursor-default, default);
 }
 
+.graph-panel .g-wait {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.graph-panel .g-wait[hidden],
 .graph-panel .g-stamp[hidden] {
   display: none;
 }

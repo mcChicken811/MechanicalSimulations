@@ -7,8 +7,9 @@
  * They stay open after the run, showing its record (the run's History, kept until the next run
  * starts). A panel is marked deprecated, stamped and worked out no further, once the record no
  * longer fits the mechanism: a part it graphs was removed, or the design or the simulation settings
- * differ from those the run ended with. A new run works their quantities out afresh; a panel whose
- * part or quantity is gone then closes, saying so.
+ * differ from those the run ended with. A new run works their quantities out afresh: a panel whose
+ * part is gone closes, saying so; a force not acting (yet) waits. A project keeps the panels, their
+ * places and quantities (`saved`, `restore`), not the record.
  *
  * @module
  */
@@ -19,6 +20,7 @@ import type { Measure } from '../../ui/measure';
 import type { Cue } from '../../audio/sound';
 import type { CanvasPanels } from '../canvas/CanvasPanels';
 import { GraphPanel, type GraphKind, type GraphPanelApp } from './GraphPanel';
+import type { SavedGraph } from './savedGraphs';
 
 /** What the graph panels read from the rest of the app. */
 export interface GraphPanelsApp extends GraphPanelApp {
@@ -46,6 +48,9 @@ const ENERGY: Record<string, [string, string, 'e' | 'w' | 'wm' | 'wa']> = {
   Wa: ['W<sub>a</sub>', 'air work', 'wa'],
 };
 
+/** How often a waiting quantity is looked for while it runs (ms): it takes a force solve. */
+const LOOK_AGAIN_MS = 200;
+
 /** Where a new graph panel opens (screen px): left of the inspector, near the bottom, each one 28 px down and left of the last. */
 function newCorner(count: number): Vec {
   const step = 28 * (count % 6);
@@ -59,6 +64,7 @@ export class GraphPanels {
   private record: { design: string; settings: string; designNow?: string } | null = null;
   /** The design changed since its signature was last compared. */
   private designDirty = false;
+  private lookedAt = 0;
 
   constructor(private readonly app: GraphPanelsApp) {
     app.history.onCleared(() => {
@@ -128,19 +134,23 @@ export class GraphPanels {
     this.app.inspectorEl.querySelectorAll<HTMLElement>('.m-row').forEach((b) => b.classList.toggle('on', !!mv && this.isGraphed(mv.kind, mv.id, b.dataset.key!)));
   }
 
-  /** A run started: its record replaces the last; each graph's quantities are worked out afresh, and a graph whose part or quantity is gone closes. */
+  /** A run started: its record replaces the last; each graph's quantities are worked out afresh, and a graph whose part is gone closes. */
   runStarted() {
     this.record = null;
     for (const p of [...this.panels]) {
       p.setStale(null);
-      if (p.remeasure(this.app.remeasure)) continue;
+      if (!this.goneFrom(p)) {
+        p.remeasure(this.app.remeasure);
+        continue;
+      }
       this.app.notify(`Closed the graph of ${p.current ? this.app.partTitle(p.current.kind, p.current.id) : 'a part'}: it is no longer in the mechanism.`);
       this.close(p);
     }
   }
 
-  /** The run ended: its record stays in the graphs, fitting the mechanism as the run left it. */
+  /** The run ended: its record stays in the graphs, fitting the mechanism as the run left it. (Stopped while editing, there is none to note.) */
   runStopped() {
+    if (this.record || !this.app.sim) return;
     this.record = { design: this.app.designSignature('run'), settings: this.app.settingsSignature() };
     this.designDirty = true;
   }
@@ -153,7 +163,30 @@ export class GraphPanels {
   /** Bring every graph up to date and draw it (every frame), after checking that each still fits the mechanism. */
   update() {
     this.checkRecord();
+    this.lookAgain();
     for (const p of this.panels) p.update();
+  }
+
+  /** While it runs, quantities not found so far (a contact not yet made) are looked for again. */
+  private lookAgain() {
+    const now = performance.now();
+    if (this.record || !this.app.sim || now - this.lookedAt < LOOK_AGAIN_MS) return;
+    this.lookedAt = now;
+    for (const p of this.panels) if (p.waiting) p.remeasure(this.app.remeasure, true);
+  }
+
+  /** The graph panels as a project keeps them, back to front. */
+  saved(): SavedGraph[] {
+    return [...this.panels].sort((a, b) => Number(a.el.style.zIndex) - Number(b.el.style.zIndex)).map((p) => p.saved()).filter((g) => g !== null);
+  }
+
+  /** The graph panels of a project in place of those open (those whose parts are in the drawing), waiting for a run; none selected. */
+  restore(graphs: SavedGraph[]) {
+    for (const p of [...this.panels]) this.close(p);
+    this.record = null;
+    for (const g of graphs) if (g.series.every((s) => this.app.partExists(s.kind, s.id))) this.create().restore(g);
+    this.app.layer.select(null);
+    this.app.layer.place();
   }
 
   /**

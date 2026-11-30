@@ -25,6 +25,8 @@ import { buildPackage, packPackage } from '../../mechanics/run/package';
 import type { FrictionSettings } from '../../mechanics/simulate';
 import type { Messages } from '../../ui/messages';
 import type { Command } from '../../ui/palette';
+import type { GraphPanels } from '../graphs/GraphPanels';
+import { validGraphs } from '../graphs/savedGraphs';
 import { type BackgroundBlock, validBackground } from './BackgroundBlock';
 import type { SideBar } from './SideBar';
 
@@ -41,6 +43,7 @@ export interface ProjectFilesApp {
   readonly doc: DesignDocument;
   readonly duplicator: DuplicatePlacement;
   readonly friction: FrictionSettings;
+  readonly graphs: GraphPanels;
   readonly gravity: number;
   readonly settings: { damping: number };
   readonly groundEd: GroundEditor;
@@ -158,9 +161,9 @@ export class ProjectFiles {
     return ok;
   }
 
-  /** The project as it is now: the drawing, the side panel's settings, the beam colouring, the view. */
+  /** The project as it is now: the drawing, the side panel's settings, the beam colouring, the view, the background, the graph panels. */
   buildProject(): ProjectFile {
-    return { format: PROJECT_FORMAT, version: 1, savedAt: new Date().toISOString(), design: cloneDesign(this.app.doc.persistable()), controls: this.captureControls(), beamColour: { ...this.app.beamAnalysis.colour, fixed: { ...this.app.beamAnalysis.colour.fixed } }, view: { ...this.app.viewport.view }, background: this.app.bgBlock.backgroundNow() };
+    return { format: PROJECT_FORMAT, version: 1, savedAt: new Date().toISOString(), design: cloneDesign(this.app.doc.persistable()), controls: this.captureControls(), beamColour: { ...this.app.beamAnalysis.colour, fixed: { ...this.app.beamAnalysis.colour.fixed } }, view: { ...this.app.viewport.view }, background: this.app.bgBlock.backgroundNow(), graphs: this.app.graphs.saved() };
   }
 
   async saveProject(): Promise<boolean> {
@@ -168,7 +171,7 @@ export class ProjectFiles {
     const ok = await saveJson(project, fileName(this.app.doc.title, 'project'), 'Linkage Lab project');
     if (ok) {
       this.app.doc.setUnsaved(false);
-      this.app.messages.notify('Project saved: the drawing, every setting and the view.');
+      this.app.messages.notify('Project saved: the drawing, every setting, the view and the graph panels.');
     }
     return ok;
   }
@@ -229,7 +232,7 @@ export class ProjectFiles {
     this.app.messages.notify(`Loaded project ${f.name}: its drawing, settings and view.`);
   }
 
-  /** Put a project in place of everything: its drawing, its settings, its beam colouring and its view. */
+  /** Put a project in place of everything: its drawing, its settings, its beam colouring, its view, its background and its graph panels (the last run's record goes with the drawing it was of). */
   applyProject(project: ProjectFile, d: Design, title: string) {
     this.replaceDesign(d, title);
     this.app.doc.setUnsaved(false);
@@ -244,6 +247,8 @@ export class ProjectFiles {
     if (goodView(v)) Object.assign(this.app.viewport.view, { ox: v.ox, oy: v.oy, scale: v.scale });
     else this.app.viewport.fit();
     this.app.bgBlock.setBackground(validBackground(project.background) ?? { ...NO_BACKGROUND }); // a project without one has none
+    this.app.session.forgetRecord();
+    this.app.graphs.restore(validGraphs(project.graphs));
     this.app.sfx('preset');
   }
 

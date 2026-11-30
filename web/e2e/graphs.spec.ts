@@ -1,4 +1,6 @@
 import type { Page } from '@playwright/test';
+import { Buffer } from 'node:buffer';
+import { readFile } from 'node:fs/promises';
 import { barMid, expect, lab, open, openExample, test } from './lab';
 
 /** The graph panel's mouse: zooming and scrolling each axis, dragging, double-clicks; phase plots turned; a bar's diagram; the status bar's energy figures. */
@@ -172,5 +174,117 @@ test('graph panels in the drawing: several at once, phase plots into the selecte
   const k = await g.evaluate((e) => Number((e as HTMLElement).style.getPropertyValue('--k')));
   expect(k).toBeCloseTo(Math.exp(-150 * 0.0015), 2);
   expect((await g.boundingBox())!.width).toBeCloseTo(before.width * k, 0);
+  expect(errors).toEqual([]);
+});
+
+/** Select a part, as a click on it does. */
+const select = (page: Page, kind: string, id: number) => page.evaluate((s) => (window as unknown as { linkageLab: { select: (x: unknown) => void } }).linkageLab.select(s), { kind, id });
+const press = (page: Page, sel: string) => page.locator(sel).first().evaluate((b) => (b as HTMLElement).click());
+
+test('graph panels saved in a project: their places, sizes and quantities back on loading it, in place of those open, filled by the next run', async ({ page }) => {
+  const errors = await open(page);
+  await page.evaluate(() => delete (window as unknown as { showSaveFilePicker?: unknown }).showSaveFilePicker); // as a download
+  await openExample(page, 0);
+  await page.mouse.move(700, 120);
+  await page.keyboard.press('Space');
+  await page.waitForTimeout(500);
+  await page.keyboard.press('Space');
+  const panels = page.locator('.graph-panel');
+  const bars = await lab(page, (l) => l.design.links.map((x) => x.id));
+  const row = (key: string) => page.locator(`#inspector .m-row[data-key="${key}"]`);
+  const deselect = () => page.mouse.click(700, 120, { button: 'middle' }); // (a press on the drawing that keeps the part measured)
+  // a phase plot, dragged and resized; a force, opened at another zoom and collapsed; a bar's diagram, enlarged
+  await select(page, 'link', bars[0]);
+  await row('xG').dispatchEvent('click');
+  await row('yG').dispatchEvent('click', { shiftKey: true });
+  const head = (await panels.first().locator('.cp-head').boundingBox())!;
+  await page.mouse.move(head.x + 10, head.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(head.x - 190, head.y - 92, { steps: 5 });
+  await page.mouse.up();
+  await panels.first().evaluate((e) => Object.assign((e as HTMLElement).style, { width: '420px', height: '260px' })); // (as its corner does)
+  await page.mouse.move(700, 120);
+  await page.mouse.wheel(0, 100);
+  await deselect();
+  await page.locator('#inspector .m-row[data-key^="F:"]').first().dispatchEvent('click');
+  await panels.nth(1).locator('.cp-head').click({ position: { x: 12, y: 8 } });
+  await deselect();
+  await page.locator('#inspector .m-row.m-beam').first().dispatchEvent('click');
+  await expect(panels).toHaveCount(3);
+  await page.waitForTimeout(150);
+  const at = () => panels.evaluateAll((es) => es.map((e) => [e.getBoundingClientRect().x, e.getBoundingClientRect().y, e.getBoundingClientRect().width, e.getBoundingClientRect().height].map((v) => Math.round(v))));
+  const titles = () => panels.evaluateAll((es) => es.map((e) => e.querySelector('.g-title')!.textContent));
+  const [places, names] = [await at(), await titles()];
+  await panels.nth(2).locator('.cp-big').click();
+  const [download] = await Promise.all([page.waitForEvent('download'), press(page, '#save-project')]);
+  const file = JSON.parse(await readFile((await download.path())!, 'utf8'));
+  expect(file.graphs).toHaveLength(3);
+  // another mechanism, run, with a graph of its own; then the project loaded
+  const load = async (project: unknown) => {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), press(page, '#load-project')]);
+    await chooser.setFiles({ name: 'mine.project.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project)) });
+    await expect(page.locator('#hint')).toContainText('Loaded project');
+    await page.waitForTimeout(150);
+  };
+  await openExample(page, 3);
+  await page.locator('.graph-panel .cp-close').first().evaluate((b) => (b as HTMLElement).click());
+  await load(file);
+  await expect(panels).toHaveCount(3);
+  expect(await at()).toEqual(places);
+  expect(await titles()).toEqual(names);
+  await expect(panels.nth(1)).toHaveClass(/collapsed/);
+  await expect(page.locator('.canvas-panel.selected')).toHaveCount(0);
+  // no record in the file: they wait for a run, not deprecated (nor after R), then fill
+  await expect(panels.first().locator('.g-wait')).toHaveText('Play to fill this graph.');
+  await page.mouse.move(700, 120);
+  await page.keyboard.press('r');
+  await page.waitForTimeout(150);
+  await expect(page.locator('.graph-panel .g-stamp:visible')).toHaveCount(0);
+  await page.keyboard.press('Space');
+  await expect(panels).toHaveCount(3);
+  for (const i of [0, 2]) {
+    await expect(panels.nth(i).locator('.g-wait')).toBeHidden();
+    await expect(panels.nth(i).locator('.g-now')).toContainText(/\d/);
+  }
+  expect(await titles()).toEqual(names);
+  await panels.nth(2).locator('.cp-close').evaluate((b) => (b as HTMLElement).click()); // (in front of the second, as it was)
+  await panels.nth(1).locator('.cp-head').click({ position: { x: 12, y: 8 } });
+  await expect(panels.nth(1).locator('.g-now')).toContainText(/\d/);
+  await page.keyboard.press('r');
+  // a settings change stamps them, and R while editing leaves the stamp
+  await page.evaluate(() => (document.querySelector('#gravity') as HTMLInputElement).click());
+  await expect(panels.first().locator('.g-stamp')).toBeVisible();
+  await page.keyboard.press('r');
+  await page.waitForTimeout(150);
+  await expect(panels.first().locator('.g-stamp')).toBeVisible();
+  // a graph of a part the drawing has not, left out; a project without graphs has none
+  await load({ ...file, graphs: [{ ...file.graphs[0], series: [{ ...file.graphs[0].series[0], id: 9999 }] }, file.graphs[0], 'x'] });
+  await expect(panels).toHaveCount(1);
+  await load({ ...file, graphs: undefined });
+  await expect(panels).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('a force not acting at a run’s start: its graph stays at the next run, waiting until it acts', async ({ page }) => {
+  const errors = await open(page);
+  await openExample(page, await lab(page, (l) => (l as unknown as { examples: string[] }).examples.findIndex((n) => n.startsWith('Box dropped'))));
+  await page.mouse.move(700, 120);
+  await page.keyboard.press('Space');
+  await page.waitForTimeout(2500);
+  await page.keyboard.press('Space');
+  const contact = page.locator('#inspector .m-row[data-key^="L:contact"]').first();
+  for (const id of await lab(page, (l) => l.design.points.map((x) => x.id))) {
+    await select(page, 'point', id);
+    if (await contact.count()) break;
+  }
+  await contact.dispatchEvent('click');
+  const g = page.locator('.graph-panel');
+  await expect(g).toHaveCount(1);
+  await page.keyboard.press('r');
+  await page.keyboard.press('Space');
+  await expect(g.locator('.g-wait')).toHaveText('Not acting so far in this run.');
+  await expect(g).toHaveCount(1);
+  await expect(g.locator('.g-wait')).toBeHidden({ timeout: 10_000 });
+  await expect(g.locator('.g-now')).toContainText(/\d/);
   expect(errors).toEqual([]);
 });

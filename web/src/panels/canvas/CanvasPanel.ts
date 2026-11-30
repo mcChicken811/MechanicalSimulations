@@ -43,6 +43,15 @@ export function enlargedSize(): Vec {
   return [Math.min(960, innerWidth * 0.84), Math.min(600, innerHeight * 0.74)];
 }
 
+/** Where a panel is, to keep: its corner (world, m), the zoom it is drawn at its own size at (px per m), its size if resized (px), whether collapsed. */
+export interface Placement {
+  at: Vec;
+  zoom: number;
+  width?: number;
+  height?: number;
+  collapsed?: boolean;
+}
+
 /** One panel in the drawing. */
 export class CanvasPanel {
   readonly el: HTMLDivElement;
@@ -133,6 +142,21 @@ export class CanvasPanel {
     const [x, y] = this.app.toScreen(this.at);
     const k = this.scale();
     return { x, y, w: this.size[0] * k, h: this.size[1] * k };
+  }
+
+  /** Where it is (enlarged: where it goes back to). */
+  placement(): Placement {
+    const { at, openedAt, width, height } = this.before ?? { at: this.at, openedAt: this.openedAt, width: this.el.style.width, height: this.el.style.height };
+    return { at: [...at], zoom: openedAt, width: parseFloat(width) || undefined, height: parseFloat(height) || undefined, collapsed: this.collapsed };
+  }
+
+  /** Put it where `placement` said it was. */
+  setPlacement(p: Placement) {
+    this.at = [...p.at];
+    this.openedAt = p.zoom;
+    this.el.style.width = p.width ? `${p.width}px` : '';
+    this.el.style.height = p.height ? `${p.height}px` : '';
+    this.fold(!!p.collapsed);
   }
 
   /** Enlarge it in the middle of the screen, at its own scale (1) whatever the zoom; or put it back where it was, at its size. */

@@ -17,6 +17,7 @@ import type { Simulator } from '../../mechanics/simulate';
 import type { Vec } from '../../render/render';
 import { StateAt, unwrapDegrees, type Measure } from '../../ui/measure';
 import { CanvasPanel, type CanvasPanelApp } from '../canvas/CanvasPanel';
+import { beamOf, type SavedGraph, unmeasured } from './savedGraphs';
 import { fmt3, graphWindow, type GraphLayout, type GraphView, type Plotter } from './Plotter';
 
 export type GraphKind = 'point' | 'link' | 'gear' | 'spring' | 'system';
@@ -33,6 +34,8 @@ export interface Series {
   m: Measure;
   at: (i: number) => number;
   vals: number[];
+  /** Not worked out yet: no run since it was opened from a project, or the run has no such force so far. */
+  waiting?: boolean;
 }
 
 /** Time spent working out graph values per animation frame (ms): the rest of the frame stays smooth. */
@@ -127,7 +130,7 @@ export class GraphPanel extends CanvasPanel {
     at: Vec,
   ) {
     super(app, at, { className: 'graph-panel', info: '<span class="g-now"></span>' });
-    this.body.innerHTML = '<canvas></canvas><div class="g-stamp" hidden>Deprecated</div>';
+    this.body.innerHTML = '<canvas></canvas><div class="g-stamp" hidden>Deprecated</div><div class="g-wait muted" hidden></div>';
     this.canvas = this.body.querySelector('canvas')!;
     this.canvas.addEventListener('wheel', (e) => this.wheel(e), { passive: false });
     this.canvas.addEventListener('pointerdown', (e) => this.pressPlot(e));
@@ -199,17 +202,47 @@ export class GraphPanel extends CanvasPanel {
   }
 
   /**
-   * A new run: each quantity worked out afresh for the mechanism as it is now (`find` gives its
-   * measure, or null if its part or quantity is gone). Whether all of them still are.
+   * Each quantity worked out afresh for the mechanism as it is now (`find` gives its measure, or
+   * null if there is none: a force not acting, at least not yet, which then waits); or only those waiting.
    */
-  remeasure(find: (kind: GraphKind, id: number, key: string) => { m: Measure; at?: (i: number) => number } | null): boolean {
-    if (this.current?.beam) return find('link', this.current.id, this.current.key) !== null;
-    for (const x of this.series()) {
+  remeasure(find: (kind: GraphKind, id: number, key: string) => { m: Measure; at?: (i: number) => number } | null, onlyWaiting = false) {
+    for (const x of this.series().filter((s) => !onlyWaiting || s.waiting)) {
       const f = find(x.kind, x.id, x.key);
-      if (!f) return false;
-      [x.m, x.at] = [f.m, this.valueAt(f.m, f.at)];
+      x.waiting = !f;
+      x.vals = [];
+      if (f) [x.m, x.at] = [f.m, this.valueAt(f.m, f.at)];
     }
-    return true;
+    this.title();
+  }
+
+  /** Whether a quantity is still to be worked out. */
+  get waiting(): boolean {
+    return this.series().some((x) => x.waiting);
+  }
+
+  /** It as a project keeps it: its place and its quantities; null if it shows nothing. */
+  saved(): SavedGraph | null {
+    if (!this.current) return null;
+    const series = this.series().map(({ kind, id, key, m }) => ({ kind, id, key, sym: m.sym, name: m.name, unit: m.unit, ...(m.angle && { angle: true }) }));
+    return { ...this.placement(), series };
+  }
+
+  /** Show what a project kept, waiting for a run to work it out. */
+  restore(g: SavedGraph) {
+    const [first, ...rest] = g.series;
+    const q = rest.length ? null : beamOf(first);
+    if (q) this.showBeam(first.id, q, unmeasured(first));
+    else this.show(first.kind, first.id, unmeasured(first));
+    for (const s of rest) this.addSeries(s.kind, s.id, unmeasured(s));
+    for (const x of this.series()) x.waiting = true;
+    this.setPlacement(g);
+  }
+
+  /** Say what it waits for (null: nothing). */
+  private setWait(text: string | null) {
+    const el = this.body.querySelector<HTMLElement>('.g-wait')!;
+    if (el.textContent !== (text ?? '')) el.textContent = text;
+    if (el.hidden !== (text === null)) el.hidden = text === null;
   }
 
   /** The record was cleared (a new run, or a break): its values go with it. */
@@ -258,7 +291,9 @@ export class GraphPanel extends CanvasPanel {
   /** Bring the graph's values up to date with the record (none once deprecated), and draw it (every frame). */
   update() {
     const g = this.current;
-    if (!g || !this.app.sim || this.collapsed || this.detail !== 'full') return;
+    if (!g || this.collapsed || this.detail !== 'full') return;
+    if (!this.app.sim) return this.setWait('Play to fill this graph.');
+    this.setWait(this.waiting ? 'Not acting so far in this run.' : null);
     if (g.beam) return this.updateBeam(g);
     const h = this.app.history;
     const complete = this.stale !== null || this.fill(g, h.t.length);
