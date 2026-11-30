@@ -8,7 +8,7 @@
  * drawing, added to the one there). Double-clicking a card, or Enter, opens it as well; Esc or a
  * click outside closes the gallery.
  *
- * The first card of one's own projects saves the current project there.
+ * The first card of one's own projects makes a new one; the project open is marked.
  *
  * @module
  */
@@ -26,6 +26,8 @@ export interface GalleryItem {
   notes: string;
   design: () => Design;
   editable?: boolean;
+  /** The project open. */
+  current?: boolean;
 }
 
 export interface GalleryHooks {
@@ -35,9 +37,9 @@ export interface GalleryHooks {
   open: (key: string) => void;
   /** Add its drawing to the one there (the gallery closes). */
   import: (key: string) => void;
-  /** Save the current project as one of the user's; its key, or null if it could not be. */
-  saveCurrent: () => string | null;
-  /** Save the current project over one of the user's. */
+  /** Make a new project (asking first) and open it; whether it was. */
+  create: () => Promise<boolean>;
+  /** Save what is open over one of the user's, which is then the project open. */
   replace: (key: string) => void;
   rename: (key: string, name: string, description: string) => void;
   /** Delete one of the user's (after asking); whether it was. */
@@ -154,7 +156,7 @@ export class Gallery {
               <button class="primary g-open"></button>
               <button class="g-import" title="Add its drawing to yours: its outline follows the mouse, click to place it (its settings are left out)">Import</button>
               <span class="g-own">
-                <button class="g-replace" title="Save the current project over this one">Update</button>
+                <button class="g-replace" title="Save the drawing, its settings and view over this project, and go on with this one">Update</button>
                 <button class="g-delete" title="Delete this project from the gallery">Delete</button>
               </span>
             </div>
@@ -176,12 +178,10 @@ export class Gallery {
     q('.g-replace').addEventListener('click', () => {
       if (!this.chosen) return;
       this.hooks.replace(this.chosen);
-      this.designs.delete(this.chosen);
       this.refresh(this.chosen);
     });
     q('.g-delete').addEventListener('click', async () => {
       if (!this.chosen || !(await this.hooks.remove(this.chosen))) return;
-      this.designs.delete(this.chosen);
       this.chosen = null;
       this.detail.classList.add('empty');
       this.refresh();
@@ -292,17 +292,18 @@ export class Gallery {
     return d;
   }
 
-  /** Build the cards again (own projects first, after the card that saves the current one), and show `choose`. */
+  /** Build the cards again (own projects first, after the card that makes a new one), and show `choose`. */
   private refresh(choose: string | null = null) {
     this.items = this.hooks.items();
+    for (const it of this.items) if (it.editable) this.designs.delete(it.key); // (saved over since, perhaps)
     const groups = [MY_PROJECTS, ...new Set(this.items.filter((x) => x.group !== MY_PROJECTS).map((x) => x.group))];
-    const card = (it: GalleryItem) => `<button class="g-card" data-key="${esc(it.key)}" title="${esc(it.name)}"><canvas></canvas><span>${esc(it.name)}</span></button>`;
+    const card = (it: GalleryItem) => `<button class="g-card${it.current ? ' current' : ''}" data-key="${esc(it.key)}" title="${esc(it.name)}"><canvas></canvas><span>${esc(it.name)}</span></button>`;
     this.grid.innerHTML = groups
       .map((g) => {
         const own = g === MY_PROJECTS;
         const cards = this.items.filter((x) => x.group === g).map(card).join('');
-        const save = own ? `<button class="g-card g-save" title="Save the current drawing, its settings and view here, in this browser"><span class="g-plus">＋</span><span>Save current project</span></button>` : '';
-        return `<section class="g-section${own ? ' g-own-section' : ''}" data-group="${esc(g)}"><h3>${esc(g)}</h3><div class="g-cards">${save}${cards}</div></section>`;
+        const create = own ? `<button class="g-card g-new" title="Make a new project, with an empty drawing, kept in this browser"><span class="g-plus">＋</span><span>New project</span></button>` : '';
+        return `<section class="g-section${own ? ' g-own-section' : ''}" data-group="${esc(g)}"><h3>${esc(g)}</h3><div class="g-cards">${create}${cards}</div></section>`;
       })
       .join('');
     this.grid.querySelectorAll<HTMLButtonElement>('.g-card[data-key]').forEach((c) => {
@@ -313,16 +314,9 @@ export class Gallery {
         this.act('open');
       });
     });
-    this.grid.querySelector('.g-save')!.addEventListener('click', () => {
-      const key = this.hooks.saveCurrent();
-      if (!key) return;
-      this.refresh(key);
-      // straight to naming it
-      requestAnimationFrame(() => {
-        const name = this.backdrop.querySelector<HTMLInputElement>('.g-name-edit')!;
-        name.focus();
-        name.select();
-      });
+    this.grid.querySelector('.g-new')!.addEventListener('click', async () => {
+      if (await this.hooks.create()) this.close();
+      else this.refresh(this.chosen); // (the project open may have been saved as one)
     });
     this.applyFilter();
     if (choose && this.item(choose)) this.choose(choose);
@@ -344,7 +338,7 @@ export class Gallery {
     });
   }
 
-  /** Show only what has every word typed in its name, group or description (the save card always). */
+  /** Show only what has every word typed in its name, group or description (the new project's card always). */
   private applyFilter() {
     const words = this.filter.value.toLowerCase().split(/\s+/).filter(Boolean);
     this.grid.querySelectorAll<HTMLElement>('.g-section').forEach((sec) => {

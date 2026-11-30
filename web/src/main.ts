@@ -329,7 +329,7 @@ const toolCtl: ToolController = new ToolController({
   get pidPick() { return pids.picking; },
   get refreshControls() { return sideBar.refreshControls.bind(sideBar); },
   get renderInspector() { return renderInspectors; },
-  get saveProject() { return projectFiles.saveProject.bind(projectFiles); },
+  get saveProject() { return galleryCtl.save.bind(galleryCtl); },
   get selModel() { return selModel; },
   get selectTool() { return selectTool; },
   get session() { return session; },
@@ -758,15 +758,14 @@ session.on('stopped', () => programWindows.runChanged());
 const galleryCtl: GalleryController = new GalleryController({
   get applyProject() { return projectFiles.applyProject.bind(projectFiles); },
   get buildProject() { return projectFiles.buildProject.bind(projectFiles); },
-  get designTitle() { return doc.title; },
+  get doc() { return doc; },
+  get exportProject() { return projectFiles.exportProject.bind(projectFiles); },
   get messages() { return messages; },
   get normaliseDesign() { return normaliseDesign; },
   get openPreset() { return openPreset; },
-  get saveProject() { return projectFiles.saveProject.bind(projectFiles); },
-  get setUnsaved() { return doc.setUnsaved.bind(doc); },
+  get resume() { return projectFiles.resume.bind(projectFiles); },
   get sfx() { return sfx; },
   get startImport() { return projectFiles.startImport.bind(projectFiles); },
-  get unsaved() { return doc.unsaved; },
 });
 
 
@@ -785,7 +784,7 @@ async function replayEpisode(source: RunSource, run: RunRecord, entry: EpisodeEn
     session.stop();
     doc.pushUndo();
     doc.open(design);
-    doc.title = source.name;
+    doc.become(null, source.name);
     selModel.current = null;
     selModel.multi = null;
     designChanged();
@@ -846,7 +845,7 @@ async function adoptRunDesign(source: RunSource): Promise<Design> {
   if (!design) throw new Error('its run’s package holds no design');
   doc.pushUndo();
   doc.open(design);
-  doc.title = source.name;
+  doc.become(null, source.name);
   viewport.fitReach();
   return design;
 }
@@ -878,7 +877,7 @@ function openPreset(i: number) {
   sfx('preset');
   doc.open(p.build());
   chipSession.trust.trust(...(doc.design.chips ?? []).map((c) => c.program)); // (the examples' programs are the app's own)
-  doc.title = p.name.split(/[:(]/)[0].trim(); // files saved from it are named after it
+  doc.become(null, p.name.split(/[:(]/)[0].trim()); // files saved from it are named after it
   selModel.current = null;
   selModel.multi = null;
   constrainTool.active = null;
@@ -1060,6 +1059,7 @@ const statusBar: StatusBar = new StatusBar({
 window.addEventListener('resize', viewport.resize.bind(viewport));
 viewport.resize();
 viewport.fit();
+galleryCtl.resume();
 deriver.inBackground();
 sideBar.refreshControls();
 requestAnimationFrame(frameLoop.frame.bind(frameLoop));

@@ -13,6 +13,9 @@ import type { SimulationSession } from './SimulationSession';
 /** Whether the drawing has changes not saved to a file (kept across reloads): opening an example asks first. */
 export const UNSAVED_KEY = 'linkage-lab:unsaved';
 
+/** The id of the gallery project the drawing kept in the browser is of. */
+export const PROJECT_KEY = 'linkage-lab:project';
+
 export const STORAGE_KEY = 'linkage-lab-design';
 
 /**
@@ -116,13 +119,18 @@ export function designSignature(d: Design): string {
 export class DesignDocument {
   unsaved: boolean;
   design: Design; // first visit: the Strandbeest leg
-  private readonly undoStack: { design: Design; drawing: number }[] = [];
+  private readonly undoStack: { design: Design; drawing: number; opening: number; title: string }[] = [];
   /** Which drawing this is: another once one is opened in its place (an example, a project, Clear), the same again with Undo. Parts' numbers mean nothing from one to another. */
   drawing = 0;
   private drawings = 0;
   /** While a number box is dragged: whether the drag has taken its one undo step yet (null: no drag). */
   private scrubUndo: boolean | null = null;
-  /** A title for files: the example it came from, else "linkage". */
+  /** The gallery project open (its id), which Save saves to; null with none (a first visit, an example, a file). Kept beside the drawing, so that a reload finds the two together. */
+  project: string | null = localStorage.getItem(PROJECT_KEY);
+  /** How many times another project (or none) was opened, as far as Undo has not gone back. */
+  private opening = 0;
+  private openings = 0;
+  /** A title for files: the project, or the example or file it came from; else "linkage". */
   title: string = 'linkage';
   private saveTimer: number = 0;
 
@@ -153,10 +161,32 @@ export class DesignDocument {
     this.design = d;
   }
 
+  /** The drawing becomes a gallery project's, or (null) no project's, opened in place of the one before; kept in the browser at the next `save`. */
+  become(project: string | null, title: string) {
+    if (project === null || project !== this.project) this.opening = ++this.openings;
+    this.project = project;
+    this.title = title;
+  }
+
+  /** The drawing as it is, saved as a gallery project: that project is the one open. */
+  savedAs(project: string, title: string) {
+    this.project = project;
+    this.title = title;
+    this.setUnsaved(false);
+    this.save();
+  }
+
+  /** The project open is no longer in the gallery: the drawing is nowhere else. */
+  lostProject() {
+    this.project = null;
+    this.setUnsaved(true);
+    this.save();
+  }
+
   pushUndo() {
     if (this.scrubUndo === true) return; // the rest of a drag on a number box: one undo step for it all
     if (this.scrubUndo === false) this.scrubUndo = true;
-    this.undoStack.push({ design: cloneDesign(this.persistable()), drawing: this.drawing });
+    this.undoStack.push({ design: cloneDesign(this.persistable()), drawing: this.drawing, opening: this.opening, title: this.title });
     if (this.undoStack.length > 200) this.undoStack.shift();
   }
 
@@ -174,16 +204,30 @@ export class DesignDocument {
     this.saveTimer = window.setTimeout(() => this.save(), 250);
   }
 
-  /** Keep the design in the browser now. */
+  /** Keep the design in the browser now, with the project it is of. */
   save() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(this.persistable()));
+    localStorage.removeItem(PROJECT_KEY); // (never one beside another's drawing, should there be no room)
+    try {
+      if (this.project !== null) localStorage.setItem(PROJECT_KEY, this.project);
+    } catch {
+      /* no room: a reload finds no project open */
+    }
   }
 
-  /** The design before the last edit, taken off the undo stack (null: nothing to undo). */
+  /**
+   * The design before the last edit, taken off the undo stack (null: nothing to undo). Back past
+   * the opening of another project it is no project's: the settings are still the other one's, so
+   * saving it over either would lose something.
+   */
   popUndo(): Design | null {
     const before = this.undoStack.pop();
     if (!before) return null;
     this.drawing = before.drawing;
+    if (before.opening !== this.opening) {
+      [this.opening, this.title] = [before.opening, before.title];
+      this.project = null;
+    }
     return before.design;
   }
 

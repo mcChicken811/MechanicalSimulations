@@ -320,7 +320,11 @@ test('pinned inspectors saved in a project, and not deprecated when it is opened
   const load = async (sel: string, text: string) => {
     const [c] = await Promise.all([page.waitForEvent('filechooser'), press(page, sel)]);
     await c.setFiles({ name: 'mine.json', mimeType: 'application/json', buffer: Buffer.from(text) });
-    await expect(page.locator('#hint')).toContainText('Loaded');
+    if (sel === '#import-design') {
+      await page.locator('.dialog .d-check input').check(); // (in place of the drawing)
+      await page.locator('.dialog [data-id="import"]').click();
+    }
+    await expect(page.locator('#hint')).toContainText(sel === '#import-design' ? 'Imported' : 'Opened project');
     await page.waitForTimeout(200);
   };
   const stamps = page.locator('.pinned-inspector .cp-stamp:visible');
@@ -340,8 +344,8 @@ test('pinned inspectors saved in a project, and not deprecated when it is opened
   await page.waitForTimeout(150);
   const places = (await where()).slice(1); // (not the deprecated one's)
   await expect(stamps).toHaveCount(1);
-  const project = await save('#save-project');
-  const design = await save('#save-design');
+  const project = await save('#export-project');
+  const design = await save('#export-design');
   await expect(stamps).toHaveCount(1); // (saving changes nothing)
   // opened again at once: those of parts in the drawing, where they were, live
   const back = async (view = true) => {
@@ -351,38 +355,38 @@ test('pinned inspectors saved in a project, and not deprecated when it is opened
     await expect(page.locator('.canvas-panel.selected')).toHaveCount(0);
     expect(await linkEnds(page)).toHaveLength(2);
   };
-  await load('#load-project', project);
+  await load('#open-project', project);
   await back();
   const mass = pinned(page).nth(0).locator('#i-mass');
   await mass.fill('8');
   await mass.dispatchEvent('change');
   expect(await lab(page, (l) => (l.design.links[0] as unknown as { mass: number }).mass)).toBe(8);
   // edited since: as the project has it
-  await load('#load-project', project);
+  await load('#open-project', project);
   await back();
   await expect(mass).toHaveValue('1');
   // the same design opened again: the same drawing (fitted in view)
-  await load('#load-design', design);
+  await load('#import-design', design);
   await back(false);
-  await load('#load-project', project);
+  await load('#open-project', project);
   // the gallery, with another drawing between
-  await press(page, '#gallery-btn');
-  await page.locator('#gallery .g-save').click();
+  await press(page, '#save-project');
+  await page.locator('.dialog [data-id="ok"]').click();
   await openExample(page, 1);
   await expect(page.locator('.pinned-inspector .cp-stamp:not([hidden])')).toHaveCount(2); // (a collapsed one's is not seen)
   await press(page, '#gallery-btn');
-  await page.locator('#gallery .g-own-section .g-card:not(.g-save)').first().click();
+  await page.locator('#gallery .g-own-section .g-card:not(.g-new)').first().click();
   await page.locator('#gallery .g-open').click();
   await page.waitForTimeout(200);
   await back();
   // a project without them has none
-  await load('#load-project', JSON.stringify({ ...JSON.parse(project), pins: undefined }));
+  await load('#open-project', JSON.stringify({ ...JSON.parse(project), pins: undefined }));
   await expect(pinned(page)).toHaveCount(0);
   // after a reload
   await page.reload();
   await page.waitForFunction(() => 'linkageLab' in window);
   await asDownloads();
-  await load('#load-project', project);
+  await load('#open-project', project);
   await back();
   expect(errors).toEqual([]);
 });

@@ -52,7 +52,7 @@ export class Shortcuts {
 
   /** A key on the page: the first shortcut that applies to it, unless a field, an editor, the gallery or a dialog has the keys (or the background editor took it); false then. */
   handle(e: KeyboardEvent): boolean {
-    if ((e.target as HTMLElement).closest('input, select, textarea, [data-own-keys]')) return false; // (an editor's keys are its own)
+    if (this.fieldHas(e)) return false;
     if (this.app.galleryCtl.gallery.isOpen || document.querySelector('.dialog-backdrop')) return false; // the gallery and dialogs have their own keys
     if (this.app.bgEditor.active) {
       if (this.app.bgEditor.key(e)) e.preventDefault(); // Esc leaves, Delete removes the chosen image
@@ -61,6 +61,17 @@ export class Shortcuts {
     const k = shortcutKey(e).toLowerCase(); // (with Option, the physical key: the shortcuts while the keys go to the chips)
     this.list.find((x) => x.applies(k, e))?.run(k, e);
     return true;
+  }
+
+  /** Whether a field or an editor has the key: an editor (its own keys), or a field but for Ctrl/⌘ S, which takes what is in it and saves. */
+  private fieldHas(e: KeyboardEvent): boolean {
+    const at = e.target as HTMLElement;
+    if (at.closest('[data-own-keys]')) return true;
+    const field = at.closest<HTMLElement>('input, select, textarea');
+    if (!field) return false;
+    if (!command(e) || e.key.toLowerCase() !== 's' || this.app.galleryCtl.gallery.isOpen || document.querySelector('.dialog-backdrop')) return true;
+    field.blur();
+    return false;
   }
 
   private reset() {

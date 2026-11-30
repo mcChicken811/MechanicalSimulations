@@ -191,13 +191,14 @@ export class SideBar {
     };
   }
 
-  /** What a folded block's heading says of it: the tool in use, the beam analysis that is on, friction and ground. */
+  /** What a folded block's heading says of it: the project open, the tool in use, the beam analysis that is on, friction and ground. */
   blockSummaries() {
     const put = (id: string, text: string) => {
       const el = document.getElementById(id);
       if (el && el.textContent !== text) el.textContent = text;
     };
     const { session, beamAnalysis } = this.app;
+    put('sum-file', this.app.doc.project ? this.app.doc.title : 'no project open');
     put('sum-tools', session.sim ? 'while running: pull parts' : this.toolName());
     const colour = beamAnalysis.colour.q === 'off' ? '' : { N: 'tension', V: 'shear', M: 'bending', w: 'deflection' }[beamAnalysis.colour.q];
     put('sum-beams', [colour, beamAnalysis.deflect.on && 'deflection drawn', session.breaking.on && `break ≥ ${session.breaking.at} N·m`].filter(Boolean).join(' · '));

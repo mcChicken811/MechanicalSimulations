@@ -998,7 +998,7 @@ test('the right-click list has every block\'s entries, and they work', async ({ 
     ['Background: Mountains', 'Background: Mountains'],
     ['Integrator: Velocity', 'Integrator: Velocity Verlet'],
     ['Bars break at', 'Bars break at bending moment'],
-    ['Save design', 'Save design…'],
+    ['Export design', 'Export design…'],
     ['Fit view', 'Fit view'],
     ['Open the gallery', 'Open the gallery…'],
     ['Four-bar linkage', 'Four-bar linkage'],

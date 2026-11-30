@@ -228,10 +228,11 @@ test('a PID controller: its sensor on a gear, a lever put on it with the Lever t
     await page.waitForTimeout(400);
   }
   // the gallery: a project's name typed and finished with Enter; the window resized with it open
+  await press(page, '#save-project');
+  await page.locator('.dialog [data-id="ok"]').click();
   await press(page, '#gallery-btn');
   const g = page.locator('#gallery');
-  await g.locator('.g-save').click();
-  await g.locator('.g-own-section .g-card:not(.g-save)').first().click();
+  await g.locator('.g-own-section .g-card:not(.g-new)').first().click();
   const name = g.locator('.g-name-edit');
   if (await name.isVisible()) {
     await name.fill('Typed');

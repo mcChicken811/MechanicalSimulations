@@ -37,18 +37,23 @@ The first time you open the app, it shows one leg of Theo Jansen's Strandbeest. 
 
 **The gallery.** **Gallery…** opens a panel in the middle of the screen with everything as a card, its drawing above its name: **My projects** first, then the examples (famous mechanisms and basics). A box at the top filters them by name or description.
 - **My projects:** projects saved in this browser, each a whole project (the drawing, every setting, the view and the graph panels).
-  - **Saving:** the first card, **Save current project**, keeps the current one there; type its name straight away, and a description too.
+  - **The project open** is marked *open* on its card, and named beside *Save & load* in the side bar (*no project open* if none is). Opening a project, making a new one or saving as a new one makes it the one open. It stays open over a reload of the page.
+  - **New project**, the first card, asks for a name and opens an empty drawing as that project: the settings and background stay as they are, the graphs and pinned inspectors close. Unsaved changes are asked about first.
   - **Editing:** a project's name and description can be edited any time in its panel.
-  - **Update** saves the current project over it. **Delete** removes it, after asking.
-  - **Room:** they're kept in the browser's storage. If that runs out, a project is kept without the run its graphs show, then not at all; it says which, so save to a file instead.
+  - **Update** saves what is open over it, and goes on with it as the project open. **Delete** removes it, after asking; if it was the one open, none is then.
+  - **Room:** they're kept in the browser's storage. If that runs out, a project is kept without the run its graphs show, then not at all; it says which, so export it to a file instead.
+- **Saving:** **Ctrl/⌘+S**, or **Save** under *Project* in *Save & load*, saves to the project open. In a program window Ctrl/⌘+S keeps the program's changes instead, as ever; in a number box it takes what is typed first.
+  - **With no project open** it asks for a name and saves as a new project. None is open on a first visit, or after opening an example, a project's file or a training run's design, after Undo goes back past the opening of another project, or when the one open has been deleted.
+  - **Save as a new project…** in the right-click list makes a copy, and goes on with the copy.
 - **Choosing a card** shows it on the right:
   - a bigger drawing (drag with any mouse button to move it, scroll to zoom, double-click to fit; the *Labels* box in its corner shows or hides the names, and is remembered);
   - its name, notes and description, and what it is made of.
 - **The buttons:**
   - **Open** (*Open project* for yours) replaces everything: your project with its settings and view, or the example. Double-clicking a card or Enter opens it too.
   - **Import** adds just its drawing to yours: its outline follows the mouse, a click places it, and its settings are left out.
-- **Unsaved changes:** if your drawing has changes not saved, opening anything asks first. You can save to the gallery first, save to a file first, open without saving (Undo can still bring your drawing back until you reload), or cancel. Tick *Don't show this again* to stop the question for this session or for good.
-- **What counts as saved:** saving or loading a file, saving to the gallery, or opening an example or project counts as saved; any edit after that counts as a change. This is remembered across reloads.
+- **Unsaved changes:** if your drawing has changes not saved, opening anything asks first. You can save first (as above), export to a file first, open without saving (Undo can still bring your drawing back until you reload), or cancel. Tick *Don't show this again* to stop the question for this session or for good.
+- **What counts as saved:** saving, or opening an example or project, counts as saved, and so does exporting to a file while no project is open; any edit after that counts as a change. This is remembered across reloads.
+- **A reload of the page** keeps the drawing with its unsaved changes, and the settings the browser remembers. The rest of the project open comes back as it was saved: gravity, air drag, friction, pull stiffness, speed, follow, the view, the graphs with their run, and the pinned inspectors.
 
  Examples marked *top view* lie in the horizontal plane, such as the two car steering linkages, so loading one turns gravity off; loading any other example turns it back on.
 
@@ -186,18 +191,20 @@ Pick a tool in the left toolbar (or press its key) and click or drag on the canv
 - **Remembered:** the choice is remembered, and saved in projects.
 - **Measured** on a pendulum: the orders come out 1.01, 1.00, 1.86, 1.72, 2.00, 3.00 and 3.78. Over 10 s at 5 ms steps, explicit Euler gains 2.6 J, symplectic Euler stays within 0.04 J, Verlet within 2·10⁻⁴ J, and RK4 within 10⁻⁸ J.
 
-**Save & load.** The *Save & load* block in the side bar saves and opens files, in the browser's save dialog where it has one, otherwise as a download.
+**Save & load.** The *Save & load* block in the side bar saves the project open, and exports and opens files, in the browser's save dialog where it has one, otherwise as a download.
 - **Design** (the drawing: bars, joints, gears, springs, joins, the ground):
-  - **Save** writes a design file.
-  - **Load** opens one in place of the drawing (one undo step).
-  - **Import** adds one to the drawing: like a duplicate, its outline follows the mouse, a click places it (selected, ready to drag) and Esc cancels. Its ground isn't imported.
+  - **Export** writes a design file.
+  - **Import** asks for a file, then whether to **Override the current design** (not ticked at first):
+    - **Not ticked**, it is added to the drawing: like a duplicate, its outline follows the mouse, a click places it (selected, ready to drag) and Esc cancels. Its ground isn't imported.
+    - **Ticked**, it takes the place of the drawing (one undo step), ground included. The project open stays open.
 - **Project** (the drawing plus every side-panel setting, the beam colouring, the view, the background, the graph panels with the run they show, and the pinned inspectors):
-  - **Save** writes a project file (Ctrl/⌘+S).
-  - **Load** opens one, restoring the drawing, gravity, drag, pull stiffness, speed, labels, dimensions, follow, sound, friction, beam colouring, deflection with its E and I, breaking, the pan and zoom, and the graph panels in place of those open (none from a project without them).
+  - **Save** saves to the project open in the gallery (Ctrl/⌘+S; see *The gallery* above).
+  - **Export** writes a project file.
+  - **Open** opens one from a file (no project of the gallery's is open then), restoring the drawing, gravity, drag, pull stiffness, speed, labels, dimensions, follow, sound, friction, beam colouring, deflection with its E and I, breaking, the pan and zoom, and the graph panels in place of those open (none from a project without them).
   - **Graph panels:** each one's corner in the drawing, the zoom it is drawn at its own size at, its size, whether it is collapsed, which is in front, and its quantities (an enlarged one: the place it goes back to). Not its axes' ranges or a 3D plot's turn. Moving a graph does not count as a change to save, as panning does not. Program windows are not saved.
   - **Their run:** with graphs open, the run's record is saved too: every frame's state, rates, accelerations, loads and energies, and the design, settings and parameters that ran. The graphs are worked out from it as they are looked at, so they open with the whole run to scroll through, and a save takes well under a second. 40 s of a run adds 0.5 to 1.2 MB to the file; the longest kept (20,000 frames, 5½ minutes) 4.7 MB for a Strandbeest leg and 9 MB for the hand. A run that went unstable is kept up to there.
   - **Opening it:** the mechanism that ran is derived again, and its record is used only if that puts its joints where they were saved (to 1 µm). If not, or with no run in the file (an earlier version's), the graphs say *Play to fill this graph*. A graph of a part that neither the drawing nor the run has is left out.
-- **Opening a project as a design:** Load and Import design also open project files, taking just their drawing.
+- **Importing a project as a design:** Import design also takes project files: just their drawing.
 - **Training:** **Export package** saves the design as a mechanism package (`.llpkg`) for training controllers outside the app (see [training-plan.md](training-plan.md)): its equations as derived here, the Simulation block's settings (integrator, step, gravity, air drag, friction), the state a run starts in, and each chip's topics and wiring. It is an uncompressed zip of a JSON header and NumPy arrays, with a fingerprint that tells if anything in it changed.
 - **Formats:** files are JSON tagged `linkage-lab-design` or `linkage-lab-project`. Opening one runs the same checks as the design kept in the browser, so files from older versions open too. The file name defaults to the example the drawing came from.
 
@@ -288,7 +295,7 @@ Other controls:
   - **Links:** a dashed line runs from a pinned inspector to its part, and from a graph to each part it graphs (none for the whole mechanism), following them as they move: to a joint, the middle of a bar, spring or wire, a gear's centre (its motor's lever and controller too), a chip.
   - **Graphing from them:** a quantity clicked or shift-clicked in a pinned inspector or status bar goes to the selected graph, which stays selected.
   - **Deprecated:** a pinned inspector whose part is removed is stamped **Deprecated**, as it last was; nothing in it works, and it has no link. Undo brings it back. Another part that takes the number is not it, nor one in another drawing (another example or design opened, Clear): it comes back when its own drawing does. The same drawing opened again, unchanged, is the same drawing.
-  - **In projects:** a project (file or gallery) keeps the pinned inspectors, not those deprecated: whose each is, its corner, zoom and size, whether collapsed, which is in front. Opening it puts them in place of those pinned (none from a project without them). A design keeps none. The pinned equations and status bar are not kept, nor is anything pinned over a reload of the page.
+  - **In projects:** a project (file or gallery) keeps the pinned inspectors, not those deprecated: whose each is, its corner, zoom and size, whether collapsed, which is in front. Opening it puts them in place of those pinned (none from a project without them). A design keeps none. The pinned equations and status bar are not kept, nor, with no project open, is anything pinned over a reload of the page.
   - The right-click list pins and unpins them too.
 - **Panels that get out of the way.** The equations panel starts folded (its open state is remembered).
   - **Sliding away:** every panel slides off its edge of the screen once the mouse has been away from it for a while (3 seconds at first; see *Learning when to go*), and a thin tab at that edge marks where it went:

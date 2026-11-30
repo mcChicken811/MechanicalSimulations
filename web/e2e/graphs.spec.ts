@@ -223,15 +223,15 @@ test('graph panels saved in a project with their run: places, sizes, quantities 
   };
   const plots = await shows();
   await panels.nth(2).locator('.cp-big').click();
-  const [download] = await Promise.all([page.waitForEvent('download'), press(page, '#save-project')]);
+  const [download] = await Promise.all([page.waitForEvent('download'), press(page, '#export-project')]);
   const file = JSON.parse(await readFile((await download.path())!, 'utf8'));
   expect(file.graphs).toHaveLength(3);
   expect(file.run.design).toBeNull(); // (the project's own)
   // another mechanism, run, with a graph of its own; then the project loaded
   const load = async (project: unknown) => {
-    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), press(page, '#load-project')]);
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), press(page, '#open-project')]);
     await chooser.setFiles({ name: 'mine.project.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project)) });
-    await expect(page.locator('#hint')).toContainText('Loaded project');
+    await expect(page.locator('#hint')).toContainText('Opened project');
     await page.waitForTimeout(150);
   };
   await openExample(page, 3);
@@ -258,7 +258,7 @@ test('graph panels saved in a project with their run: places, sizes, quantities 
   await page.locator('#i-mass').fill('7');
   await page.locator('#i-mass').dispatchEvent('change');
   await expect(panels.first().locator('.cp-stamp')).toHaveAttribute('title', /mechanism has changed/);
-  const [again] = await Promise.all([page.waitForEvent('download'), press(page, '#save-project')]);
+  const [again] = await Promise.all([page.waitForEvent('download'), press(page, '#export-project')]);
   await load(JSON.parse(await readFile((await again.path())!, 'utf8')));
   await expect(panels.first().locator('.cp-stamp')).toHaveAttribute('title', /mechanism has changed/);
   const stamped = await shows();
@@ -358,13 +358,13 @@ test('bars breaking: a graph follows its piece, and the run is saved and shown w
   await page.keyboard.press('r');
   await expect(panels.locator('.cp-stamp')).toBeVisible(); // (the bars are whole again)
   await expect(panels.locator('.g-now')).toHaveText(now!);
-  const [d] = await Promise.all([page.waitForEvent('download'), press(page, '#save-project')]);
+  const [d] = await Promise.all([page.waitForEvent('download'), press(page, '#export-project')]);
   const file = JSON.parse(await readFile((await d.path())!, 'utf8'));
   expect([file.design.links.length, file.run.design.links.length > 2]).toEqual([2, true]);
   await openExample(page, 0);
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), press(page, '#load-project')]);
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), press(page, '#open-project')]);
   await chooser.setFiles({ name: 'broken.project.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)) });
-  await expect(page.locator('#hint')).toContainText('Loaded project');
+  await expect(page.locator('#hint')).toContainText('Opened project');
   expect(await lab(page, (l) => l.design.links.length)).toBe(2);
   await expect(panels.locator('.g-now')).toHaveText(now!);
   await expect(panels.locator('.cp-stamp')).toBeVisible();
@@ -380,8 +380,14 @@ test('the gallery keeps a project’s run if the browser has room for it, else t
   await page.keyboard.press('Space');
   await page.locator('#status [data-q="E"]').dispatchEvent('pointerdown');
   const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('linkage-lab:projects')!).map((p: { project: { run?: unknown; graphs: unknown[] } }) => [!!p.project.run, p.project.graphs.length]));
-  await press(page, '#gallery-btn');
-  await page.locator('#gallery .g-save').click();
+  // saved as a new project, each time
+  const saveAs = async () => {
+    await page.mouse.click(700, 120, { button: 'right' });
+    await page.keyboard.type('Save as a new project');
+    await page.keyboard.press('Enter');
+    await page.locator('.dialog [data-id="ok"]').click();
+  };
+  await saveAs();
   expect(await stored()).toEqual([[true, 1]]);
   // the storage filled, leaving `room` characters
   const fill = (room: number) =>
@@ -399,12 +405,12 @@ test('the gallery keeps a project’s run if the browser has room for it, else t
       localStorage.setItem('fill', 'x'.repeat(n - left));
     }, room);
   await fill(3500); // (the project takes 2,100, a run of as few as 7 frames 2,700 more)
-  await page.locator('#gallery .g-save').click();
+  await saveAs();
   await expect(page.locator('#hint')).toContainText('without the run its graphs show');
   expect(await stored()).toEqual([[false, 1], [true, 1]]);
   // with no room for the project itself either, it is not kept
   await fill(500);
-  await page.locator('#gallery .g-save').click();
+  await saveAs();
   await expect(page.locator('#hint')).toContainText('no room left');
   expect(await stored()).toHaveLength(2);
   expect(errors).toEqual([]);

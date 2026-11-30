@@ -410,6 +410,12 @@ Each bug with its symptom, its cause and the fix.
 
 ### Saturday 29 November: chips and training
 
+**23:39 · The gallery's project open: saved to by Ctrl/⌘+S; designs exported and imported, projects opened from files** → [docs/project-description.md](project-description.md#using-the-simulation), [docs/code-structure.md](code-structure.md#the-project-open)
+- Asked: the gallery to keep track of the project open; Ctrl/⌘+S and the Save button to save to it, or ask to save as a new project if none is open (an example, a first visit, a file); *Save current project* in the gallery to be *New project*; the design's Save renamed Export, its Load removed, an option to override the current design when importing (off by default); the project's Load renamed Open.
+- The option was asked for inside the file dialog (the Finder): a browser gives a page no way to add to it, so the app asks once the file is chosen. Writing a project to a file, which Save no longer does, is a button of its own, Export.
+- `DesignDocument.project`, kept beside the drawing; Undo back past an opening makes it none. A reload goes on with it, bringing back what the browser forgets (gravity, friction, the view, the graphs, the pins…): otherwise Ctrl/⌘+S after a reload would have saved the defaults over the project. Ctrl/⌘+S works from a field too. `askDialog` can ask a text and a tick.
+- Tests: `drawing.test.ts`; `files.spec.ts` (saving with and without a project open, a new project, a reload). `crap:changed`: none above 10. 579 unit, 118 in the browser.
+
 **23:05 · Pinned inspectors kept in projects, not deprecated when one is opened again** → [docs/project-description.md](project-description.md#building-a-mechanism)
 - Reported: the inspection panel deprecated whenever the project was saved and reopened. Cause and fix under [Bugs resolved](#bugs-resolved). `savedPins.ts`, `savedPlacement.ts` (the graphs' places read by it too); `designSignature` moved to `DesignDocument`, whatever order a design's data is in.
 - Tests: `savedPins.test.ts`, `drawing.test.ts`; `pins.spec.ts`, failing without either half of the fix. `inspector.spec.ts` no longer presses the pin (it opens the same example again, which no longer unpins). Two tests made to hold under load: the gallery's room (a slow run is small enough to fit what was left), and measuring a bar (its rows pressed as the inspector slid away).

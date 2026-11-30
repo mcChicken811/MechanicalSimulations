@@ -1783,6 +1783,16 @@ html[class*='theme-'] #run-strip {
   box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
+#gallery .g-card.current span::after {
+  content: 'open';
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--primary);
+  font-size: 11px;
+}
+
 #gallery .g-detail {
   width: 380px;
   flex: none;
@@ -1871,6 +1881,32 @@ html[class*='theme-'] #run-strip {
   line-height: 1.45;
 }
 
+.dialog .d-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 14px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.dialog .d-text input {
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink);
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+
+.dialog .d-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 14px;
+  font-size: 13px;
+}
+
 .dialog .d-remember {
   display: flex;
   align-items: center;
@@ -1893,7 +1929,7 @@ html[class*='theme-'] #run-strip {
 }
 
 /* ---- the gallery's own projects ---- */
-#gallery .g-save {
+#gallery .g-new {
   align-items: center;
   justify-content: center;
   border-style: dashed;
@@ -1901,14 +1937,14 @@ html[class*='theme-'] #run-strip {
   min-height: 160px;
 }
 
-#gallery .g-save .g-plus {
+#gallery .g-new .g-plus {
   font-size: 30px;
   line-height: 1;
   min-height: 0;
   color: var(--primary);
 }
 
-#gallery .g-save span:last-child {
+#gallery .g-new span:last-child {
   min-height: 0;
   text-align: center;
 }

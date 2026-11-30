@@ -1,6 +1,7 @@
 /**
  * The side panel's Save & load block: designs (the drawing) and projects (the drawing and every
- * setting) saved to and read from files, opened in place of the drawing or imported into it.
+ * setting) exported to files, projects opened from them, designs imported into the drawing or in
+ * place of it. (Its Save is the gallery's: `GalleryController.save`.)
  *
  * @module
  */
@@ -22,6 +23,7 @@ import type { DuplicatePlacement } from '../../tools/DuplicatePlacement';
 import type { GroundEditor } from '../../tools/GroundEditor';
 import type { InitialStateTool } from '../../tools/InitialStateTool';
 import type { ToolController } from '../../tools/ToolController';
+import { askDialog } from '../../ui/dialog';
 import { $ } from '../../ui/dom';
 import { DESIGN_FORMAT, fileName, pickJson, PROJECT_FORMAT, type ProjectFile, readFile, saveBytes, saveJson } from '../../ui/files';
 import { buildPackage, packPackage } from '../../mechanics/run/package';
@@ -38,6 +40,9 @@ import type { SideBar } from './SideBar';
 // ---- Save & load: designs (the drawing) and projects (the drawing and every setting), see ui/files.ts ----
 /** Side-panel controls that are part of the design (the ground) or of the beam colouring (saved with it): not saved as settings. */
 export const NOT_SETTINGS = new Set(['ground', 'ground-e', 'ground-mu', 'beam-scale', 'bg-kind', 'bg-opacity', 'bg-animate', 'bg-time', 'bg-day', 'bg-birds', 'bg-weather', 'bg-sound', 'bg-style', 'bg-trigger-kind', 'bg-trigger-for']);
+
+/** The settings the browser forgets over a reload of the page, by control id (it keeps the rest: the labels, the integrator, the beam analysis, the sound…). */
+const FORGOTTEN = new Set(['gravity', 'damping', 'stiffness', 'speed', 'follow', 'friction', 'fpin', 'fmesh', 'frail', 'fcool']);
 
 /** What files need from the rest of the app. */
 export interface ProjectFilesApp {
@@ -116,10 +121,9 @@ const goodView = (v: ProjectFile['view'] | undefined): v is NonNullable<ProjectF
 /** Saving, loading and importing designs and projects. */
 export class ProjectFiles {
   constructor(private readonly app: ProjectFilesApp) {
-    $<HTMLButtonElement>('#save-design').addEventListener('click', () => void this.saveDesign());
-    $<HTMLButtonElement>('#save-project').addEventListener('click', () => void this.saveProject());
-    $<HTMLButtonElement>('#load-design').addEventListener('click', () => void this.loadDesignFile());
-    $<HTMLButtonElement>('#load-project').addEventListener('click', () => void this.loadProjectFile());
+    $<HTMLButtonElement>('#export-design').addEventListener('click', () => void this.exportDesign());
+    $<HTMLButtonElement>('#export-project').addEventListener('click', () => void this.exportProject());
+    $<HTMLButtonElement>('#open-project').addEventListener('click', () => void this.openProjectFile());
     $<HTMLButtonElement>('#import-design').addEventListener('click', () => void this.importDesignFile());
     $<HTMLButtonElement>('#export-package').addEventListener('click', () => void this.exportPackage());
   }
@@ -162,12 +166,17 @@ export class ProjectFiles {
     applyControls(c);
   }
 
-  /** Save the drawing as a design file; whether it was (false: cancelled). */
-  async saveDesign(): Promise<boolean> {
+  /** With no project open, the drawing in a file is saved; a project open is still to be saved itself. */
+  private exported() {
+    if (this.app.doc.project === null) this.app.doc.setUnsaved(false);
+  }
+
+  /** Write the drawing to a design file; whether it was (false: cancelled). */
+  async exportDesign(): Promise<boolean> {
     const ok = await saveJson({ format: DESIGN_FORMAT, version: 1, design: this.app.doc.persistable() }, fileName(this.app.doc.title, 'design'), 'Linkage Lab design');
     if (ok) {
-      this.app.doc.setUnsaved(false);
-      this.app.messages.notify('Design saved.');
+      this.exported();
+      this.app.messages.notify('Design exported.');
     }
     return ok;
   }
@@ -186,10 +195,10 @@ export class ProjectFiles {
     return run ? { ...run, settingsThen: this.app.graphs.settingsThen() } : undefined;
   }
 
-  /** The run of a project opened (its drawing already in place), the record of its frames and whether it could be taken. */
-  private runOf(project: ProjectFile): { record: RunRecord; saved: SavedRun } | null {
+  /** The run of a project whose design is `own`: the record of its frames; null with none, or one that cannot be taken. */
+  private runOf(project: ProjectFile, own: Design): { record: RunRecord; saved: SavedRun } | null {
     const saved = readRun(project.run);
-    const design = saved && (saved.design ? normaliseDesign(saved.design) : cloneDesign(this.app.doc.design));
+    const design = saved && (saved.design ? normaliseDesign(saved.design) : cloneDesign(own));
     if (!saved || !design) return null;
     try {
       const record = rebuildRun(saved, design, this.app.derive(design, saved.gravity));
@@ -199,12 +208,13 @@ export class ProjectFiles {
     }
   }
 
-  async saveProject(): Promise<boolean> {
+  /** Write the project to a file; whether it was (false: cancelled). */
+  async exportProject(): Promise<boolean> {
     const project = this.buildProject();
     const ok = await saveJson(project, fileName(this.app.doc.title, 'project'), 'Linkage Lab project');
     if (ok) {
-      this.app.doc.setUnsaved(false);
-      this.app.messages.notify('Project saved: the drawing, every setting, the view and the graphs with their run.');
+      this.exported();
+      this.app.messages.notify('Project exported: the drawing, every setting, the view and the graphs with their run.');
     }
     return ok;
   }
@@ -226,20 +236,20 @@ export class ProjectFiles {
       return null;
     }
     if (want === 'project' && !read.project) {
-      this.app.messages.notify(`${picked.name} is a design, not a project: use Load design to open it (it has no settings).`, 'warn');
+      this.app.messages.notify(`${picked.name} is a design, not a project: import it (Design) instead (it has no settings).`, 'warn');
       return null;
     }
     return { design: d, project: read.project, name: picked.name.replace(/\.(design|project)?\.?json$/i, '') };
   }
 
-  /** Put a design in place of the drawing (one undo step). */
-  replaceDesign(d: Design, title: string) {
+  /** Put a design in place of the drawing (one undo step): a gallery project's, or (null) no project's, of that title; or, `of` left out, the same project's. */
+  replaceDesign(d: Design, of?: { project: string | null; title: string }) {
     this.app.session.stop();
     if (this.app.initialTool.active || !this.app.initialTool.menu.hidden) this.app.initialTool.cancel();
     this.app.duplicator.active = null;
     this.app.doc.pushUndo();
     this.app.doc.open(d);
-    this.app.doc.title = title;
+    if (of) this.app.doc.become(of.project, of.title);
     this.app.selModel.current = null;
     this.app.selModel.multi = null;
     this.app.constrainTool.active = null;
@@ -248,26 +258,17 @@ export class ProjectFiles {
     this.app.designChanged();
   }
 
-  async loadDesignFile() {
-    const f = await this.openDesignFile('design');
-    if (!f) return;
-    this.replaceDesign(f.design, f.name);
-    this.app.doc.setUnsaved(false); // as it is in the file
-    this.app.viewport.fit();
-    this.app.sfx('preset');
-    this.app.messages.notify(`Loaded ${f.name}${f.project ? ' (the drawing from that project; its settings are left as they are)' : ''}.`);
-  }
-
-  async loadProjectFile() {
+  /** Open a project from a file: it is not one of the gallery's until it is saved there. */
+  async openProjectFile() {
     const f = await this.openDesignFile('project');
     if (!f || !f.project) return;
-    const shown = this.applyProject(f.project, f.design, f.name);
-    this.app.messages.notify(`Loaded project ${f.name}: its drawing, settings and view.${shown ? '' : ' Its last run could not be read, or this version simulates it differently: Play to fill its graphs.'}`);
+    const shown = this.applyProject(f.project, f.design, { project: null, title: f.name });
+    this.app.messages.notify(`Opened project ${f.name}: its drawing, settings and view. Save keeps it in the gallery, as a new project.${shown ? '' : ' Its last run could not be read, or this version simulates it differently: Play to fill its graphs.'}`);
   }
 
-  /** Put a project in place of everything: its drawing, its settings, its beam colouring, its view, its background, its graphs with the run they show and its pinned inspectors. Whether a run it has could be shown. */
-  applyProject(project: ProjectFile, d: Design, title: string): boolean {
-    this.replaceDesign(d, title);
+  /** Put a project (a gallery's, `of.project`, or from a file) in place of everything: its drawing, its settings, its beam colouring, its view, its background, its graphs with the run they show and its pinned inspectors. Whether a run it has could be shown. */
+  applyProject(project: ProjectFile, d: Design, of: { project: string | null; title: string }): boolean {
+    this.replaceDesign(d, of);
     this.app.doc.setUnsaved(false);
     this.applyControls(project.controls ?? {});
     const bc = project.beamColour as Partial<BeamColour> | undefined;
@@ -276,24 +277,62 @@ export class ProjectFiles {
       this.app.beamAnalysis.saveColour();
       this.app.beamAnalysis.showColour();
     }
+    this.showView(project);
+    this.app.bgBlock.setBackground(validBackground(project.background) ?? { ...NO_BACKGROUND }); // a project without one has none
+    const shown = this.showPanels(project, d);
+    this.app.sfx('preset');
+    return shown;
+  }
+
+  /**
+   * The gallery project open before the page was reloaded: what the browser did not keep of it
+   * (`FORGOTTEN`, the view, the graphs with their run, the pinned inspectors) as it was saved. The
+   * drawing, with its unsaved changes, and the settings the browser keeps stay as they were left.
+   */
+  resume(project: ProjectFile, d: Design, title: string) {
+    this.app.doc.title = title;
+    this.applyControls(Object.fromEntries(Object.entries(project.controls ?? {}).filter(([id]) => FORGOTTEN.has(id))));
+    this.showView(project);
+    this.showPanels(project, d);
+  }
+
+  private showView(project: ProjectFile) {
     const v = project.view;
     if (goodView(v)) Object.assign(this.app.viewport.view, { ox: v.ox, oy: v.oy, scale: v.scale });
     else this.app.viewport.fit();
-    this.app.bgBlock.setBackground(validBackground(project.background) ?? { ...NO_BACKGROUND }); // a project without one has none
-    const run = this.runOf(project);
+  }
+
+  /** A project's graphs, with the run they show (of its design d, unless it has the run's own), and its pinned inspectors, in place of those open. Whether a run it has could be shown. */
+  private showPanels(project: ProjectFile, d: Design): boolean {
+    const run = this.runOf(project, d);
     this.app.session.setRecord(run?.record ?? null, run?.saved.frames ?? []);
     const then = (project.run as { settingsThen?: unknown } | undefined)?.settingsThen;
     this.app.graphs.restore(validGraphs(project.graphs), typeof then === 'string' ? then : null);
     this.app.pins.restore(validPins(project.pins));
-    this.app.sfx('preset');
     return !project.run || !!run;
   }
 
-  /** Add a design to the drawing: its outline follows the mouse until a click places it (as a duplicate does). */
+  /** Import a design from a file: added to the drawing, or (asked; not unless ticked) in place of it. */
   async importDesignFile() {
     const f = await this.openDesignFile('design');
     if (!f) return;
-    this.startImport(f.design, f.name);
+    const a = await askDialog({
+      title: `Import “${f.name}”`,
+      body: 'It is added to your drawing: its outline follows the mouse, and a click places it. Or it can take the place of your drawing, which Undo brings back.',
+      check: 'Override the current design',
+      buttons: [{ id: 'import', label: 'Import', primary: true }, { id: 'cancel', label: 'Cancel' }],
+    });
+    if (a.choice !== 'import') return;
+    if (a.checked) this.overrideDesign(f.design, f.name);
+    else this.startImport(f.design, f.name);
+  }
+
+  /** Put design d (named `label`) in place of the drawing, in the project open (its settings left as they are). */
+  private overrideDesign(d: Design, label: string) {
+    this.replaceDesign(d);
+    this.app.viewport.fit();
+    this.app.sfx('preset');
+    this.app.messages.notify(`Imported ${label} in place of the drawing (Undo brings it back).`);
   }
 
   /** Add design d (named `label`) to the drawing: its outline follows the mouse until a click places it. */
@@ -312,12 +351,12 @@ export class ProjectFiles {
     this.app.sideBar.refreshControls();
   }
 
-  /** The right-click list's entries for files: save, load and import. */
+  /** The right-click list's entries for files: export, import and open. */
   commands(): Command[] {
     const out: Command[] = [];
-      for (const [id, label, hint] of [['#save-design', 'Save design…', ''], ['#load-design', 'Load design…', ''], ['#import-design', 'Import design…', ''], ['#save-project', 'Save project…', 'Ctrl S'], ['#load-project', 'Load project…', '']] as const) {
+      for (const [id, label] of [['#export-design', 'Export design…'], ['#import-design', 'Import design…'], ['#open-project', 'Open project from file…'], ['#export-project', 'Export project…']] as const) {
         const b = $<HTMLButtonElement>(id);
-        out.push({ label, group: 'File', hint: hint || undefined, keywords: `${b.title} save load open import file`, run: () => b.click() });
+        out.push({ label, group: 'File', keywords: `${b.title} save load open import export file`, run: () => b.click() });
       }
     return out;
   }

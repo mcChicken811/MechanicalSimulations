@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { Buffer } from 'node:buffer';
 import { readFile } from 'node:fs/promises';
-import { expect, lab, open, test } from './lab';
+import { expect, lab, open, openExample, test } from './lab';
 
 /** Files and the gallery: designs and projects saved, loaded, imported and refused; the gallery's projects; the background editor with images. */
 
@@ -19,37 +19,71 @@ const hint = (page: Page) => page.locator('#hint');
 /** A bar on a pivot, as a design of the test's own. */
 const design = { points: [{ id: 0, x: 0, y: 0, kind: 'fixed', mass: 0 }, { id: 1, x: 0.4, y: 0, kind: 'free', mass: 0 }], links: [{ id: 0, a: 0, b: 1, mass: 1 }], springs: [], gears: [], meshes: [], rackMeshes: [] };
 
-test('a project saved as a file and loaded again; designs loaded, imported and refused', async ({ page }) => {
+/** Choose a design file to import, and answer what it asks: added, or (`override`) in place of the drawing. */
+async function importDesign(page: Page, name: string, body: string, override = false) {
+  await choose(page, '#import-design', name, body);
+  const box = page.locator('.dialog .d-check input');
+  await expect(box).not.toBeChecked();
+  if (override) await box.check();
+  await page.locator('.dialog [data-id="import"]').click();
+}
+
+const links = (page: Page) => lab(page, (l) => l.design.links.length);
+const opened = (page: Page) => page.locator('#sum-file');
+type Stored = { id: string; name: string; project: { design: { links: unknown[] }; controls: Record<string, unknown>; pins: unknown[]; graphs: unknown[]; view?: object; run?: { design: { links: unknown[] } | null; coords: string[] } } };
+/** The projects the gallery keeps, newest first. */
+const stored = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('linkage-lab:projects') ?? '[]')) as Promise<Stored[]>;
+const loadDesign = (page: Page, d: object) => page.evaluate((x) => (window as unknown as { linkageLab: { loadDesign: (x: unknown) => void } }).linkageLab.loadDesign(x), d);
+/** Press Ctrl/⌘+S on the drawing. */
+const save = (page: Page) => page.keyboard.press('ControlOrMeta+s');
+const dialog = (page: Page) => page.locator('.dialog');
+/** Answer the question a name is asked in (and, `next`, another question follows). */
+async function name(page: Page, text: string, next = false) {
+  await dialog(page).locator('.d-text input').fill(text);
+  await dialog(page).locator('.d-text input').press('Enter');
+  if (!next) await expect(dialog(page)).toHaveCount(0);
+}
+
+test('a project exported to a file and opened again; designs exported, imported (added, or in place of the drawing) and refused', async ({ page }) => {
   const errors = await open(page);
   await page.evaluate(() => delete (window as unknown as { showSaveFilePicker?: unknown }).showSaveFilePicker); // as a download
-  const [download] = await Promise.all([page.waitForEvent('download'), press(page, '#save-project')]);
+  const [download] = await Promise.all([page.waitForEvent('download'), press(page, '#export-project')]);
   const saved = JSON.parse(await readFile((await download.path())!, 'utf8'));
   expect(saved.format).toBeTruthy();
-  const [d2] = await Promise.all([page.waitForEvent('download'), press(page, '#save-design')]);
+  const [d2] = await Promise.all([page.waitForEvent('download'), press(page, '#export-design')]);
   expect(JSON.parse(await readFile((await d2.path())!, 'utf8')).design.points.length).toBeGreaterThan(0);
   // a project with other settings, beam colouring, view and background
   const project = { ...saved, design, controls: { ...saved.controls, friction: true }, beamColour: { q: 'M', mode: 'dist', scale: 'set', fixed: { M: 5 } }, view: { ox: 300, oy: 200, scale: 150 }, background: { kind: 'blueprint' } };
-  await choose(page, '#load-project', 'mine.project.json', JSON.stringify(project));
-  await expect(hint(page)).toContainText('Loaded project mine');
-  expect(await lab(page, (l) => l.design.links.length)).toBe(1);
-  await choose(page, '#load-project', 'no-view.project.json', JSON.stringify({ ...project, view: null, beamColour: 'x', controls: undefined, background: undefined }));
-  await choose(page, '#load-design', 'bar.design.json', JSON.stringify({ format: saved.format.replace('project', 'design'), version: 1, design }));
-  await choose(page, '#load-design', 'bare.json', JSON.stringify(design)); // a bare design
-  await expect(hint(page)).toContainText('Loaded bare');
-  await choose(page, '#load-design', 'mine.project.json', JSON.stringify(project)); // a project's drawing only
-  await choose(page, '#load-project', 'bare.json', JSON.stringify(design)); // a design is not a project
+  await choose(page, '#open-project', 'mine.project.json', JSON.stringify(project));
+  await expect(hint(page)).toContainText('Opened project mine');
+  expect(await links(page)).toBe(1);
+  await choose(page, '#open-project', 'no-view.project.json', JSON.stringify({ ...project, view: null, beamColour: 'x', controls: undefined, background: undefined }));
+  await expect(hint(page)).toContainText('Opened project no-view');
+  await choose(page, '#open-project', 'bare.json', JSON.stringify(design)); // a design is not a project
   await expect(hint(page)).toContainText('is a design, not a project');
-  await choose(page, '#load-design', 'nonsense.json', '{"a": 1}');
+  await choose(page, '#import-design', 'nonsense.json', '{"a": 1}');
   await expect(hint(page)).toContainText('is not a Linkage Lab design');
-  await choose(page, '#load-design', 'broken.json', '{not json');
+  await choose(page, '#import-design', 'broken.json', '{not json');
   await expect(hint(page)).toContainText('is not a JSON file');
-  // imported: its outline follows the mouse until a click places it
+  await expect(dialog(page)).toHaveCount(0);
+  // imported: added, its outline following the mouse until a click places it; or cancelled
   await choose(page, '#import-design', 'bar.json', JSON.stringify(design));
-  await expect.poll(() => page.locator('#canvas').evaluate((c) => (c as HTMLElement).style.cursor)).toContain('copy'); // (the file read: its outline follows the mouse)
+  await dialog(page).locator('[data-id="cancel"]').click();
+  await expect.poll(() => page.locator('#canvas').evaluate((c) => (c as HTMLElement).style.cursor)).not.toContain('copy');
+  await importDesign(page, 'bar.json', JSON.stringify(design));
+  await expect.poll(() => page.locator('#canvas').evaluate((c) => (c as HTMLElement).style.cursor)).toContain('copy');
   await page.mouse.move(500, 300);
   await page.mouse.click(520, 320);
-  expect(await lab(page, (l) => l.design.links.length)).toBe(2);
-  await choose(page, '#import-design', 'empty.json', JSON.stringify({ ...design, points: [], links: [] }));
+  expect(await links(page)).toBe(2);
+  // in place of the drawing (a design file, a bare one, a project's drawing), and back with Undo
+  for (const [file, body] of [['bar.design.json', { format: saved.format.replace('project', 'design'), version: 1, design }], ['bare.json', design], ['mine.project.json', project]] as const) {
+    await importDesign(page, file, JSON.stringify(body), true);
+    await expect(hint(page)).toContainText(`Imported ${file.split('.')[0]} in place of the drawing`);
+    expect(await links(page)).toBe(1);
+    await page.keyboard.press('ControlOrMeta+z');
+    expect(await links(page)).toBe(2);
+  }
+  await importDesign(page, 'empty.json', JSON.stringify({ ...design, points: [], links: [] }));
   await expect(hint(page)).toContainText('is empty');
   // a mechanism package exported
   const [pkg] = await Promise.all([page.waitForEvent('download'), press(page, '#export-package')]);
@@ -57,14 +91,180 @@ test('a project saved as a file and loaded again; designs loaded, imported and r
   expect(errors).toEqual([]);
 });
 
-test('the gallery: the current project saved, opened, updated, renamed, imported and deleted; asked first about unsaved changes', async ({ page }) => {
+const two = { ...design, points: [...design.points, { id: 2, x: 0.8, y: 0, kind: 'free', mass: 0 }], links: [...design.links, { id: 1, a: 1, b: 2, mass: 1 }] };
+
+test('Ctrl/⌘+S and Save: to the project open; with none open (a first visit, an example, a file, undone past an opening, deleted) as a new one, asking its name', async ({ page }) => {
   const errors = await open(page);
-  await page.evaluate((d) => (window as unknown as { linkageLab: { loadDesign: (x: unknown) => void } }).linkageLab.loadDesign(d), design);
+  await page.mouse.move(700, 120);
+  await expect(opened(page)).toHaveText('no project open');
+  // a first visit: asked, cancelled; then named with Enter
+  await save(page);
+  await expect(dialog(page)).toContainText('Save as a new project');
+  await page.keyboard.press('Escape');
+  expect(await stored(page)).toHaveLength(0);
+  await loadDesign(page, design);
+  await save(page);
+  await name(page, 'One');
+  await expect(opened(page)).toHaveText('One');
+  // edited and saved: to it, without asking; by the button too, and from a field (what is typed in it taken)
+  await loadDesign(page, two);
+  await save(page);
+  await expect(hint(page)).toContainText('Saved “One”');
+  await expect(dialog(page)).toHaveCount(0);
+  expect((await stored(page)).map((p) => [p.name, p.project.design.links.length])).toEqual([['One', 2]]);
+  await page.evaluate(() => (window as unknown as { linkageLab: { select: (s: unknown) => void } }).linkageLab.select({ kind: 'link', id: 0 }));
+  await page.locator('#i-mass').fill('7');
+  await save(page);
+  await expect.poll(async () => ((await stored(page))[0].project.design.links[0] as { mass: number }).mass).toBe(7);
+  await loadDesign(page, design);
+  await press(page, '#save-project');
+  await expect.poll(async () => (await stored(page))[0].project.design.links.length).toBe(1);
+  // a design imported in place of the drawing is still the project's
+  await importDesign(page, 'two.json', JSON.stringify(two), true);
+  await expect(opened(page)).toHaveText('One');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(opened(page)).toHaveText('One');
+  // an example: no project's; Undo back past its opening: no project's either, so One is not saved over
+  await openExample(page, 1);
+  await expect(opened(page)).toHaveText('no project open');
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await links(page)).toBe(1);
+  await expect(opened(page)).toHaveText('no project open');
+  await save(page);
+  await expect(dialog(page).locator('.d-text input')).toHaveValue('One');
+  await name(page, 'Two');
+  await page.keyboard.press('ControlOrMeta+z'); // (an edit of before it was saved: still Two's)
+  await expect(opened(page)).toHaveText('Two');
+  expect((await stored(page)).map((p) => p.name)).toEqual(['Two', 'One']);
+  // a project's file
+  await page.evaluate(() => delete (window as unknown as { showSaveFilePicker?: unknown }).showSaveFilePicker);
+  const [d] = await Promise.all([page.waitForEvent('download'), press(page, '#export-project')]);
+  await choose(page, '#open-project', 'mine.project.json', await readFile((await d.path())!, 'utf8'));
+  await expect(opened(page)).toHaveText('no project open');
+  await press(page, '#save-project');
+  await expect(dialog(page).locator('.d-text input')).toHaveValue('mine');
+  await name(page, '  '); // (none given)
+  await expect(opened(page)).toHaveText('Untitled project');
+  // renamed in the gallery, then deleted: no project's, with changes to save
+  await press(page, '#gallery-btn');
+  const g = page.locator('#gallery');
+  await expect(g.locator('.g-card.current')).toHaveAttribute('title', 'Untitled project');
+  await g.locator('.g-card.current').click();
+  await expect(g.locator('.g-notes')).toContainText('open');
+  await g.locator('.g-name-edit').fill('Three');
+  await g.locator('.g-name-edit').press('Enter');
+  await expect(opened(page)).toHaveText('Three');
+  await g.locator('.g-delete').click();
+  await page.locator('.dialog [data-id="delete"]').click();
+  await expect(opened(page)).toHaveText('no project open');
+  expect(await page.evaluate(() => localStorage.getItem('linkage-lab:unsaved'))).toBe('1');
+  await expect(g.locator('.g-card.current')).toHaveCount(0);
+  // another saved over: it is the one open
+  await g.locator('.g-own-section .g-card[data-key]', { hasText: 'One' }).click();
+  await g.locator('.g-replace').click();
+  await expect(opened(page)).toHaveText('One');
+  await page.keyboard.press('Escape');
+  // one deleted elsewhere (another tab): asked
+  await page.evaluate(() => localStorage.setItem('linkage-lab:projects', '[]'));
+  await save(page);
+  await name(page, 'Four');
+  expect((await stored(page)).map((p) => p.name)).toEqual(['Four']);
+  // a copy, from the right-click list's command
+  await page.mouse.click(700, 120, { button: 'right' });
+  await page.keyboard.type('Save as a new project');
+  await page.keyboard.press('Enter');
+  await name(page, 'Five');
+  expect((await stored(page)).map((p) => p.name)).toEqual(['Five', 'Four']);
+  await expect(opened(page)).toHaveText('Five');
+  expect(errors).toEqual([]);
+});
+
+test('a new project from the gallery: asked about unsaved changes, named, empty and open; the one before left as it was', async ({ page }) => {
+  const errors = await open(page);
+  await loadDesign(page, two);
+  await page.mouse.move(700, 120);
+  const g = page.locator('#gallery');
+  const make = async () => {
+    await press(page, '#gallery-btn');
+    await g.locator('.g-new').click();
+  };
+  await make();
+  await expect(dialog(page)).toContainText('A new project replaces your drawing');
+  await dialog(page).locator('[data-id="cancel"]').click();
+  await expect(g).toBeVisible();
+  // saved first (no project open: as a new one), then the new one's name cancelled
+  await g.locator('.g-new').click();
+  await dialog(page).locator('[data-id="save"]').click();
+  await name(page, 'Mine', true);
+  await expect(dialog(page)).toContainText('New project');
+  await dialog(page).locator('[data-id="cancel"]').click();
+  await expect(g.locator('.g-card.current')).toHaveAttribute('title', 'Mine');
+  expect(await links(page)).toBe(2);
+  // named: the gallery closes on an empty drawing, that project's
+  await g.locator('.g-new').click();
+  await name(page, 'Fresh');
+  await expect(g).toBeHidden();
+  await expect(opened(page)).toHaveText('Fresh');
+  expect(await links(page)).toBe(0);
+  await loadDesign(page, design);
+  await save(page);
+  expect((await stored(page)).map((p) => [p.name, p.project.design.links.length])).toEqual([['Fresh', 1], ['Mine', 2]]);
+  expect(errors).toEqual([]);
+});
+
+test('a reload goes on with the project open: the drawing’s unsaved changes kept, its settings, view and pinned inspectors back, so that saving it loses nothing; not once it is gone', async ({ page }) => {
+  const errors = await open(page);
+  await loadDesign(page, design);
+  await page.mouse.move(700, 120);
+  await page.evaluate(() => (document.querySelector('#gravity') as HTMLInputElement).click()); // off
+  await page.evaluate(() => (window as unknown as { linkageLab: { select: (s: unknown) => void } }).linkageLab.select({ kind: 'link', id: 0 }));
+  await page.locator('#inspector h4 .pin').first().evaluate((b) => (b as HTMLElement).click());
+  await expect(page.locator('.pinned-inspector')).toHaveCount(1);
+  // a run, with a graph of it
+  await page.keyboard.press('Space');
+  await page.waitForTimeout(600);
+  await page.keyboard.press('Space');
+  await page.locator('#status [data-q="E"]').dispatchEvent('pointerdown');
+  await page.keyboard.press('r');
+  await save(page);
+  await name(page, 'Kept');
+  const [was] = await stored(page);
+  expect([was.project.controls.gravity, was.project.pins.length]).toEqual([false, 1]);
+  await loadDesign(page, two); // an edit, not saved
+  const reload = async () => {
+    await page.reload();
+    await page.waitForFunction(() => 'linkageLab' in window);
+    await page.mouse.move(700, 120);
+  };
+  await reload();
+  await expect(opened(page)).toHaveText('Kept');
+  expect(await links(page)).toBe(2);
+  await expect(page.locator('#gravity')).not.toBeChecked();
+  await expect(page.locator('.pinned-inspector')).toHaveCount(1);
+  await expect(page.locator('.graph-panel .cp-stamp')).toHaveAttribute('title', /mechanism has changed/); // (the run of the drawing saved, not of the one edited since)
+  await save(page);
+  await expect(hint(page)).toContainText('Saved “Kept”');
+  const [now] = await stored(page);
+  expect([was, now].map((p) => [p.project.graphs.length, p.project.run!.design?.links.length, p.project.run!.coords])).toEqual([[1, undefined, was.project.run!.coords], [1, 1, was.project.run!.coords]]);
+  expect(now.project.design.links.length).toBe(2);
+  expect([now.project.controls, now.project.pins.length, now.project.view]).toEqual([was.project.controls, 1, was.project.view]);
+  await page.evaluate(() => localStorage.setItem('linkage-lab:projects', '[]'));
+  await reload();
+  await expect(opened(page)).toHaveText('no project open');
+  expect(await links(page)).toBe(2);
+  expect(errors).toEqual([]);
+});
+
+test('the gallery: a project opened, updated, renamed, imported and deleted; asked first about unsaved changes', async ({ page }) => {
+  const errors = await open(page);
+  await loadDesign(page, design);
+  await page.mouse.move(700, 120);
+  await save(page);
+  await name(page, 'A bar');
   await press(page, '#gallery-btn');
   const g = page.locator('#gallery');
   await expect(g).toBeVisible();
-  await g.locator('.g-save').click();
-  const mine = g.locator('.g-own-section .g-card:not(.g-save)').first();
+  const mine = g.locator('.g-own-section .g-card:not(.g-new)').first();
   await mine.click();
   await expect(g.locator('.g-open')).toBeVisible();
   // the preview: dragged, zoomed, fitted; labels off and on
@@ -79,14 +279,11 @@ test('the gallery: the current project saved, opened, updated, renamed, imported
   }
   await g.locator('.g-labels input').click();
   await g.locator('.g-labels input').click();
-  // renamed and described (double-click the name)
-  const name = g.locator('.g-name-edit');
-  if (await name.isVisible()) {
-    await name.fill('My bar');
-    await name.dispatchEvent('change');
-    await g.locator('.g-desc-edit').fill('A bar on a pivot');
-    await g.locator('.g-desc-edit').dispatchEvent('change');
-  }
+  // renamed and described
+  await g.locator('.g-name-edit').fill('My bar');
+  await g.locator('.g-name-edit').dispatchEvent('change');
+  await g.locator('.g-desc-edit').fill('A bar on a pivot');
+  await g.locator('.g-desc-edit').dispatchEvent('change');
   await g.locator('.g-filter').fill('bar');
   await g.locator('.g-filter').fill('');
   await g.locator('.g-replace').click(); // updated with the current project
@@ -96,22 +293,22 @@ test('the gallery: the current project saved, opened, updated, renamed, imported
   await press(page, '#gallery-btn');
   await mine.click();
   await g.locator('.g-open').click();
-  const dialog = page.locator('.dialog');
-  await expect(dialog).toBeVisible();
-  await dialog.locator('[data-id="cancel"]').click();
+  await expect(dialog(page)).toBeVisible();
+  await dialog(page).locator('[data-id="cancel"]').click();
   await press(page, '#gallery-btn');
   await mine.click();
   await g.locator('.g-open').click();
-  await dialog.locator('.d-remember input').check();
-  await dialog.locator('[data-id="open"]').click();
+  await dialog(page).locator('.d-remember input').check();
+  await dialog(page).locator('[data-id="open"]').click();
   await expect(hint(page)).not.toContainText('error');
-  // an example opened from the gallery, then another with saving to the gallery first
-  await page.evaluate((d) => (window as unknown as { linkageLab: { loadDesign: (x: unknown) => void } }).linkageLab.loadDesign(d), design);
+  // an example opened from the gallery, saving to the project open first
+  await loadDesign(page, two);
   await page.evaluate(() => sessionStorage.clear());
   await press(page, '#gallery-btn');
   await g.locator('.g-card[data-key^="e:"]').first().dblclick();
-  const ask = page.locator('.dialog');
-  if (await ask.isVisible()) await ask.locator('[data-id="gallery"]').click();
+  await dialog(page).locator('[data-id="save"]').click();
+  await expect(opened(page)).toHaveText('no project open');
+  expect((await stored(page)).map((p) => [p.name, p.project.design.links.length])).toEqual([['My bar', 2]]);
   // deleted: asked, cancelled, then deleted
   await press(page, '#gallery-btn');
   await mine.click();

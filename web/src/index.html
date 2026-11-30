@@ -30,25 +30,25 @@
         </div>
       </section>
       <section class="block panel collapsible collapsed" data-block="file">
-        <button class="block-head" type="button" aria-expanded="false"><span class="block-title">Save &amp; load</span><span class="block-sum"></span><span class="chev" aria-hidden="true"></span></button>
+        <button class="block-head" type="button" aria-expanded="false"><span class="block-title">Save &amp; load</span><span class="block-sum" id="sum-file"></span><span class="chev" aria-hidden="true"></span></button>
         <div class="block-body">
           <div class="group file-group">
             <span class="file-title" title="The drawing: bars, joints, gears, springs, joins, the ground">Design</span>
             <div class="row">
-              <button id="save-design" title="Save the drawing as a design file">Save</button>
-              <button id="load-design" title="Open a design (or a project's design) in place of the drawing">Load</button>
-              <button id="import-design" title="Add a design (or a project's design) to the drawing: its outline follows the mouse, click to place it">Import</button>
+              <button id="export-design" title="Export the drawing as a design file">Export</button>
+              <button id="import-design" title="Import a design file (or a project's design): added to the drawing, or in place of it">Import</button>
             </div>
             <span class="file-title" title="The drawing and every setting: gravity, drag, speed, friction, beam colouring, deflection, breaking, the view">Project</span>
             <div class="row">
-              <button id="save-project" title="Save the drawing with every setting and the view (Ctrl/Cmd+S)">Save</button>
-              <button id="load-project" title="Open a project: its drawing, settings and view">Load</button>
+              <button id="save-project" title="Save to the project open in the gallery, or as a new project if none is (Ctrl/Cmd+S)">Save</button>
+              <button id="open-project" title="Open a project from a file: its drawing, settings and view">Open</button>
+              <button id="export-project" title="Export the project as a file: the drawing with every setting and the view">Export</button>
             </div>
             <span class="file-title" title="The design packaged for training controllers outside the app: its derived equations, settings, initial state and chips (see docs/training-plan.md)">Training</span>
             <div class="row">
               <button id="export-package" title="Export the design as a mechanism package (.llpkg) for training with linkage-lab train">Export package</button>
             </div>
-            <p class="file-note">Load and Import design also open projects, taking just their drawing.</p>
+            <p class="file-note">Importing a project file takes just its drawing.</p>
           </div>
         </div>
       </section>
