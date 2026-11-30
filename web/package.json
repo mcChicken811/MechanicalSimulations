@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "crap": "vitest run --coverage; node tools/crap-e2e.mjs; node tools/crap.mjs",
+    "crap": "vitest run --coverage; node tools/crap-e2e.mjs; node tools/crap.mjs --record-full",
+    "crap:changed": "node tools/crap-changed.mjs",
     "crap:unit": "vitest run --coverage; node tools/crap.mjs --unit",
     "docs": "npm --prefix tools/docs install --no-audit --no-fund --silent && npm --prefix tools/docs run build",
     "test:e2e": "npm run build && playwright test"

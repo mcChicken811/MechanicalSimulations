@@ -15,11 +15,31 @@ A commit that changes code (`web/`, `python/`, `cpp/`, tests, build, tools) also
 | A module added, removed, moved or split; who imports whom; a data flow | [code-structure.md](code-structure.md): its diagrams, its module tables and their line counts (`python3 tools/linecounts.py` refreshes the counts). |
 | A command, folder or requirement | [introduction.md](introduction.md) and the [README](../README.md). |
 | A style rule | [code-style.md](code-style.md), as a new numbered rule. |
+| A full CRAP run (section 2) | `web/tools/crap-full-run.json`, as `npm run crap` wrote it. |
 | A public function, class or type | Its `/** … */` doc comment (the API reference is generated from them). |
 
 Before committing, check that every page the change touches says what the code now does. A page that is out of date is a bug.
 
-## 2. How to write the documentation
+## 2. CRAP: the changed code before every commit; the whole code base every 2000 lines
+
+Every function scores 10 or less ([code-style.md](code-style.md) rule 2). Check it this way:
+
+```mermaid
+flowchart LR
+  change["a code change"] --> changed["npm run crap:changed<br/>(about 40 s for one file)"]
+  changed -- "under 2000 lines since<br/>the last full run" --> report["the changed files' functions,<br/>from the tests that reach them"]
+  changed -- "2000 lines or more<br/>(exit 3)" --> full["npm run crap<br/>(about 5 min)"]
+  full -- "notes its commit in<br/>web/tools/crap-full-run.json" --> changed
+```
+
+- **Before every commit that changes code:** `npm run crap:changed` (from `web/`). It reports the functions of the files changed since the last full run, from the unit tests that import them and the browser tests whose coverage in the last full run called them; it exits with 1 if one scores above 10.
+- **A full run (`npm run crap`) only:**
+  - when 2000 or more lines of code have changed since the last full run: added plus removed, in `web/src`, `web/e2e`, `web/tools`, `python` and `cpp`, uncommitted changes and new files included. `crap:changed` counts them and stops with exit 3, saying so;
+  - or when asked for.
+- **After a full run,** commit `web/tools/crap-full-run.json` (the run's commit, which the 2000 lines count from) with the change.
+- **Not caught between full runs:** a function reached only by a browser test that did not call that file in the last full run, and a change to the examples or other data a test reads. The next full run catches them.
+
+## 3. How to write the documentation
 
 - **Explicit:** name the module, function, file, command or setting. Write "`SimulationSession.rebuild` keeps the state", not "the state is kept".
 - **Precise:** give numbers with their units and limits (50 ms, 1–1000 Hz, 5 s). Say what happens at the edges and on failure.

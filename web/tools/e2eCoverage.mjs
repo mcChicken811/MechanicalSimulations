@@ -8,7 +8,7 @@
  */
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { GREATEST_LOWER_BOUND, LEAST_UPPER_BOUND, TraceMap, generatedPositionFor } from '@jridgewell/trace-mapping';
+import { GREATEST_LOWER_BOUND, LEAST_UPPER_BOUND, TraceMap, generatedPositionFor, originalPositionFor } from '@jridgewell/trace-mapping';
 
 /** The page's own script, as the browser saw it, and its source map. */
 function builtScript(build) {
@@ -82,4 +82,41 @@ export function e2eRan(dir, positions) {
     tests++;
   }
   return { ran, tests, stale: [...stale] };
+}
+
+/**
+ * Which browser tests called a function of `files` (absolute paths), by the coverage each saved in
+ * `dir/raw/<test id>.json` against the build it ran on: a Set of test ids, or null without that
+ * coverage. A function counts where it starts in the source; the page's top-level code, which runs
+ * for every test as the page loads (imports, class definitions), does not. A file the build did
+ * not have (new since) is touched by none.
+ */
+export function testsTouching(dir, files) {
+  const raw = resolve(dir, 'raw');
+  if (!existsSync(raw) || !existsSync(resolve(dir, 'build/index.html'))) return null;
+  const { script, map } = builtScript(resolve(dir, 'build'));
+  const starts = lineStarts(script);
+  const wanted = new Set(files);
+  const sourceAt = new Map(); // (offset → whether a changed file's code starts there; the same build for every test)
+  const inWanted = (offset) => {
+    if (!sourceAt.has(offset)) {
+      const line = starts.findLastIndex((s) => s <= offset);
+      const { source } = originalPositionFor(map, { line: line + 1, column: offset - starts[line], bias: GREATEST_LOWER_BOUND });
+      sourceAt.set(offset, !!source && wanted.has(source));
+    }
+    return sourceAt.get(offset);
+  };
+  const touching = new Set();
+  for (const name of readdirSync(raw)) {
+    const entries = JSON.parse(readFileSync(resolve(raw, name), 'utf8')).filter((e) => e.length === script.length);
+    const called = entries.some((e) => e.functions.some((f) => f.ranges[0].startOffset > 0 && f.ranges[0].count > 0 && inWanted(f.ranges[0].startOffset)));
+    if (called) touching.add(name.replace(/\.json$/, ''));
+  }
+  return touching;
+}
+
+/** The test ids that have coverage in `dir/raw` (null without it): a test not among them is new since. */
+export function testsMeasured(dir) {
+  const raw = resolve(dir, 'raw');
+  return existsSync(raw) ? new Set(readdirSync(raw).map((n) => n.replace(/\.json$/, ''))) : null;
 }

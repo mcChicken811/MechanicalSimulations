@@ -54,7 +54,8 @@ Open the address it prints (usually http://localhost:5173). The page reloads whe
 | Command | What it does |
 |---|---|
 | `npm test` | Runs the unit tests (Vitest). |
-| `npm run crap` | Runs the unit tests with coverage, then lists the riskiest functions by CRAP score (complexity against coverage); `python/.venv/bin/python python/tools/crap.py` does the same for the Python. See [introduction.md](docs/introduction.md#test-coverage-and-crap-scores). |
+| `npm run crap:changed` | The CRAP scores (complexity against coverage) of the files changed since the last full run, from only the tests that reach them: before every commit that changes code. |
+| `npm run crap` | Runs every test with coverage, then lists the riskiest functions by CRAP score; `python/.venv/bin/python python/tools/crap.py` does the same for the Python. When to run which: [project-rule.md](docs/project-rule.md). See [introduction.md](docs/introduction.md#test-coverage-and-crap-scores). |
 | `npm run test:e2e` | Builds, then runs the browser smoke test (Playwright). |
 | `npm run typecheck` | Type-checks the project without building. |
 | `npm run preview` | Serves the built `web/dist/` folder locally. |

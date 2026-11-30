@@ -27,6 +27,10 @@ Contents: [At a glance](#at-a-glance) · [Key findings](#key-findings) · [Bugs 
 
 Research conclusions, measurements, and things learned about the physics or the platform that shaped the design.
 
+**29 Nov · Choosing browser tests by what they called: the page's top-level code runs for all of them**
+- Selecting the browser tests that ran any statement of a changed file picked all 103 for any file: the bundle's top-level code (each module's imports, class and constant definitions) runs as the page loads, in every test. Counting only calls of functions that start in the file picks 6 for `ProgramWindow.ts`, 14 for `mechanics/beam.ts` and 2 for `SpecEditor.ts`; code run every frame (`ProgramWindows.place`, the weather) is still called by all 103, rightly.
+- The industry's ways of checking only changed code, surveyed: gating on new code alone (SonarQube's "clean as you code", 80 % coverage on new code; `diff-cover` over a coverage report and `git diff`); choosing tests by the import graph (`vitest --changed` and `related`, Playwright's `--only-changed`), which misses dynamic imports, and here every browser test, as they load the built page and import no source; choosing tests by per-test coverage (test impact analysis: Martin Fowler's article, Datadog's Test Impact Analysis), safer as it uses what each test ran; and a full run kept as the safety net.
+
 **29 Nov · A program window under a CSS scale: CodeMirror copes, Blockly does not**
 - CodeMirror 6.44 measures its own scale (its box on screen over its laid-out size), so clicks and selections land on the right character inside a window drawn at 0.8×.
 - Blockly 13 turns pointer moves (screen pixels) into workspace units by its own zoom alone (`Dragger.pixelsToWorkspaceUnits`, `WorkspaceDragger.drag`, the scrollbars): at 0.8× a dragged block moved 24 px for the pointer's 30, at 1.8× 55 px. Its text fields also size their font from its zoom. Undoing the window's scale on Blockly's own element and zooming Blockly by it instead (`WorkspaceSvg.zoom` about its corner) makes block drags and panning follow the pointer exactly at 0.8×, 1× and 1.8×.
@@ -377,6 +381,12 @@ Each bug with its symptom, its cause and the fix.
 ## Change log
 
 ### Saturday 29 November: chips and training
+
+**20:19 · `npm run crap:changed`: CRAP of the changed files from the tests that reach them; a full run every 2000 lines** → [docs/project-rule.md](project-rule.md#2-crap-the-changed-code-before-every-commit-the-whole-code-base-every-2000-lines)
+- Asked why the CRAP report took so long (it runs every test under coverage, the browser tests too), what the industry does to check only changed code (*Key findings*), then to build it, with a rule: a full run only once 2000 lines of code have changed since the last one, or when asked.
+- `tools/crap-changed.mjs` (`npm run crap:changed`): the lines changed since the last full run's commit (`tools/crap-full-run.json`), stopping with exit 3 at 2000; the files changed since; `vitest related` on them with coverage; the browser tests that called their functions in the last full run (`e2eCoverage.testsTouching`, from each test's saved coverage and the build's source map), those of changed spec files and those new since, on a coverage build of their own (`coverage-e2e-changed/`, so the full run's coverage stays); the report for those files; `python/tools/crap.py` per changed Python module (the tests run once, `--no-run` after). For a one-line change to `ProgramWindow.ts`: 1 of 68 unit-test files, 6 of 103 browser tests, 38 s, the same scores as the full run.
+- `tools/crap.mjs`: `--files`, `--e2e DIR`, `--record-full` (`npm run crap` notes its commit, for the count); `tools/crap-e2e.mjs`: `--out DIR`.
+- `project-rule.md` section 2: `crap:changed` before every commit that changes code; `npm run crap` at 2000 lines or when asked, committing `crap-full-run.json` with it. `code-style.md` rule 2, `introduction.md` and the README say which to run.
 
 **20:13 · Program windows zoom with the drawing, show less drawn small, collapse by a click on the title bar, and are outlined when selected** → [docs/project-description.md](project-description.md#chips-and-wires)
 - Asked: the block and Python program windows sat in the drawing but did not scale with it. They should scale with it; drawn small enough they keep their size but show only the program's title, and smaller still a blank panel; the collapse button replaced by pressing to drag and clicking to collapse or open out; a new window to open at its default size on the drawing; the selected window outlined.

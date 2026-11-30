@@ -15,6 +15,7 @@ runs/
 # coverage and CRAP reports (npm run crap, python/tools/crap.py)
 web/coverage/
 web/coverage-e2e/
+web/coverage-e2e-changed/
 python/coverage/
 # Vite and Vitest caches
 .vite/

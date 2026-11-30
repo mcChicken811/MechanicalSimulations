@@ -15,14 +15,20 @@
  * its functions and their complexity, prints the worst and a summary by folder, and writes every
  * function to `coverage/crap.json`.
  *
- *     node tools/crap.mjs [--top N] [--only TEXT] [--threshold S] [--max S] [--unit]
+ *     node tools/crap.mjs [--top N] [--only TEXT] [--files LIST] [--threshold S] [--max S] [--unit]
+ *                         [--e2e DIR] [--record-full]
  *
  * --top N        how many of the worst to list (25)
  * --only TEXT    only files whose path contains TEXT, e.g. `mechanics/`
+ * --files LIST   only these files, comma-separated, relative to `src/` (tools/crap-changed.mjs)
  * --threshold S  the score counted as too high in the summary (10)
  * --max S        exit with 1 if any function listed scores above S (for checks)
  * --unit         the unit tests' coverage alone
+ * --e2e DIR      the browser tests' coverage from DIR (relative to `web/`) instead of `coverage-e2e/`
+ * --record-full  a full run (`npm run crap`): note its commit in `tools/crap-full-run.json`, which
+ *                tools/crap-changed.mjs counts the lines changed since from
  */
+import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { parseSync } from 'oxc-parser';
@@ -39,6 +45,8 @@ const top = Number(opt('--top', 25));
 const only = opt('--only', '');
 const threshold = Number(opt('--threshold', 10));
 const max = opt('--max', undefined);
+const listed = opt('--files', null)?.split(',').filter(Boolean);
+const e2eDir = resolve(web, opt('--e2e', 'coverage-e2e'));
 
 /** McCabe's decision points, as ESLint's `complexity` counts them. */
 function decisions(node) {
@@ -151,12 +159,13 @@ try {
 }
 
 // the browser tests' coverage too, where tools/crap-e2e.mjs has run them (--unit: the unit tests' alone)
-const files = Object.entries(coverage).filter(([path]) => !only || relative(src, path).includes(only));
+const wanted = (file) => (!only || file.includes(only)) && (!listed || listed.includes(file));
+const files = Object.entries(coverage).filter(([path]) => wanted(relative(src, path)));
 const queries = files.flatMap(([path, data]) => [
   ...Object.values(data.statementMap).map((loc) => ({ path, ...loc.start })),
   ...Object.values(data.fnMap).map((entry) => ({ path, ...entry.loc.start })),
 ]);
-const e2e = args.includes('--unit') ? null : e2eRan(resolve(web, 'coverage-e2e'), queries);
+const e2e = args.includes('--unit') ? null : e2eRan(e2eDir, queries);
 let q = 0;
 const inBrowser = () => (e2e ? e2e.ran[q++] === 1 : (q++, false));
 
@@ -217,6 +226,16 @@ for (const [name, g] of [...folders].sort((a, b) => b[1].high - a[1].high))
 
 writeFileSync(resolve(web, 'coverage/crap.json'), JSON.stringify({ threshold, functions: all }, null, 1));
 console.log(`\nAll ${all.length} in coverage/crap.json; line by line in coverage/index.html`);
+
+if (args.includes('--record-full') && e2e) recordFull();
+
+/** Note this full run: its commit (and whether the tree had changes beyond it), its date, how many browser tests it measured. */
+function recordFull() {
+  const git = (...a) => execFileSync('git', a, { cwd: web, encoding: 'utf8' }).trim();
+  const run = { commit: git('rev-parse', '--short', 'HEAD'), uncommitted: git('status', '--porcelain', '--', 'src', 'e2e').length > 0, date: new Date().toISOString().slice(0, 10), browserTests: e2e.tests };
+  writeFileSync(resolve(web, 'tools/crap-full-run.json'), `${JSON.stringify(run, null, 2)}\n`);
+  console.log(`Full run noted in tools/crap-full-run.json (commit ${run.commit}): commit it with the change.`);
+}
 
 if (max !== undefined && all.some((f) => f.crap > Number(max))) {
   console.error(`crap: ${all.filter((f) => f.crap > Number(max)).length} functions score above ${max}`);
