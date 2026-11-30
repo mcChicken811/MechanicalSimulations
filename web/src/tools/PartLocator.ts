@@ -11,7 +11,7 @@ import type { Viewport } from '../app/Viewport';
 import type { Pose } from '../mechanics/chips/anchors';
 import { bodyName, chipLabel, type DChip, type DGear, type DWire, gearLabel, gearName, leverOf, motorHousingRadius, pointLabel, springLabel, wireName } from '../mechanics/model';
 import { CHIP_SIZE, chipPlace, wireEnds, wirePoints } from '../render/parts/chip';
-import { leverGeometry, pidGeometry, segmentDistance, type Selection, toScreen, type Vec } from '../render/render';
+import { leverGeometry, pidGeometry, segmentDistance, type Selection, toScreen, type Vec, type View } from '../render/render';
 import type { InitialStateTool } from './InitialStateTool';
 
 /** What finding parts needs from the rest of the app. */
@@ -87,12 +87,17 @@ export class PartLocator {
     return this.segmentAt(w, this.app.doc.design.springs);
   }
 
+  /** The view upright: levers, controllers and chips are drawn so, then turned with the rest (render/turned), so a point is on one if it is in the upright view. */
+  private get upright(): View {
+    return { ...this.app.viewport.view, rot: 0 };
+  }
+
   /** The motors whose lever (its knob or stick, drawn on the housing) is under w. */
   leversAt(w: Vec): DGear[] {
-    const sp = toScreen(this.app.viewport.view, w);
+    const sp = toScreen(this.upright, w);
     return this.app.doc.design.gears.filter((g) => {
       if (!leverOf(g.motor) || !this.app.doc.design.points.some((p) => p.id === g.center)) return false;
-      const { base, knob, radius } = leverGeometry(this.app.viewport.view, this.pos(g.center), this.motorTurnNow(g), g);
+      const { base, knob, radius } = leverGeometry(this.upright, this.pos(g.center), this.motorTurnNow(g), g);
       return Math.hypot(sp[0] - knob[0], sp[1] - knob[1]) < radius + 4 || segmentDistance(sp, base, knob).d < 5;
     });
   }
@@ -108,10 +113,10 @@ export class PartLocator {
 
   /** The motors whose PID controller box is under w. */
   pidsAt(w: Vec): DGear[] {
-    const sp = toScreen(this.app.viewport.view, w);
+    const sp = toScreen(this.upright, w);
     return this.app.doc.design.gears.filter((g) => {
       if (!g.motor?.pid || !this.app.doc.design.points.some((p) => p.id === g.center)) return false;
-      const P = pidGeometry(this.app.viewport.view, this.pos(g.center), this.motorTurnNow(g), g);
+      const P = pidGeometry(this.upright, this.pos(g.center), this.motorTurnNow(g), g);
       const [dx, dy] = [sp[0] - P.c[0], sp[1] - P.c[1]];
       const [u, v] = [dx * Math.cos(P.rot) + dy * Math.sin(P.rot), -dx * Math.sin(P.rot) + dy * Math.cos(P.rot)];
       return Math.abs(u) <= P.w / 2 + 3 && Math.abs(v) <= P.h / 2 + 3;
@@ -182,7 +187,7 @@ export class PartLocator {
   /** The chips whose board contains w, topmost (last drawn) first. */
   chipsAt(w: Vec): DChip[] {
     const d = this.app.doc.design;
-    const v = this.app.viewport.view;
+    const v = this.upright;
     return (d.chips ?? [])
       .filter((c) => {
         const at = chipPlace(d, c, this.pose);
@@ -200,7 +205,7 @@ export class PartLocator {
   /** The wires whose drawn curve passes within a few pixels of w, nearest first. */
   wiresAt(w: Vec): DWire[] {
     const d = this.app.doc.design;
-    const v = this.app.viewport.view;
+    const v = this.upright;
     const q = toScreen(v, w);
     return (d.wires ?? [])
       .map((x) => {

@@ -7,6 +7,7 @@
  * @module
  */
 import type { DesignDocument } from '../app/DesignDocument';
+import type { Follower } from '../app/Follower';
 import type { SelectionModel } from '../app/SelectionModel';
 import type { SimulationSession } from '../app/SimulationSession';
 import type { Viewport } from '../app/Viewport';
@@ -53,6 +54,7 @@ export interface ToolControllerApp {
   readonly drawTool: DrawTool;
   readonly duplicator: DuplicatePlacement;
   readonly editor: PartEditor;
+  readonly follower: Follower;
   readonly galleryCtl: GalleryController;
   readonly groundEd: GroundEditor;
   readonly initialTool: InitialStateTool;
@@ -117,6 +119,8 @@ export class ToolController {
   private readonly modes: { active: () => boolean; press: (w: Vec, sp: Vec) => boolean | void }[] = [
     // editing the background: presses move its images, nothing else
     { active: () => this.app.bgEditor.active, press: (_w, sp) => this.app.bgEditor.pointerDown(sp) },
+    // choosing what the view follows, whatever the tool, editing or running
+    { active: () => this.app.follower.picking, press: (w) => this.app.follower.pickAt(w) },
     // setting the initial state: a click settles it
     { active: () => !this.app.session.sim && !!this.app.initialTool.active, press: () => this.app.initialTool.settle() },
     // a click elsewhere closes the initial state's menu (and may pick again)
@@ -191,10 +195,9 @@ export class ToolController {
       (e) => {
         e.preventDefault();
         const sp = this.screenOf(e);
-        const [wx, wy] = toWorld(this.app.viewport.view, sp);
+        const w = toWorld(this.app.viewport.view, sp);
         this.app.viewport.view.scale = Math.min(20000, Math.max(25, this.app.viewport.view.scale * Math.exp(-e.deltaY * 0.0015)));
-        this.app.viewport.view.ox = sp[0] - wx * this.app.viewport.view.scale;
-        this.app.viewport.view.oy = sp[1] + wy * this.app.viewport.view.scale;
+        this.app.viewport.placeAt(w, sp);
       },
       { passive: false },
     );
@@ -233,6 +236,7 @@ export class ToolController {
   }
 
   setTool(t: ToolName) {
+    if (this.app.follower.picking) this.app.follower.cancelPick();
     if (this.app.pidPick) this.app.cancelSensorPick();
     if (this.app.initialTool.active || !this.app.initialTool.menu.hidden) this.app.initialTool.cancel();
     this.app.duplicator.active = null;

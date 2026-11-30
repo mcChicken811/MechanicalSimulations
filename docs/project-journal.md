@@ -27,6 +27,11 @@ Contents: [At a glance](#at-a-glance) · [Key findings](#key-findings) · [Bugs 
 
 Research conclusions, measurements, and things learned about the physics or the platform that shaped the design.
 
+**30 Nov · Turning a drawing: turn the canvas, not the drawing code**
+- Each part's drawing works angles out in the screen's axes (a label to the right, hatching below the ground, a lever's stick, a propeller's blades), so a turn given to each is a change to nearly every file of `render/`. An upright drawing on a square as wide as the screen's diagonal, put on a canvas turned about its middle, is the same picture, and leaves them alone.
+- Only text must be turned back. Turned about its own middle it keeps its distance from its part at any turn; about its anchor it would cross the part.
+- The square must not change size with the turn: the background's tiles and stars are cached by the size they are drawn at.
+
 **29 Nov · A second inspector is the first, given another selection**
 - Every inspector section writes into `app.inspectorEl` and reads `app.selModel.current`, so a pinned inspector needs no section of its own: an `Inspector` on an object inheriting the app, with those two its own. What broke was what assumed one inspector on the page: a dragged number box was found again by its id anywhere (dragging one part's mass would have changed another's); a press on a quantity selected its panel, taking the selection from the graph it was for; a panel drawn again under a press lost the click; a box losing the keyboard as its panel was frozen changed a part of a drawing no longer open, and took an undo step in the new one. Each has a test that fails without its guard.
 
@@ -408,7 +413,12 @@ Each bug with its symptom, its cause and the fix.
 
 ## Change log
 
-### Sunday 30 November: panels
+### Sunday 30 November: panels, the view
+
+**00:41 · The view follows a rigid body, turning with it** → [docs/project-description.md](project-description.md#building-a-mechanism), [docs/code-structure.md](code-structure.md#one-frame)
+- Asked: *Follow the mechanism* to act on individual rigid bodies, the component chosen by clicking the option's choice and then the component (blank: the mechanism), or from a body's right-click list; following a body, the viewport and the background turn with it, and a selected joint's path is the one seen in the viewport.
+- `Follower`; `View.rot` in `toScreen` and `toWorld`; `render/turned` draws everything upright through a turned canvas, so no part's drawing changed, with text turned back; `GLPainter.setTurn` turns the background in its vertex shaders; `JointTrail` keeps its points in the body's frame. A project keeps the body followed.
+- Tests: `turned.test.ts`, `Follower.test.ts`, `follow.spec.ts` (the background's turn by its pixels, WebGL and 2D). `savedRun.test.ts` given 30 s (the ring chain took over 5 s on a busy machine). A full CRAP run, as over 2,000 lines had changed since the last: none of 5,689 functions above 10. 596 unit, 126 in the browser.
 
 **00:14 · The side bar's blocks pinned; every panel in the drawing saved in projects; pinned panels far away during a run back at the side** → [docs/project-description.md](project-description.md#building-a-mechanism), [docs/code-structure.md](code-structure.md#panels-in-the-drawing)
 - Asked: each left side panel pinnable (taken from the side, back on close); saving canvas panels in the project to be general; a pinned equations, status, left side panel or inspector at two times the viewport's range during runtime to come back as a side panel, not to be pinned again.

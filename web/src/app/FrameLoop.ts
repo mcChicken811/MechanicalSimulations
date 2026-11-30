@@ -34,6 +34,7 @@ import type { MachineState, SoundEngine } from '../audio/sound';
 import type { BeamAnalysis } from './BeamAnalysis';
 import { errorText } from './Deriver';
 import type { DesignDocument } from './DesignDocument';
+import type { Follower } from './Follower';
 import type { ForceAnalysis } from './ForceAnalysis';
 import type { History } from './History';
 import type { JointTrail } from './JointTrail';
@@ -58,6 +59,7 @@ export interface FrameLoopApp {
   readonly drawTool: DrawTool;
   readonly duplicator: DuplicatePlacement;
   readonly editor: PartEditor;
+  readonly follower: Follower;
   readonly forceAnalysis: ForceAnalysis;
   readonly friction: FrictionSettings;
   readonly graphs: GraphPanels;
@@ -180,11 +182,11 @@ export class FrameLoop {
 
   /** What moves on each frame: the run, its record and breaks, the view following it, the sounds, the measures, setting the initial state, a PID controller's live line, the pinned inspectors, the graphs. */
   private stepFrame(dt: number) {
-    const target = this.app.jointTrail.target();
-    if (target !== this.app.jointTrail.path.id) this.app.jointTrail.reset(target);
+    this.app.jointTrail.update();
     const sim = this.app.session.sim;
     const running = !!sim && this.app.session.running;
     if (running) this.runOn(dt);
+    if (sim) this.app.follower.update(running);
     this.app.sound.update(running ? this.machineState(sim!) : null);
     this.app.sound.ambient(this.app.bgBlock.backgroundHeard() ? this.app.bgBlock.backdrop.soundscape : null);
     if (sim) this.measuring();
@@ -193,12 +195,11 @@ export class FrameLoop {
     this.app.graphs.update(); // (after the run too: they show its record)
   }
 
-  /** The run carried on by dt (at the chosen speed): recorded, checked for breaks, the view following it if asked. */
+  /** The run carried on by dt (at the chosen speed): recorded, checked for breaks. */
   private runOn(dt: number) {
     this.app.session.advance(dt * this.app.settings.speed);
     this.app.recordState();
     this.app.session.checkBreaks();
-    if (this.app.settings.follow) this.app.viewport.follow();
   }
 
   /** While there is a run: the inspector's measures and a PID controller's live line. */
@@ -248,7 +249,7 @@ export class FrameLoop {
       chipStatus: (id: number) => chips.status(id),
       simulating: !!sim,
       ground: this.app.doc.design.ground ? this.app.doc.design.ground.points : null,
-      trail: this.app.jointTrail.path.n > 1 ? this.app.jointTrail.path : null,
+      trail: this.app.jointTrail.drawn(),
       forceArrows: this.fbd,
       beamShades: this.app.beamAnalysis.shadesNow(),
       bends: this.app.beamAnalysis.bendsNow(),

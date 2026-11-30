@@ -256,7 +256,8 @@ flowchart LR
 flowchart TB
   A["advance the run<br/>SimulationSession.advance, paced by real time"] --> B["record it<br/>History.record"]
   B --> C["check for breaking bars<br/>SimulationSession.checkBreaks"]
-  C --> D["sound<br/>the machine, then the background's soundscape"]
+  C --> C2["the view follows<br/>Follower.update: the mechanism, or locked to a body"]
+  C2 --> D["sound<br/>the machine, then the background's soundscape"]
   D --> E["measurements and the graphs<br/>Inspector.updateMeasures, GraphPanels.update<br/>(the graphs after the run too)"]
   E --> F["background<br/>Backdrop.drawGL on the WebGL canvas"]
   F --> G["the machine<br/>render.drawScene on the 2D canvas"]
@@ -265,12 +266,25 @@ flowchart TB
 
 Two canvases are stacked: `#bg-gl` (the background, WebGL) behind `#canvas` (the machine, 2D). Without WebGL the background is drawn on `#canvas` first, by the 2D painter.
 
+**A turned view** (`View.rot`, only while a body is followed). `toScreen` and `toWorld` have the turn, so presses, hit testing, panels and links need nothing more. Drawing does not have it:
+
+```mermaid
+flowchart LR
+  f["Follower.lock<br/>view.rot = base − body's turn;<br/>body's middle placed"] --> v["viewport.view (rot)"]
+  v --> dt["drawTurned: turnedArea<br/>an upright view on a square<br/>as wide as the screen's diagonal"]
+  dt -- "canvas turned about the middle" --> parts["parts, ground, grid, overlays<br/>(know of no turn); text turned back"]
+  v --> gl["Backdrop.drawGL: the same area,<br/>GLPainter.setTurn"] -- "u_turn in every vertex shader" --> bg["background layers,<br/>turned on the framebuffer"]
+  f -- "frame()" --> jt["JointTrail: points in the body's frame"] -- "drawn at the frame now" --> parts
+```
+
+What is drawn in screen pixels on the upright drawing (levers, PID boxes, chips) is hit-tested on an upright view (`PartLocator.upright`). The cursor's label, the scale bar and the background editor's overlay are drawn straight.
+
 ## Input
 
 `ToolController` owns the pointer and keys on the drawing:
 
 1. A right or middle press pans (a right click that does not move opens the right-click list); the wheel zooms.
-2. A left press goes to the first thing under way that takes it, in this order: editing the background, settling the initial state, closing its menu, placing a copy, choosing a PID controller's sensor.
+2. A left press goes to the first thing under way that takes it, in this order: editing the background, choosing what the view follows, settling the initial state, closing its menu, placing a copy, choosing a PID controller's sensor.
 3. Otherwise, while a run exists, to `RunTool` (pull a part, measure it, select a lever or controller).
 4. Otherwise, to the tool in use, looked up by name: `SelectTool`, `DrawTool` (bar, rack, spring, gear, wheel, propeller), `JoinTool`, `ConstrainTool` (pin, slider), `DimensionTool`, `InitialStateTool`, or one of `PartTools` (delete, mass, motor, lever, PID, lock gear, free).
 
@@ -389,10 +403,11 @@ Sizes are lines of code.
 | `History.ts` | 93 | The run's record, frame by frame, for graphs and the joint forces (a replay's frames recorded as they pass); kept after the run, cleared when the next starts |
 | `ForceAnalysis.ts` | 277 | Joint forces and loads at any recorded frame, their names and measures, the free-body diagram's arrows |
 | `BeamAnalysis.ts` | 325 | Internal forces and deflection along a bar, bars drawn bent, the beam colouring and its controls |
-| `Viewport.ts` | 119 | The view's scale and origin, the window's size, fitting (or fitting what a mechanism can reach) and following |
+| `Viewport.ts` | 156 | The view's scale, origin and turn, the window's size, fitting (or fitting what a mechanism can reach), following the mechanism, turning back upright |
+| `Follower.ts` | 210 | What the view follows: the mechanism, or a body (picked, its frame, the view locked to it, as a project keeps it) |
 | `SelectionModel.ts` | 35 | The selected part, the hover, the parts chosen together, the clipboard |
-| `JointTrail.ts` | 73 | The selected joint's path while it runs |
-| `FrameLoop.ts` | 314 | The frame loop and the scene it draws |
+| `JointTrail.ts` | 100 | The selected joint's path while it runs, in the world or in the followed body's frame |
+| `FrameLoop.ts` | 315 | The frame loop and the scene it draws |
 | `FrameClock.ts` | 95 | The time each frame stands for: whole refresh periods, locked to the clock |
 | `savedRun.ts` | 195 | `RunRecord`, what History's frames are of; a run's record packed into a project (`packRun`), read back with every part checked (`readRun`), and its simulator rebuilt from the design that ran, refused if its joints would be elsewhere (`rebuildRun`) |
 
@@ -402,9 +417,9 @@ Sizes are lines of code.
 |---|---:|---|
 | `Tool.ts` | 13 | The interface every tool has: `press(w, sp)` |
 | `types.ts` | 16 | `ToolName`, `DrawingKind`, `MeshTarget` |
-| `ToolController.ts` | 249 | Routes pointer and key input (see [Input](#input)); in charge of the drawing's cursor form (`updateCursor`, from `CursorPolicy`) |
-| `Shortcuts.ts` | 148 | The keyboard on the drawing: an ordered list of shortcuts, each with when it applies and what it does (undo, play, reset, copy, cut, duplicate, paste, save, select all, a rail's ends, a waypoint, Esc, Delete, the tool keys); the first that applies runs |
-| `CursorPolicy.ts` | 61 | Which cursor form fits a point, now: what a press there would do (the tool's own while editing; a copy being placed, a dimension to drag; while running, what `RunTool.press` does: pull, select, or only measure in a replay); `ToolController` sets the cursor to it |
+| `ToolController.ts` | 253 | Routes pointer and key input (see [Input](#input)); in charge of the drawing's cursor form (`updateCursor`, from `CursorPolicy`) |
+| `Shortcuts.ts` | 149 | The keyboard on the drawing: an ordered list of shortcuts, each with when it applies and what it does (undo, play, reset, copy, cut, duplicate, paste, save, select all, a rail's ends, a waypoint, Esc, Delete, the tool keys); the first that applies runs |
+| `CursorPolicy.ts` | 64 | Which cursor form fits a point, now: what a press there would do (the tool's own while editing; a copy being placed, a dimension to drag; while running, what `RunTool.press` does: pull, select, or only measure in a replay); `ToolController` sets the cursor to it |
 | `SelectTool.ts` | 201 | Picking (stepping through stacked parts), dragging joints, groups and waypoints, box selection |
 | `DrawTool.ts` | 257 | Drawing bars, racks, springs, gears, wheels and propellers, snapping into mesh |
 | `JoinTool.ts` | 62 | Joining two bodies into one, or separating them |
@@ -417,7 +432,7 @@ Sizes are lines of code.
 | `PidControllers.ts` | 160 | Choosing a controller's sensor; the live text the inspector shows (the specs the simulator runs are `mechanics/run/controllerSpecs`) |
 | `ChipTool.ts` | 56 | Putting a chip on the body clicked (a bar, gear, wheel, propeller, motor housing) or on the ground |
 | `WireTool.ts` | 201 | Running wires from a chip to a motor, a PID controller or a part to sense; one driver per motor and per controller |
-| `PartLocator.ts` | 341 | Where parts are now (and the pose chips are placed at), and hit testing, chips and wires included |
+| `PartLocator.ts` | 346 | Where parts are now (and the pose chips are placed at), and hit testing, chips and wires included |
 | `PartEditor.ts` | 281 | Edits the tools share: joints, removing parts, rack meshes, joins, copy, paste, delete, masses |
 | `Snapper.ts` | 60 | Grid mode (Alt / Option) and snapping |
 | `GroundEditor.ts` | 223 | The ground's waypoints and block, and the contact settings it gives the run |
@@ -442,13 +457,13 @@ Sizes are lines of code.
 | `graphs/savedGraphs.ts` | 65 | The graph panels as a project file keeps them (place and quantities), read back safely: bad ones dropped, sizes and counts bounded, no markup in symbols but `<sub>` and `<sup>` |
 | `graphs/Plotter.ts` | 477 | Drawing a time graph, a phase plot or a beam diagram on a canvas, each from steps (axes, the curve, the cursor and its tooltip; a phase plot's 2D axes or turnable box, its fading path) |
 | `graphs/plotting.ts` | 181 | What graphs are drawn from: a plot box and its scales, gridlines with labelled ticks, a range fitted to the data, a line through points with holes, the cursor and its tooltip |
-| `side/SideBar.ts` | 319 | The top block, tool buttons, foldable blocks, the equations panel's fold, sliding panels, the message bar's instruction; keeps the run strip current |
+| `side/SideBar.ts` | 322 | The top block, tool buttons, foldable blocks, the equations panel's fold, sliding panels, the message bar's instruction; keeps the run strip current |
 | `side/RunStrip.ts` | 60 | The run strip: whether the simulation runs (a light and a word), Play / Pause and Reset as icons, at the top left while the side bar is away (shown by the stylesheet, clear of the edge that brings the side bar back and of the message bar) |
 | `side/SimulationBlock.ts` | 129 | Integrator, step, tolerance, drag, pull stiffness, speed, friction, gravity |
 | `side/BackgroundBlock.ts` | 270 | The background, its animation and weather, and the drawing style it gives |
 | `side/validBackground.ts` | 70 | A background read from storage or a project made safe: the animation's settings, the image layers that can be drawn, the drawing style by paper, the earlier single image |
-| `side/ViewBlock.ts`, `side/SoundBlock.ts` | 31, 44 | Labels and following; sound and volume |
-| `side/ProjectFiles.ts` | 366 | Exporting designs and projects, opening projects, importing designs; what a project opened or resumed sets; exporting a mechanism package for training |
+| `side/ViewBlock.ts`, `side/SoundBlock.ts` | 51, 44 | Labels, following and what is followed; sound and volume |
+| `side/ProjectFiles.ts` | 370 | Exporting designs and projects, opening projects, importing designs; what a project opened or resumed sets; exporting a mechanism package for training |
 | `LeverDock.ts` | 203 | The lever dock |
 | `cursor/Cursor.ts` | 66 | The drawing's cursor form, set by the code in charge (the input; the chips while Python loads: busy, the wheel page-wide, turned frame by frame); it decides nothing itself |
 | `cursor/cursorSet.ts` | 76 | The cursor set: every form's SVG as a CSS custom property, one block per drawing style, with its hotspot and a system cursor of the same meaning as fallback; installed and decoded at start; `cursorValue(form)`. The whole page names its forms from it (style.css; the graph panel from its code) |
@@ -456,18 +471,19 @@ Sizes are lines of code.
 | `cursor/cursorArt.ts` | 178 | The cursors' pictures (32 px SVG) with where the click lands: each tool's (arrow or crosshair, its toolbar icon on a plate) and the shapes (arrow, pointing, open and closed hands, move, copy, text bar, two-headed arrows, crosshair, the loading wheel in eight frames), in the page's drawing style (plain, blueprint, pencil) |
 | `StatusBar.ts` | 165 | The status bar (a replay: which episode, how far through; the chips' real-time factor when their programs hold the run back) |
 | `GalleryController.ts` | 288 | The user's saved projects and the examples, as the gallery shows them; saving to the project open, or as a new one; making one; going on with one after a reload |
-| `CommandPalette.ts` | 190 | The right-click list's generic entries, and opening it (on a part: its own entries first) |
-| `partCommands.ts` | 232 | A part's own entries (`PartCommands`): editing, what the tools do to it and its numbers, by kind of part; running, measuring and graphing it, a bar's internal forces |
+| `CommandPalette.ts` | 192 | The right-click list's generic entries, and opening it (on a part: its own entries first) |
+| `partCommands.ts` | 241 | A part's own entries (`PartCommands`): editing, what the tools do to it and its numbers, by kind of part; running, measuring and graphing it, a bar's internal forces |
 | `CommandRegistry.ts` | 25 | The sources of the right-click list's other entries |
 
 ### `render/`: drawing the machine
 
 | Module | Lines | Role |
 |---|---:|---|
-| `render.ts` | 444 | The scene and its types, `RenderContext`, `drawScene` (the order of layers), joined bodies' colours and hatching |
+| `render.ts` | 461 | The scene and its types, `RenderContext`, `drawScene` (the order of layers), joined bodies' colours and hatching |
 | `parts/bar.ts`, `rack.ts`, `spring.ts`, `gear.ts`, `propeller.ts`, `joint.ts`, `controls.ts`, `chip.ts` | 70–282 | A renderer per kind of part (gears with wheels, motors and housings; joints with rails, stops and the ground's pins; levers, PID controllers and sensors; chips and their wires, sagging with their slack) |
 | `dimensions.ts` | 205 | Dimensions, and which one is under the mouse |
-| `overlays.ts` | 281 | The grid, scale bar, ground line, selection box, trail, copy being placed, force arrows, the pull |
+| `turned.ts` | 79 | A drawing on a turned view: the square area it is drawn on, the canvas turned, its text turned back to be read |
+| `overlays.ts` | 281 | The grid, scale bar, ground line, selection box, trail (in the world or a body's frame), copy being placed, force arrows, the pull |
 | `heat.ts` | 89 | Friction heat glowing |
 | `draw.ts` | 68 | Canvas primitives |
 | `inkstyle.ts` | 403 | Blueprint and pencil styles: a stand-in canvas that re-inks colours and redraws lines |
@@ -476,10 +492,10 @@ Sizes are lines of code.
 
 | Module | Lines | Role |
 |---|---:|---|
-| `background/background.ts` | 1,151 | `Backdrop`: scenes, sky, birds, layers by distance, soundscape |
+| `background/background.ts` | 1,154 | `Backdrop`: scenes, sky, birds, layers by distance, soundscape |
 | `background/weather.ts` | 353 | `Weather`: spells, levels, lightning, falling drops |
 | `background/painter.ts` | 300 | The drawing interface for backgrounds, and its 2D implementation |
-| `background/backdropgl.ts` | 525 | `GLPainter`: the background in WebGL 2 |
+| `background/backdropgl.ts` | 548 | `GLPainter`: the background in WebGL 2 |
 | `background/bgeditor.ts` | 268 | The custom background editor |
 | `audio/sound.ts` | 854 | `SoundEngine`: cues, machine voices, thunder, the soundscape |
 
@@ -660,6 +676,7 @@ Test helpers live in `web/src/testing/` (left out of coverage): `canvas.ts`, a c
 | `app/ChipKeyboard.test.ts` | 23 | Keys named for programs; shortcuts with Option read by the physical key; which programs listen to the keyboard |
 | `programs/language/assist.test.ts` | 131 | Jedi's help on a real Pyodide (in Node; skipped if Jedi cannot be fetched): signatures with the parameter being typed and its description, messages' fields as signatures, hover on fields, variables, functions and modules, doc comments, completions with docs and private names hidden, the stubs matching the messages' modules |
 | `panels/program/program.test.ts` | 24 | Completing a chip's program: its topics in strings, fields and methods after a dot |
+| `app/Follower.test.ts` | 202 | What is followed and picked; the view kept with a body, from one to another, upright after; a body's frame; a joint's path in it |
 | `app/savedRun.test.ts` | 119 | Every example run, saved and opened: the same frames, and joint forces to the rates' 7 figures; bars broken; parameters changed while it ran; records refused; files that are not a run |
 | `panels/graphs/savedGraphs.test.ts` | 31 | Graphs in a project file: read back as saved, bad ones left out, bounded, markup kept out |
 | `app/drawing.test.ts` | 84 | Every example saved and opened again is the same drawing, and another when changed; Undo; a design's signature; the project open, kept beside the drawing |
@@ -674,7 +691,7 @@ Test helpers live in `web/src/testing/` (left out of coverage): `canvas.ts`, a c
 | `background/soundscape.test.ts` | 57 | Background sounds |
 | `render/inkstyle.test.ts` | 130 | Drawing styles and joined-body hover, propellers included |
 | `panels/cursor/cursorArt.test.ts` | 72 | A picture per form in each drawing style, where its click lands, the wheel's frames, the icon's classes made attributes; the set: a custom property per form and frame in each style, hotspots and fallbacks |
-| `tools/CursorPolicy.test.ts` | 51 | The cursor for what a press does: editing (the tool, a copy, the background), running (pull, select, arrow, pulling), replaying (measure) |
+| `tools/CursorPolicy.test.ts` | 52 | The cursor for what a press does: editing (the tool, a copy, the background), running (pull, select, arrow, pulling), replaying (measure) |
 | `ui/measure.test.ts` | 53 | Engineering units: prefixes, rounding, fixed width |
 | `ui/hideTiming.test.ts` | 88 | The best delay for given away times; learning, bounds, memory, the cap |
 | `ui/eomLatex.test.ts` | 33 | Typesetting |
@@ -685,6 +702,7 @@ Test helpers live in `web/src/testing/` (left out of coverage): `canvas.ts`, a c
 | `mechanics/io/npz.test.ts` | 50 | `.npy` round trips of every type, 64-bit integers and version-2 headers as NumPy writes them, what it refuses; `.npz` archives |
 | `mechanics/run/RunCore.test.ts` | 24 | A run carrying on with a bar broken, time and energy kept |
 | `mechanics/simulate/GrabSpring.test.ts` | 59 | The mouse's pull on a gear and along a bar; sensing a gear's turn and rate |
+| `render/turned.test.ts` | 60 | A turned view both ways; the area it is drawn on; its text turned to be read |
 | `render/render.test.ts` | 19 | Every example drawn in every style, still and running, with every selection, preview and overlay (no throw, no infinite coordinate) |
 | `render/dimensions.test.ts` | 40 | Picking a dimension up by its line or its text; lengths upright, on the bar's upper side |
 | `render/inkedContext.test.ts` | 52 | Every path method drawn in each style; colours in every notation; where a sensor sits |
@@ -695,6 +713,7 @@ Test helpers live in `web/src/testing/` (left out of coverage): `canvas.ts`, a c
 | `programs/language/AssistWorkerCore.test.ts` | 26 | Jedi started once, a program's packages fetched, requests answered or refused before it starts |
 | `training/TrainingSpec.test.ts` | 46 | Reward shapes, the default spec, the spec's problems in order, parts named as the trainer names them |
 | `e2e/leftovers.spec.ts` | 247 | What the other browser tests leave out: a chip's Python program uploaded with parameters, files attached and removed, downloaded, its wires renamed, a policy's files asked for; deflection settings, lightning with thunder, a waypoint added and edited; an initial state on a rail with stops, everything deleted, a bar pulled as it breaks; the right-click list by mouse |
+| `e2e/follow.spec.ts` | 221 | The view following a body in the browser: picked, from the right-click list, lost when deleted; kept and turned with, worked where it shows, zoomed and panned, upright after; the background turning (WebGL and 2D); in a project |
 | `e2e/files.spec.ts` | 370 | Files and the gallery in the browser: a project exported and opened again, designs exported, imported (added, or in place of the drawing) and refused, a package exported; saving to the project open or as a new one (each way none is open), a new project, a reload with one open; the gallery's projects opened (asked about unsaved changes), updated, renamed, imported and deleted; the background editor with images |
 | `e2e/panels.spec.ts` | 159 | Settings kept in the browser read back (good and odd ones); number boxes dragged; levers dragged and centred; a PID controller's sensor picked; deleting a gear with its lever and controller; the right-click list by keyboard and its sliders; the beam colouring; panning |
 | `e2e/graphs.spec.ts` | 417 | The graph's mouse in the browser: the wheel, drags and double clicks on each axis and the plot, enlarged, phase plots built, turned and taken apart, a bar's diagram, while running; every energy figure on the status bar; graph panels in the drawing (a second one opened when none is selected, a phase plot into the selected one, a click replacing what the selected one shows, the record kept after Reset, deprecated by a dragged joint and a deleted bar and back on Undo, the deleted bar's graph closed at the next run, enlarged and back, scaled with the zoom); graph panels saved in a project with their run, their plots back pixel for pixel, stamps too; a contact's graph over two runs; bars breaking under a graph, saved and opened; the gallery with no room for a run |
@@ -709,7 +728,7 @@ Test helpers live in `web/src/testing/` (left out of coverage): `canvas.ts`, a c
 | `panels/inspector/JointSection.test.ts` | 28 | A rail's stops: each end's side of zero, blank for none, restitution clamped; set from text on a rail only |
 | `e2e/inspector.spec.ts` | 114 | The inspector worked control by control in the browser (every field, box, list and button of each kind of part, editing and while it runs; the measurements graphed) |
 | `panels/StatusBar.test.ts` | 112 | The status bar's words editing, on an error (told once), running with every figure, replaying; rewritten only on a change; its energy buttons |
-| `panels/CommandPalette.test.ts` | 135 | Every kind of part's own entries editing and running, each run and each number set (a snapshot); the general entries from the side panel; opening on a part, a chip, nothing |
+| `panels/CommandPalette.test.ts` | 136 | Every kind of part's own entries editing and running, each run and each number set (a snapshot); the general entries from the side panel; opening on a part, a chip, nothing |
 | `panels/training/SpecEditor.test.ts` | 216 | Terms and endings read as rows; every kind of term and ending edited into the spec; observations, commands, rates, varied parameters and learning settings; saving, starting and problems; another chip, starting over, loading, reopening; no chip |
 | `panels/graphs/Plotter.test.ts` | 150 | Ticks, labels and fitted ranges; a graph's window, layout, curve through holes, cursor and tooltip (the nearest value known), notes, a range set by hand; phase plots in 2D and 3D, hovered near and far; a bar's diagram, its loads' places and hovered value; every plot in every style |
 | `app/normaliseDesign.test.ts` | 57 | Designs from older versions brought up to date, step by step |

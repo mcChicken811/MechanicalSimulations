@@ -8,6 +8,7 @@
 import type { BeamAnalysis, BeamColour } from '../../app/BeamAnalysis';
 import { errorText } from '../../app/Deriver';
 import { type DesignDocument, normaliseDesign } from '../../app/DesignDocument';
+import { type Follower, validBody } from '../../app/Follower';
 import type { History } from '../../app/History';
 import { packRun, readRun, rebuildRun, type RunRecord, type SavedRun } from '../../app/savedRun';
 import type { SelectionModel } from '../../app/SelectionModel';
@@ -51,6 +52,7 @@ export interface ProjectFilesApp {
   readonly designChanged: (opts?: { keepInspector?: boolean; }) => void;
   readonly doc: DesignDocument;
   readonly duplicator: DuplicatePlacement;
+  readonly follower: Follower;
   readonly friction: FrictionSettings;
   readonly graphs: GraphPanels;
   /** The panels in the drawing, every kind. */
@@ -183,12 +185,12 @@ export class ProjectFiles {
 
   /** The project as it is now: the drawing, the side panel's settings, the beam colouring, the view, the background, the panels in the drawing, with the run the graphs show. */
   buildProject(): ProjectFile {
-    return { format: PROJECT_FORMAT, version: 1, savedAt: new Date().toISOString(), design: cloneDesign(this.app.doc.persistable()), controls: this.captureControls(), beamColour: { ...this.app.beamAnalysis.colour, fixed: { ...this.app.beamAnalysis.colour.fixed } }, view: { ...this.app.viewport.view }, background: this.app.bgBlock.backgroundNow(), ...this.app.panels.saved(), run: this.runToSave() };
+    return { format: PROJECT_FORMAT, version: 1, savedAt: new Date().toISOString(), design: cloneDesign(this.app.doc.persistable()), controls: this.captureControls(), beamColour: { ...this.app.beamAnalysis.colour, fixed: { ...this.app.beamAnalysis.colour.fixed } }, view: this.app.viewport.upright(), follow: this.app.follower.target, background: this.app.bgBlock.backgroundNow(), ...this.app.panels.saved(), run: this.runToSave() };
   }
 
   /** A new project: an empty drawing, with the settings and background there are now, and no panels in the drawing. */
   blankProject(): ProjectFile {
-    return { ...this.buildProject(), design: emptyDesign(), view: undefined, ...this.app.panels.none(), run: undefined };
+    return { ...this.buildProject(), design: emptyDesign(), view: undefined, follow: null, ...this.app.panels.none(), run: undefined };
   }
 
   /** The record of the run the graphs show, with the settings it had if they have changed since; none with no graphs, or no run. */
@@ -301,10 +303,12 @@ export class ProjectFiles {
     this.showPanels(project, d);
   }
 
+  /** A project's view, and what it follows. */
   private showView(project: ProjectFile) {
     const v = project.view;
-    if (goodView(v)) Object.assign(this.app.viewport.view, { ox: v.ox, oy: v.oy, scale: v.scale });
+    if (goodView(v)) Object.assign(this.app.viewport.view, { ox: v.ox, oy: v.oy, scale: v.scale, rot: 0 });
     else this.app.viewport.fit();
+    this.app.follower.set(validBody(project.follow));
   }
 
   /** A project's panels in the drawing, with the run the graphs show (of its design d, unless it has the run's own), in place of those open. Whether a run it has could be shown. */

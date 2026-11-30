@@ -37,7 +37,16 @@ export class PartCommands {
 
   /** The entries, editing or running. */
   all(): Command[] {
-    return this.app.sim ? this.running() : this.editing();
+    return [...(this.app.sim ? this.running() : this.editing()), ...this.following()];
+  }
+
+  /** A rigid body: whether the view follows it during a run. */
+  private following(): Command[] {
+    const { follower } = this.app;
+    const body = follower.bodyOf(this.s);
+    if (!body) return [];
+    const on = follower.follows(body);
+    return [this.entry('Follow it with the view', 'camera track rotate body frame', () => (on ? follower.stop() : follower.follow(body)), { on, toggle: true })];
   }
 
   /** The part selected alone, its quantities in the inspector. */

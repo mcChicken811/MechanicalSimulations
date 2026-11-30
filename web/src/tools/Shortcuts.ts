@@ -118,7 +118,7 @@ export class Shortcuts {
   /** Whether something is under way that Esc cancels. */
   private underway(): boolean {
     const a = this.app;
-    return !!(a.initialTool.active || !a.initialTool.menu.hidden || a.duplicator.active || a.pidPick || a.drawTool.drawing || a.constrainTool.active || a.joinTool.first || a.selectTool.boxSel || a.wireTool.from !== null);
+    return !!(a.initialTool.active || !a.initialTool.menu.hidden || a.duplicator.active || a.pidPick || a.follower.picking || a.drawTool.drawing || a.constrainTool.active || a.joinTool.first || a.selectTool.boxSel || a.wireTool.from !== null);
   }
 
   /** Esc cancels what is under way; with nothing under way, it goes back to the Select tool. Either way the selection goes. */
@@ -128,6 +128,7 @@ export class Shortcuts {
     if (a.initialTool.active || !a.initialTool.menu.hidden) a.initialTool.cancel();
     if (a.duplicator.active) a.duplicator.cancel();
     if (a.pidPick) a.cancelSensorPick();
+    if (a.follower.picking) a.follower.cancelPick();
     a.wireTool.cancel();
     a.joinTool.first = null;
     a.drawTool.drawing = null;

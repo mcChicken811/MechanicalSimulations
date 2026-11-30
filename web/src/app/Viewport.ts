@@ -1,13 +1,14 @@
 /**
  * The view of the drawing: its scale and origin (screen = origin + scale · world, y up), the
  * window's size, fitting the mechanism into the area the panels leave, and following a
- * mechanism that travels.
+ * mechanism that travels. While it follows a body (`Follower`) it is turned too (`View.rot`).
  *
  * @module
  */
 import { anchorAt, chipAnchor, drawnPose } from '../mechanics/chips/anchors';
 import { type Design, groundHeight } from '../mechanics/model';
-import type { Vec, View } from '../render/render';
+import { toScreen, toWorld, type Vec, type View } from '../render/render';
+import { turnedArea } from '../render/turned';
 import type { DesignDocument } from './DesignDocument';
 import type { SimulationSession } from './SimulationSession';
 
@@ -38,6 +39,9 @@ function reachOf(d: Design): Vec[] {
   return pts;
 }
 
+/** Below this turn (rad, about 0.06°) a view being turned back is upright. */
+const UPRIGHT = 1e-3;
+
 /** The view: scale, origin and the window's size. */
 export class Viewport {
   // kg, for the mass tool
@@ -58,12 +62,43 @@ export class Viewport {
       if (p) [cx, cy, k] = [cx + p[0], cy + p[1], k + 1];
     }
     if (!k) return;
-    const left = 240;
-    const right = this.W > 900 ? this.W - 530 : this.W - 20;
-    const tx = (left + right) / 2 - (cx / k) * this.view.scale;
-    const ty = this.H / 2 + (cy / k) * this.view.scale;
-    this.view.ox += (tx - this.view.ox) * 0.08;
-    this.view.oy += (ty - this.view.oy) * 0.08;
+    const at = toScreen(this.view, [cx / k, cy / k]);
+    const to = this.middle();
+    this.view.ox += (to[0] - at[0]) * 0.08;
+    this.view.oy += (to[1] - at[1]) * 0.08;
+  }
+
+  /** The middle of the free canvas (px): between the side bar and the equations panel. */
+  middle(): Vec {
+    return [(240 + (this.W > 900 ? this.W - 530 : this.W - 20)) / 2, this.H / 2];
+  }
+
+  /** Move the view so that w is at the screen point sp. */
+  placeAt(w: Vec, sp: Vec) {
+    const at = toScreen(this.view, w);
+    this.view.ox += sp[0] - at[0];
+    this.view.oy += sp[1] - at[1];
+  }
+
+  /** Turn the view to `rot`, about the middle of the window. */
+  turnTo(rot: number) {
+    if ((this.view.rot ?? 0) === rot) return;
+    const mid: Vec = [this.W / 2, this.H / 2];
+    const w = toWorld(this.view, mid);
+    this.view.rot = rot;
+    this.placeAt(w, mid);
+  }
+
+  /** Turn the view back upright, a little every frame. */
+  straighten() {
+    const { rot } = this.view;
+    if (rot) this.turnTo(Math.abs(rot) < UPRIGHT ? 0 : rot * 0.88);
+  }
+
+  /** The view as it would be upright, the same point in the middle of the window. */
+  upright(): { scale: number; ox: number; oy: number } {
+    const { size, view } = turnedArea(this.view, this.W, this.H);
+    return { scale: view.scale, ox: view.ox + (this.W - size) / 2, oy: view.oy + (this.H - size) / 2 };
   }
 
   resize() {
@@ -91,6 +126,7 @@ export class Viewport {
     this.fit({ x: [Math.min(...xs), Math.max(...xs)], y: [Math.min(...ys), Math.max(...ys)] });
   }
 
+  /** (Upright; a body followed turns it again.) */
   fit(box?: { x: [number, number]; y: [number, number] }) {
     const left = 240;
     const right = this.W > 900 ? this.W - 530 : this.W - 20;
@@ -112,6 +148,7 @@ export class Viewport {
     // a margin in proportion to the mechanism, so a hand fills the view as a crane would
     const fit = (px: number, span: number) => px / (Math.max(span, 0.1) * 1.3 + 0.04);
     const scale = empty ? 170 : Math.min(fit(right - left, x1 - x0), fit(bottom - top, y1 - y0));
+    this.view.rot = 0;
     this.view.scale = Math.min(20000, Math.max(25, scale));
     this.view.ox = (left + right) / 2 - ((x0 + x1) / 2) * this.view.scale;
     this.view.oy = (top + bottom) / 2 + ((y0 + y1) / 2) * this.view.scale;

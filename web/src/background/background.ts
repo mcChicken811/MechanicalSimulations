@@ -22,6 +22,7 @@
  * @module
  */
 import { toWorld, type View } from '../render/render';
+import { turnedArea } from '../render/turned';
 import { Weather, type WeatherLevels, type WeatherMode } from './weather';
 import { Painter2D, type Light, type Painter, type RGBA, type ShapeBatch } from './painter';
 import type { GLPainter } from './backdropgl';
@@ -795,7 +796,9 @@ export class Backdrop {
 
   /** Draw it with WebGL (ui/backdropgl.ts), the page and all, on its own canvas behind the drawing. */
   drawGL(gp: GLPainter, w: number, h: number, v: View) {
-    if (!this.render(gp, w, h, v)) gp.clearPage();
+    const t = v.rot ? turnedArea(v, w, h) : null; // (a turned view: the area that covers it, turned)
+    gp.setTurn(t && { turn: -v.rot!, w, h });
+    if (!this.render(gp, t?.size ?? w, t?.size ?? h, t?.view ?? v)) gp.clearPage();
   }
 
   /**

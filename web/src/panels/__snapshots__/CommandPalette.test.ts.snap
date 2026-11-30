@@ -39,6 +39,7 @@ exports[`editing: each part’s own entries 1`] = `
     "Set its initial motion… | Link 0 | initial state velocity |  |  |  | ",
     "Duplicate it | Link 0 | copy |  |  | Ctrl D | ",
     "Delete link 0 | Link 0 | remove |  |  |  | ",
+    "Follow it with the view | Link 0 | camera track rotate body frame | off | toggle |  | ",
   ],
   [
     "Edit link 1 in the inspector | Link 1 | select settings |  |  |  | ",
@@ -49,6 +50,7 @@ exports[`editing: each part’s own entries 1`] = `
     "Set its initial motion… | Link 1 | initial state velocity |  |  |  | ",
     "Duplicate it | Link 1 | copy |  |  | Ctrl D | ",
     "Delete link 1 | Link 1 | remove |  |  |  | ",
+    "Follow it with the view | Link 1 | camera track rotate body frame | off | toggle |  | ",
   ],
   [
     "Edit spring 0 in the inspector | Spring 0 | select settings |  |  |  | ",
@@ -71,6 +73,7 @@ exports[`editing: each part’s own entries 1`] = `
     "Set its initial motion… | Gear 0 | initial state velocity |  |  |  | ",
     "Duplicate it | Gear 0 | copy |  |  | Ctrl D | ",
     "Delete gear 0 | Gear 0 | remove |  |  |  | ",
+    "Follow it with the view | Gear 0 | camera track rotate body frame | off | toggle |  | ",
   ],
   [
     "Edit gear 1 in the inspector | Gear 1 | select settings |  |  |  | ",
@@ -86,6 +89,7 @@ exports[`editing: each part’s own entries 1`] = `
     "Set its initial motion… | Gear 1 | initial state velocity |  |  |  | ",
     "Duplicate it | Gear 1 | copy |  |  | Ctrl D | ",
     "Delete gear 1 | Gear 1 | remove |  |  |  | ",
+    "Follow it with the view | Gear 1 | camera track rotate body frame | off | toggle |  | ",
   ],
   [
     "Edit gear 2 in the inspector | Gear 2 | select settings |  |  |  | ",
@@ -100,6 +104,7 @@ exports[`editing: each part’s own entries 1`] = `
     "Set its initial motion… | Gear 2 | initial state velocity |  |  |  | ",
     "Duplicate it | Gear 2 | copy |  |  | Ctrl D | ",
     "Delete gear 2 | Gear 2 | remove |  |  |  | ",
+    "Follow it with the view | Gear 2 | camera track rotate body frame | off | toggle |  | ",
   ],
   [
     "Edit gear 3 in the inspector | Gear 3 | select settings |  |  |  | ",
@@ -112,6 +117,7 @@ exports[`editing: each part’s own entries 1`] = `
     "Set its initial motion… | Gear 3 | initial state velocity |  |  |  | ",
     "Duplicate it | Gear 3 | copy |  |  | Ctrl D | ",
     "Delete gear 3 | Gear 3 | remove |  |  |  | ",
+    "Follow it with the view | Gear 3 | camera track rotate body frame | off | toggle |  | ",
   ],
 ]
 `;
@@ -202,6 +208,8 @@ exports[`editing: each part’s own entries 2`] = `
   "duplicate",
   "> Delete link 0",
   "delete link 0",
+  "> Follow it with the view",
+  "follow link 0",
   "> Edit link 1 in the inspector",
   "inspector",
   "> Join it to another body…",
@@ -222,6 +230,8 @@ exports[`editing: each part’s own entries 2`] = `
   "duplicate",
   "> Delete link 1",
   "delete link 1",
+  "> Follow it with the view",
+  "follow link 1",
   "> Edit spring 0 in the inspector",
   "inspector",
   "> Stiffness k",
@@ -268,6 +278,8 @@ exports[`editing: each part’s own entries 2`] = `
   "duplicate",
   "> Delete gear 0",
   "delete gear 0",
+  "> Follow it with the view",
+  "follow gear 0",
   "> Edit gear 1 in the inspector",
   "inspector",
   "> Remove its motor",
@@ -303,6 +315,8 @@ exports[`editing: each part’s own entries 2`] = `
   "duplicate",
   "> Delete gear 1",
   "delete gear 1",
+  "> Follow it with the view",
+  "follow gear 1",
   "> Edit gear 2 in the inspector",
   "inspector",
   "> Remove its motor",
@@ -335,6 +349,8 @@ exports[`editing: each part’s own entries 2`] = `
   "duplicate",
   "> Delete gear 2",
   "delete gear 2",
+  "> Follow it with the view",
+  "follow gear 2",
   "> Edit gear 3 in the inspector",
   "inspector",
   "> Put a motor on it",
@@ -361,6 +377,8 @@ exports[`editing: each part’s own entries 2`] = `
   "duplicate",
   "> Delete gear 3",
   "delete gear 3",
+  "> Follow it with the view",
+  "follow gear 3",
 ]
 `;
 
@@ -368,8 +386,8 @@ exports[`opened on a part: its entries first, selected; on a chip, selected with
 [
   [
     "all: 11",
-    "Gear 2: 12",
-    "Gear 2: 12",
+    "Gear 2: 13",
+    "Gear 2: 13",
     "all: 11",
     "all: 11",
     "all: 11",
@@ -434,6 +452,7 @@ exports[`running: measuring and graphing each part, a bar’s internal forces 1`
     "Graph T: kinetic energy | Link 0 | graph plot over time |  |  |  | ",
     "Graph Vg: gravitational potential energy | Link 0 | graph plot over time |  |  |  | ",
     "Graph Fx: a force | Link 0 | graph plot over time |  |  |  | ",
+    "Follow it with the view | Link 0 | camera track rotate body frame | off | toggle |  | ",
   ],
   [
     "Measure link 1 | Link 1 | inspector quantities |  |  |  | ",
@@ -457,6 +476,7 @@ exports[`running: measuring and graphing each part, a bar’s internal forces 1`
     "Graph T: kinetic energy | Link 1 | graph plot over time |  |  |  | ",
     "Graph Vg: gravitational potential energy | Link 1 | graph plot over time |  |  |  | ",
     "Graph Fx: a force | Link 1 | graph plot over time |  |  |  | ",
+    "Follow it with the view | Link 1 | camera track rotate body frame | off | toggle |  | ",
   ],
   [
     "Measure spring 0 | Spring 0 | inspector quantities |  |  |  | ",
@@ -482,6 +502,7 @@ exports[`running: measuring and graphing each part, a bar’s internal forces 1`
     "Graph T: kinetic energy | Gear 0 | graph plot over time |  |  |  | ",
     "Graph Vg: gravitational potential energy | Gear 0 | graph plot over time |  |  |  | ",
     "Graph Fx: a force | Gear 0 | graph plot over time |  |  |  | ",
+    "Follow it with the view | Gear 0 | camera track rotate body frame | off | toggle |  | ",
   ],
   [
     "Measure gear 1 | Gear 1 | inspector quantities |  |  |  | ",
@@ -498,6 +519,7 @@ exports[`running: measuring and graphing each part, a bar’s internal forces 1`
     "Graph T: kinetic energy | Gear 1 | graph plot over time |  |  |  | ",
     "Graph Vg: gravitational potential energy | Gear 1 | graph plot over time |  |  |  | ",
     "Graph Fx: a force | Gear 1 | graph plot over time |  |  |  | ",
+    "Follow it with the view | Gear 1 | camera track rotate body frame | off | toggle |  | ",
   ],
   [
     "Measure gear 2 | Gear 2 | inspector quantities |  |  |  | ",
@@ -514,6 +536,7 @@ exports[`running: measuring and graphing each part, a bar’s internal forces 1`
     "Graph T: kinetic energy | Gear 2 | graph plot over time |  |  |  | ",
     "Graph Vg: gravitational potential energy | Gear 2 | graph plot over time |  |  |  | ",
     "Graph Fx: a force | Gear 2 | graph plot over time |  |  |  | ",
+    "Follow it with the view | Gear 2 | camera track rotate body frame | off | toggle |  | ",
   ],
   [
     "Measure gear 3 | Gear 3 | inspector quantities |  |  |  | ",
@@ -531,6 +554,7 @@ exports[`running: measuring and graphing each part, a bar’s internal forces 1`
     "Graph T: kinetic energy | Gear 3 | graph plot over time |  |  |  | ",
     "Graph Vg: gravitational potential energy | Gear 3 | graph plot over time |  |  |  | ",
     "Graph Fx: a force | Gear 3 | graph plot over time |  |  |  | ",
+    "Follow it with the view | Gear 3 | camera track rotate body frame | off | toggle |  | ",
   ],
 ]
 `;
@@ -651,6 +675,8 @@ exports[`running: measuring and graphing each part, a bar’s internal forces 2`
   "> Graph Fx: a force",
   "inspector",
   "graph link 0 F",
+  "> Follow it with the view",
+  "follow link 0",
   "> Measure link 1",
   "inspector",
   "> Bending moment along it",
@@ -704,6 +730,8 @@ exports[`running: measuring and graphing each part, a bar’s internal forces 2`
   "> Graph Fx: a force",
   "inspector",
   "graph link 1 F",
+  "> Follow it with the view",
+  "follow link 1",
   "> Measure spring 0",
   "inspector",
   "> Graph ℓ: length",
@@ -765,6 +793,8 @@ exports[`running: measuring and graphing each part, a bar’s internal forces 2`
   "> Graph Fx: a force",
   "inspector",
   "graph gear 0 F",
+  "> Follow it with the view",
+  "follow gear 0",
   "> Measure gear 1",
   "inspector",
   "> Graph xG: centre of mass, x",
@@ -806,6 +836,8 @@ exports[`running: measuring and graphing each part, a bar’s internal forces 2`
   "> Graph Fx: a force",
   "inspector",
   "graph gear 1 F",
+  "> Follow it with the view",
+  "follow gear 1",
   "> Measure gear 2",
   "inspector",
   "> Graph xG: centre of mass, x",
@@ -847,6 +879,8 @@ exports[`running: measuring and graphing each part, a bar’s internal forces 2`
   "> Graph Fx: a force",
   "inspector",
   "graph gear 2 F",
+  "> Follow it with the view",
+  "follow gear 2",
   "> Measure gear 3",
   "inspector",
   "> Graph xG: centre of mass, x",
@@ -891,6 +925,8 @@ exports[`running: measuring and graphing each part, a bar’s internal forces 2`
   "> Graph Fx: a force",
   "inspector",
   "graph gear 3 F",
+  "> Follow it with the view",
+  "follow gear 3",
 ]
 `;
 

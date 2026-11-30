@@ -53,7 +53,7 @@ The first time you open the app, it shows one leg of Theo Jansen's Strandbeest. 
   - **Import** adds just its drawing to yours: its outline follows the mouse, a click places it, and its settings are left out.
 - **Unsaved changes:** if your drawing has changes not saved, opening anything asks first. You can save first (as above), export to a file first, open without saving (Undo can still bring your drawing back until you reload), or cancel. Tick *Don't show this again* to stop the question for this session or for good.
 - **What counts as saved:** saving, or opening an example or project, counts as saved, and so does exporting to a file while no project is open; any edit after that counts as a change. This is remembered across reloads.
-- **A reload of the page** keeps the drawing with its unsaved changes, and the settings the browser remembers. The rest of the project open comes back as it was saved: gravity, air drag, friction, pull stiffness, speed, follow, the view, and the panels in the drawing, with the graphs' run.
+- **A reload of the page** keeps the drawing with its unsaved changes, and the settings the browser remembers. The rest of the project open comes back as it was saved: gravity, air drag, friction, pull stiffness, speed, follow (and the body followed), the view, and the panels in the drawing, with the graphs' run.
 
  Examples marked *top view* lie in the horizontal plane, such as the two car steering linkages, so loading one turns gravity off; loading any other example turns it back on.
 
@@ -336,7 +336,7 @@ Other controls:
 
 - **Play** / **Pause** (Space) start and stop the simulation. **Step** advances one frame. **Reset** (R) goes back to editing.
 - While it runs, **drag any bar, joint or gear** to pull it: a spring towards the cursor (shown as a dashed line) and a damper that steadies the point like a firm hand. The red arrow shows the whole force applied, spring and damper, so it leans off the dashed line while the point moves. The status bar's |F| and the measured part's free-body diagram show this same force, from the same recorded frame. When the pulled part is the one measured, its free-body diagram draws the pull, so it isn't drawn twice. You can click a spring to change its stiffness without stopping.
-- **Select a joint** to draw the path it moves along, as an orange trail. Select it before pressing Play, or click it while the simulation runs. The trail goes back the last 20 seconds (a point is added each time the joint moves about a pixel), and its oldest end fades out. Selecting another joint, or pressing Reset, starts a new trail.
+- **Select a joint** to draw the path it moves along, as an orange trail. Select it before pressing Play, or click it while the simulation runs. While the view follows a body, it is the path as the view shows it (see *Following*). The trail goes back the last 20 seconds (a point is added each time the joint moves about a pixel), and its oldest end fades out. Selecting another joint, or pressing Reset, starts a new trail.
 - The settings let you turn gravity on or off, add air drag, change how strongly a drag pulls, and change the playback speed. Untick **Show labels** to hide the names of joints, bars, springs and gears, which helps with big mechanisms like the 30-link ring chain. Tick **Follow the mechanism** to keep moving parts in view.
 - The status bar shows the time, the total energy E = T + V, and the constraint error max|Φ|. With no air drag and no friction, E should stay constant.
 
@@ -638,7 +638,14 @@ Contact is a stiff spring and damper at each touching point, applied as a genera
 
 The damper is calibrated so the restitution you set is the one you get. It never pulls the point down, so an uncalibrated damper would bounce higher than the textbook formula predicts. Near the ground each 1 ms step is split into four (or eight for very dead impacts), because contact forces switch on and off within a few milliseconds. Energy lost in impacts and sliding is counted in the heat W, so E + W stays constant. The equations panel describes the contact model in its own section. These forces are computed each step and are not part of the symbolic equations.
 
-Tick **Follow the mechanism** to have the view pan along with something that travels, like the rimless wheel or the motor car.
+**Following.** Tick **Follow** (View block) to have the view keep with something while it runs. The button beside it names what: *the mechanism* at first.
+- **Choosing:** press the button, then click a bar, rack, gear, wheel or propeller (a chip stands for the body it is on, a lever or controller for its motor's housing); click empty space for the whole mechanism, or press Esc to leave it. It works while editing, running or paused, and ticks Follow. A spring or a joint with no body under it is not taken. Or right-click a body: **Follow it with the view** (again to stop).
+- **The mechanism:** the view pans so that its moving joints' centre stays in the middle, as suits the rimless wheel or the motor car.
+- **A body:** the view moves and turns with it. The body stays at one angle on the screen, easing to the middle of the free canvas, and everything else moves about it: the drawing, the ground, the grid, the background (its sky and weather too) and the panels' places in the drawing. Text, panels and the scale bar stay upright. The view starts from the turn it has, so nothing jumps.
+- **The path of a selected joint** is then the one the view shows: traced in the body's frame (a joint fixed on the body traces none). It begins again when what is followed changes.
+- **Working it:** parts are pulled, measured and right-clicked where they show, and the wheel zooms about the mouse. Paused, the view can be panned, and stays turned.
+- **Upright again:** gradually when Follow is unticked or the mechanism chosen; at once when the run ends (the body staying where it was on the screen) and while the background is being edited. Fit view starts upright; a body still followed turns it again.
+- **Kept:** a project keeps the body, and its view upright. A body deleted, or another drawing opened, leaves the mechanism. A bar that breaks: its first piece is followed.
 
 Examples:
 - **Motor car on wheels over hills:** two wheels on a chassis, the rear one driven by a motor whose housing is joined to the chassis. It climbs and rolls over the hills, nosing up as it pulls away because the chassis takes the motor's reaction, then cruises at the motor's no-load speed.

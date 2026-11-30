@@ -18,6 +18,7 @@ import { type Selection, toWorld, type Vec, type View } from '../render/render';
 import { PartCommands } from './partCommands';
 import { $ } from '../ui/dom';
 import type { GraphPanels } from './graphs/GraphPanels';
+import type { Follower } from '../app/Follower';
 import { inSide } from './side/sideBlocks';
 import type { CommandRegistry } from './CommandRegistry';
 
@@ -43,6 +44,7 @@ export interface CommandPaletteApp {
   readonly designChanged: (opts?: { keepInspector?: boolean; }) => void;
   readonly drawing: { kind: 'bar' | 'rack' | 'spring' | 'gear' | 'wheel' | 'propeller'; mesh: MeshTarget | null; fromId: number | null; from: Vec; to: Vec; toId: number | null; downAt: Vec; clickMode: boolean } | null;
   readonly duplicating: { frag: Design; centre: Vec; label?: string } | null;
+  readonly follower: Follower;
   readonly forceAnalysis: ForceAnalysis;
   readonly g0: () => 0 | 9.81;
   readonly graphs: GraphPanels;

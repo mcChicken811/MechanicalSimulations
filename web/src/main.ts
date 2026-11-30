@@ -88,6 +88,7 @@ import { validGraphs } from './panels/graphs/savedGraphs';
 import { validPins } from './panels/inspector/savedPins';
 import { sideBlocks } from './panels/side/sideBlocks';
 import { CommandRegistry } from './panels/CommandRegistry';
+import { Follower } from './app/Follower';
 import { JointTrail, TRAIL_SECONDS } from './app/JointTrail';
 import { CursorLayer, iconsFromToolbar } from './panels/cursor/CursorLayer';
 import { Cursor } from './panels/cursor/Cursor';
@@ -234,11 +235,13 @@ session.on('stopped', () => {
   graphs.runStopped(); // (they keep showing the run's record)
   inspectorView.inspectSettings = false;
   pins.stopped();
+  follower.ended();
   jointTrail.reset();
   runTool.grab = null;
   toolCtl.setTool('select'); // back to editing: with the Select tool (Reset, an example, Clear)
 });
 session.on('rebuilt', () => pins.refresh());
+session.on('rebuilt', () => follower.rebuilt());
 session.on('rebuilt', () => graphs.rebuilt()); // (bars broke, or a setting changed)
 session.on('toggled', () => sideBar.refreshControls());
 
@@ -303,11 +306,13 @@ const cursorPolicy = new CursorPolicy({
   get pulling() { return () => !!runTool.grab; },
   get placingCopy() { return () => !!duplicator.active; },
   get editingBackground() { return () => bgBlock.bgEditor.active; },
+  get pickingFollowed() { return () => follower.picking; },
   get locate() { return locate; },
   get dimTool() { return dimTool; },
   get view() { return () => viewport.view; },
 });
 const toolCtl: ToolController = new ToolController({
+  get follower() { return follower; },
   get cursor() { return cursor; },
   get cursorPolicy() { return cursorPolicy; },
   get chipTool() { return chipTool; },
@@ -419,6 +424,7 @@ const sfx = (c: Cue) => sound.cue(c);
 // browsers start audio only from a gesture
 for (const ev of ['pointerdown', 'keydown'] as const) window.addEventListener(ev, () => sound.unlock(), { capture: true });
 const frameLoop: FrameLoop = new FrameLoop({
+  get follower() { return follower; },
   get chips() { return chipSession; },
   get canvasPanels() { return canvasPanels; },
   get pins() { return pins; },
@@ -469,8 +475,25 @@ function designChanged(opts: { keepInspector?: boolean; pinned?: boolean } = {})
   }
   programWindows.designChanged();
   graphs.designChanged();
+  follower.designChanged();
 }
+const follower: Follower = new Follower({
+  get doc() { return doc; },
+  get editingBackground() { return () => bgBlock.bgEditor.active; },
+  get locate() { return locate; },
+  get messages() { return messages; },
+  get session() { return session; },
+  get settings() { return settings; },
+  get viewport() { return viewport; },
+  get changed() {
+    return () => {
+      viewBlock.showFollowed();
+      sideBar.refreshControls();
+    };
+  },
+});
 const jointTrail: JointTrail = new JointTrail({
+  get follower() { return follower; },
   get selModel() { return selModel; },
   get session() { return session; },
   get viewport() { return viewport; },
@@ -569,6 +592,7 @@ const duplicator: DuplicatePlacement = new DuplicatePlacement({
   get snapper() { return snapper; },
 });
 const projectFiles: ProjectFiles = new ProjectFiles({
+  get follower() { return follower; },
   get beamAnalysis() { return beamAnalysis; },
   get bgBlock() { return bgBlock; },
   get constrainTool() { return constrainTool; },
@@ -623,6 +647,7 @@ const simBlock: SimulationBlock = new SimulationBlock({
 });
 
 const commands: CommandPalette = new CommandPalette({
+  get follower() { return follower; },
   get registry() { return registry; },
   get STORAGE_KEY() { return STORAGE_KEY; },
   get beamAnalysis() { return beamAnalysis; },
@@ -662,6 +687,7 @@ const commands: CommandPalette = new CommandPalette({
 });
 // the right-click list's entries from each block, in the order they are listed
 const registry: CommandRegistry = new CommandRegistry();
+registry.add(() => viewBlock.commands());
 registry.add(() => bgBlock.commands());
 registry.add(() => simBlock.commands());
 registry.add(() => beamAnalysis.commands());
@@ -669,6 +695,7 @@ registry.add(() => projectFiles.commands());
 registry.add(() => sideBar.commands());
 registry.add(() => galleryCtl.commands());
 const sideBar: SideBar = new SideBar({
+  get follower() { return follower; },
   get beamAnalysis() { return beamAnalysis; },
   get bgBlock() { return bgBlock; },
   get constrainTool() { return constrainTool; },
@@ -916,7 +943,8 @@ function openPreset(i: number) {
   groundEd.syncUI();
   settings.gravity = !p.topView; // a top view lies in the horizontal plane
   $<HTMLInputElement>('#gravity').checked = settings.gravity;
-  settings.follow = viewBlock.followBox.checked = !!p.follow; // walkers leave the view otherwise
+  settings.follow = !!p.follow; // walkers leave the view otherwise
+  follower.set(null);
   const drag = $<HTMLInputElement>('#damping');
   drag.value = String(p.drag ?? 0); // tissue damping for the presets that ask for it
   drag.dispatchEvent(new Event('input'));
@@ -937,6 +965,7 @@ const dimTool: DimensionTool = new DimensionTool({
   get viewport() { return viewport; },
 });
 const viewBlock: ViewBlock = new ViewBlock({
+  get follower() { return follower; },
   get LABELS_KEY() { return LABELS_KEY; },
   get settings() { return settings; },
 });

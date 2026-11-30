@@ -50,6 +50,7 @@ function palette(running: boolean) {
     designChanged: (o?: object) => log.push(`changed ${JSON.stringify(o ?? {})}`),
     drawing: null,
     duplicating: null,
+    follower: { bodyOf: (s: Selection) => (s.kind === 'link' || s.kind === 'gear' ? s : null), follows: () => false, follow: (b: { kind: string; id: number }) => log.push(`follow ${b.kind} ${b.id}`) },
     forceAnalysis: { now: () => ({}), forceMeasures: () => [{ key: 'F', sym: 'F<sub>x</sub>', name: 'a force' }], loadMeasures: () => [] },
     g0: () => 9.81,
     graphs: { open: (k: string, id: number, m: { key: string }) => log.push(`graph ${k} ${id} ${m.key}`) },

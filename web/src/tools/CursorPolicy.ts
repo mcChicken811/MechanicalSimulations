@@ -27,6 +27,8 @@ export interface CursorPolicyApp {
   readonly placingCopy: () => boolean;
   /** Whether the background is being edited (its images take the presses). */
   readonly editingBackground: () => boolean;
+  /** Whether what the view follows is being picked. */
+  readonly pickingFollowed: () => boolean;
   readonly locate: Pick<PartLocator, 'at' | 'chip' | 'lever' | 'pid'>;
   readonly dimTool: Pick<DimensionTool, 'pressing' | 'digits' | 'scene'>;
   readonly view: () => View;
@@ -41,6 +43,7 @@ export class CursorPolicy {
     const { app } = this;
     const view = app.view();
     const w = toWorld(view, sp);
+    if (app.pickingFollowed()) return 'point';
     if (app.sim()) return this.running(w);
     if (app.editingBackground()) return 'arrow';
     if (app.placingCopy()) return 'copy';

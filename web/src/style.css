@@ -2050,6 +2050,28 @@ html[class*='theme-'] #run-strip {
   gap: 6px;
 }
 
+.follow-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.follow-row button {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 6px;
+  font-size: 12px;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.follow-row button.on {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+}
+
 .bg-trigger {
   display: flex;
   flex-direction: column;

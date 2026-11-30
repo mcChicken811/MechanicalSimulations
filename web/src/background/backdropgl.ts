@@ -21,15 +21,24 @@
  */
 import { TINTS, type FallParams, type Light, type Painter, type RGBA, type ShapeBatch, type Source, type TileOpts } from './painter';
 
+/** Where a point (px of the area drawn on, u_screen) is on the screen: the area, centred on the screen, turned about its middle (u_turn: the turn's cosine and sine, the screen's size). */
+const PLACE = `
+uniform vec2 u_screen;
+uniform vec4 u_turn;
+vec4 place(vec2 p) {
+  vec2 q = p - u_screen * 0.5;
+  q = vec2(u_turn.x * q.x - u_turn.y * q.y, u_turn.y * q.x + u_turn.x * q.y);
+  return vec4(q.x / u_turn.z * 2.0, -q.y / u_turn.w * 2.0, 0.0, 1.0);
+}`;
+
 const QUAD_VS = `#version 300 es
 in vec2 a_unit;
-uniform vec4 u_rect;
-uniform vec2 u_screen;
+uniform vec4 u_rect;${PLACE}
 out vec2 v_px;
 void main() {
   vec2 p = u_rect.xy + a_unit * u_rect.zw;
   v_px = p;
-  gl_Position = vec4(p.x / u_screen.x * 2.0 - 1.0, 1.0 - p.y / u_screen.y * 2.0, 0.0, 1.0);
+  gl_Position = place(p);
 }`;
 
 /** A picture: sampled where the pixel falls on it (repeating across), its ground and ceiling beyond it, lit, its windows over. */
@@ -65,12 +74,11 @@ void main() {
 
 const SHAPE_VS = `#version 300 es
 in vec2 a_pos;
-in vec4 a_col;
-uniform vec2 u_screen;
+in vec4 a_col;${PLACE}
 out vec4 v_col;
 void main() {
   v_col = vec4(a_col.rgb * a_col.a, a_col.a);
-  gl_Position = vec4(a_pos.x / u_screen.x * 2.0 - 1.0, 1.0 - a_pos.y / u_screen.y * 2.0, 0.0, 1.0);
+  gl_Position = place(a_pos);
 }`;
 const SHAPE_FS = `#version 300 es
 precision mediump float;
@@ -83,8 +91,7 @@ const FALL_VS = `#version 300 es
 in vec2 a_corner;
 in vec4 a_seed;
 in float a_fr;
-uniform int u_kind;
-uniform vec2 u_screen;
+uniform int u_kind;${PLACE}
 uniform vec2 u_wh;
 uniform vec2 u_shift;
 uniform vec2 u_fall;
@@ -114,7 +121,7 @@ void main() {
     v_q = q * (r + 1.0) / r;
     v_size = r;
   }
-  gl_Position = vec4(p.x / u_screen.x * 2.0 - 1.0, 1.0 - p.y / u_screen.y * 2.0, 0.0, 1.0);
+  gl_Position = place(p);
 }`;
 const FALL_FS = `#version 300 es
 precision highp float;
@@ -174,9 +181,9 @@ export class GLPainter implements Painter {
   private constructor(gl: WebGL2RenderingContext, page: RGBA) {
     this.gl = gl;
     this.page = page;
-    this.tex = this.program(QUAD_VS, TEX_FS, ['u_rect', 'u_screen', 'u_tex', 'u_glowTex', 'u_map', 'u_below', 'u_above', 'u_alpha', 'u_glow', 'u_tint', 'u_tintColor']);
-    this.shape = this.program(SHAPE_VS, SHAPE_FS, ['u_screen']);
-    this.fallP = this.program(FALL_VS, FALL_FS, ['u_kind', 'u_screen', 'u_wh', 'u_shift', 'u_fall', 'u_off', 'u_shuffle', 'u_kMin', 'u_kSpan', 'u_len', 'u_slant', 'u_lw', 'u_r', 'u_rA', 'u_rB', 'u_amp', 'u_fb', 'u_fs', 'u_t', 'u_col']);
+    this.tex = this.program(QUAD_VS, TEX_FS, ['u_rect', 'u_screen', 'u_turn', 'u_tex', 'u_glowTex', 'u_map', 'u_below', 'u_above', 'u_alpha', 'u_glow', 'u_tint', 'u_tintColor']);
+    this.shape = this.program(SHAPE_VS, SHAPE_FS, ['u_screen', 'u_turn']);
+    this.fallP = this.program(FALL_VS, FALL_FS, ['u_kind', 'u_screen', 'u_turn', 'u_wh', 'u_shift', 'u_fall', 'u_off', 'u_shuffle', 'u_kMin', 'u_kSpan', 'u_len', 'u_slant', 'u_lw', 'u_r', 'u_rA', 'u_rB', 'u_amp', 'u_fb', 'u_fs', 'u_t', 'u_col']);
     // the unit quad (two triangles), for pictures and as each drop's corners
     const unit = new Float32Array([0, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 1]);
     this.quad = this.vao(this.tex.prog, [{ name: 'a_unit', data: unit, size: 2 }]);
@@ -311,6 +318,7 @@ export class GLPainter implements Painter {
     const [r, g, b] = this.page;
     gl.clearColor(r / 255, g / 255, b / 255, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
+    this.turned = null; // (what is on the framebuffer is turned already)
     // the layers over the page, at the background's strength (the framebuffer's rows run bottom up)
     this.drawTex(this.fboTex, [0, 0, this.w, this.h], [0, this.h, this.w, -this.h], { alpha: Math.min(1, Math.max(0, opacity)) });
     // pictures not drawn for a while: let go
@@ -331,12 +339,27 @@ export class GLPainter implements Painter {
     gl.clear(gl.COLOR_BUFFER_BIT);
   }
 
+  /** The screen a turned frame is drawn for (w × h px, turned by `turn` rad clockwise); null: drawn straight on it. */
+  private turned: { turn: number; w: number; h: number } | null = null;
+
+  /** Draw the next frames turned on a screen of their own size (`begin` is then given the area that covers it), or (null) straight. */
+  setTurn(t: { turn: number; w: number; h: number } | null) {
+    this.turned = t;
+  }
+
+  /** Give a program the area drawn on and its turn. */
+  private placing(u: Program['u']) {
+    const t = this.turned;
+    this.gl.uniform2f(u.u_screen, this.w, this.h);
+    this.gl.uniform4f(u.u_turn, t ? Math.cos(t.turn) : 1, t ? Math.sin(t.turn) : 0, t?.w ?? this.w, t?.h ?? this.h);
+  }
+
   private drawTex(tex: WebGLTexture, rect: number[], map: number[], o: { alpha?: number; below?: RGBA | null; above?: RGBA | null; light?: Light | null; glow?: WebGLTexture | null; glowAmount?: number }) {
     const gl = this.gl;
     const p = this.tex;
     gl.useProgram(p.prog);
     gl.bindVertexArray(this.quad);
-    gl.uniform2f(p.u.u_screen, this.w, this.h);
+    this.placing(p.u);
     gl.uniform4fv(p.u.u_rect, rect);
     gl.uniform4fv(p.u.u_map, map);
     const pre = (c?: RGBA | null) => (c ? [(c[0] / 255) * c[3], (c[1] / 255) * c[3], (c[2] / 255) * c[3], c[3]] : [0, 0, 0, 0]);
@@ -494,7 +517,7 @@ export class GLPainter implements Painter {
     if (!this.nv) return;
     const gl = this.gl;
     gl.useProgram(this.shape.prog);
-    gl.uniform2f(this.shape.u.u_screen, this.w, this.h);
+    this.placing(this.shape.u);
     gl.bindVertexArray(this.shapeVao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.shapeBuf);
     gl.bufferData(gl.ARRAY_BUFFER, this.verts.subarray(0, this.nv * 6), gl.STREAM_DRAW);
@@ -510,7 +533,7 @@ export class GLPainter implements Painter {
     gl.bindVertexArray(this.fallVao);
     const u = p.u;
     gl.uniform1i(u.u_kind, f.kind === 'rain' ? 0 : f.kind === 'hail' ? 1 : 2);
-    gl.uniform2f(u.u_screen, this.w, this.h);
+    this.placing(u);
     gl.uniform2f(u.u_wh, f.W, f.H);
     gl.uniform2f(u.u_shift, f.shiftX, f.shiftY);
     gl.uniform2f(u.u_fall, f.fx, f.fy);

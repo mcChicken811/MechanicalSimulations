@@ -136,6 +136,8 @@ export function drawTrail(ctx: CanvasRenderingContext2D, v: View, t: NonNullable
   const BANDS = 24;
   const per = Math.ceil(last / BANDS);
   const fadeLen = max / 4; // the oldest quarter of a full buffer fades out
+  const [c, sn] = t.at ? [Math.cos(t.at.turn), Math.sin(t.at.turn)] : [1, 0];
+  const place = (x: number, y: number): Vec => (t.at ? [t.at.x + x * c - y * sn, t.at.y + x * sn + y * c] : [x, y]);
   ctx.save();
   ctx.strokeStyle = C.accent;
   ctx.lineWidth = 2;
@@ -147,8 +149,7 @@ export function drawTrail(ctx: CanvasRenderingContext2D, v: View, t: NonNullable
     ctx.beginPath();
     for (let i = i0; i <= i1; i++) {
       const k = (t.start + i) % max;
-      const x = v.ox + t.xs[k] * v.scale;
-      const y = v.oy - t.ys[k] * v.scale;
+      const [x, y] = toScreen(v, place(t.xs[k], t.ys[k]));
       if (i === i0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
@@ -162,11 +163,10 @@ export function gridStep(v: View): number {
   return v.scale >= 12000 ? 0.001 : v.scale >= 1200 ? 0.01 : v.scale >= 120 ? 0.1 : v.scale >= 40 ? 0.5 : 1;
 }
 
-/** The grid (only in grid mode) and, always, the scale bar. */
-export function drawGrid(ctx: CanvasRenderingContext2D, w: number, h: number, v: View, show: boolean, scaleBar: 'right' | 'left' | 'none' = 'right') {
+/** The grid (only in grid mode). */
+export function drawGrid(ctx: CanvasRenderingContext2D, w: number, h: number, v: View, show: boolean) {
   ctx.lineWidth = 1;
   if (show) gridLines(ctx, w, h, v);
-  if (scaleBar !== 'none') drawScaleBar(ctx, w, h, v, scaleBar);
 }
 
 /** The grid's lines across the view: the axes, every tenth line (or every metre) darker. */
@@ -189,7 +189,7 @@ function gridLines(ctx: CanvasRenderingContext2D, w: number, h: number, v: View)
 }
 
 /** The scale bar: the longest round length that fits in about 200 px (a third of a small drawing), bottom left or right. */
-function drawScaleBar(ctx: CanvasRenderingContext2D, w: number, h: number, v: View, side: 'right' | 'left') {
+export function drawScaleBar(ctx: CanvasRenderingContext2D, w: number, h: number, v: View, side: 'right' | 'left') {
   ctx.fillStyle = C.muted;
   ctx.strokeStyle = C.muted;
   ctx.lineWidth = 2;

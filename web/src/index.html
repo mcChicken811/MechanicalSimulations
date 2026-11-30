@@ -167,7 +167,10 @@
           <div class="group settings">
             <label class="check"><input type="checkbox" id="labels" checked /> Show labels</label>
             <label class="check" title="The dimensions chosen with the Dimension tool (U). Remembered separately for editing and for running."><input type="checkbox" id="dims" checked /> Show dimensions</label>
-            <label class="check" title="While simulating, pan the view to keep the moving parts in the middle"><input type="checkbox" id="follow" /> Follow the mechanism</label>
+            <div class="follow-row">
+              <label class="check" title="While simulating, the view keeps with what is named beside: the whole mechanism (its moving parts kept in the middle), or a body, which it turns with"><input type="checkbox" id="follow" /> Follow</label>
+              <button id="follow-target" title="Choose what to follow: click it on the drawing (a bar, rack, gear, wheel or propeller), or empty space for the whole mechanism">the mechanism</button>
+            </div>
           </div>
         </div>
       </section>

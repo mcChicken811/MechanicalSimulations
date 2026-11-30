@@ -59,7 +59,7 @@ describe('a run’s record in a project', () => {
     if (was.indeterminate) return; // (its split of redundant forces is the solver's)
     const size = Math.max(1, ...was.items.map((x) => Math.hypot(...x.F)));
     now.items.forEach((x, k) => expect(Math.hypot(x.F[0] - was.items[k].F[0], x.F[1] - was.items[k].F[1])).toBeLessThan(1e-4 * size));
-  });
+  }, 30000); // (the ring chain takes 5 s on a busy machine)
 
   it('bars broken: the frames since, of the pieces, opened with the broken design', () => {
     const { core, h } = ran(presets[0].build(), 10);

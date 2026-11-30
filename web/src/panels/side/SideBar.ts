@@ -7,6 +7,7 @@
  */
 import type { BeamAnalysis } from '../../app/BeamAnalysis';
 import type { DesignDocument } from '../../app/DesignDocument';
+import type { Follower } from '../../app/Follower';
 import type { SelectionModel } from '../../app/SelectionModel';
 import type { SimulationSession } from '../../app/SimulationSession';
 import type { Viewport } from '../../app/Viewport';
@@ -48,6 +49,7 @@ export interface SideBarApp {
   readonly dimTool: DimensionTool;
   readonly doc: DesignDocument;
   readonly duplicator: DuplicatePlacement;
+  readonly follower: Follower;
   readonly friction: FrictionSettings;
   readonly groundEd: GroundEditor;
   readonly initialTool: InitialStateTool;
@@ -262,6 +264,7 @@ export class SideBar {
   /** What is under way, in order: each its words, or null if it is not. */
   private readonly instructions: (() => string | null)[] = [
     () => (this.app.bgBlock.bgEditor.active ? 'Editing the background: drag an image to move it, its corner to resize it; set how far away each is in the panel (farther moves slower as the view pans). Right-drag to pan, Esc or Done when finished.' : null),
+    () => (this.app.follower.picking ? 'Click what the view should follow during a run: a bar, rack, gear, wheel or propeller, which it turns with; or empty space for the whole mechanism. Esc to leave it as it was.' : null),
     () => this.runningWords(),
     () => this.initialStateWords(),
     () => this.copyWords(),

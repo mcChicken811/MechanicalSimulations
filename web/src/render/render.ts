@@ -20,7 +20,8 @@ import { toothPhases, drawHousing, drawGears } from './parts/gear';
 import { drawBar, drawBeamShade, barPath } from './parts/bar';
 import { drawSpring, zigzag } from './parts/spring';
 import { drawRail, drawJoint, drawRailPreview } from './parts/joint';
-import { drawGrid, drawGroundLine, drawTrail, drawGrab, drawBox, drawGhost, drawForceArrows } from './overlays';
+import { drawTurned } from './turned';
+import { drawGrid, drawScaleBar, drawGroundLine, drawTrail, drawGrab, drawBox, drawGhost, drawForceArrows } from './overlays';
 
 export { gridStep } from './overlays';
 export { stressColor } from './parts/bar';
@@ -34,12 +35,23 @@ export interface View {
   scale: number; // pixels per metre
   ox: number; // screen position of the world origin
   oy: number;
+  /** How far the world is turned on the screen, anticlockwise (rad; absent or 0: upright). */
+  rot?: number;
 }
 
 export type Vec = [number, number];
 
-export const toScreen = (v: View, [x, y]: Vec): Vec => [v.ox + x * v.scale, v.oy - y * v.scale];
-export const toWorld = (v: View, [sx, sy]: Vec): Vec => [(sx - v.ox) / v.scale, (v.oy - sy) / v.scale];
+/** A vector turned anticlockwise by a. */
+const turn = ([x, y]: Vec, a: number): Vec => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)];
+
+export function toScreen(v: View, p: Vec): Vec {
+  const [x, y] = v.rot ? turn(p, v.rot) : p;
+  return [v.ox + x * v.scale, v.oy - y * v.scale];
+}
+export function toWorld(v: View, [sx, sy]: Vec): Vec {
+  const p: Vec = [(sx - v.ox) / v.scale, (v.oy - sy) / v.scale];
+  return v.rot ? turn(p, -v.rot) : p;
+}
 
 export type Selection = { kind: 'point'; id: number } | { kind: 'link'; id: number } | { kind: 'spring'; id: number } | { kind: 'gear'; id: number } | { kind: 'lever'; id: number } | { kind: 'pid'; id: number } | { kind: 'chip'; id: number } | { kind: 'wire'; id: number }; // a lever's and a PID controller's id is its motor's gear
 
@@ -111,8 +123,8 @@ export interface Scene {
   clear?: boolean;
   /** Where the scale bar goes: bottom right (the default), bottom left, or none. */
   scaleBar?: 'right' | 'left' | 'none';
-  /** Recent path of the selected joint, a ring buffer of world positions (oldest at `start`). */
-  trail?: { xs: Float64Array; ys: Float64Array; start: number; n: number } | null;
+  /** Recent path of the selected joint, a ring buffer of positions (oldest at `start`): in the world, or in a body's frame `at` (its origin and turn). */
+  trail?: { xs: Float64Array; ys: Float64Array; start: number; n: number; at?: { x: number; y: number; turn: number } | null } | null;
   /**
    * The machine drawn in the style of its paper (ui/inkstyle.ts): as a blueprint or in pencil,
    * every part, dimension and label (the background, grid and scale bar as they are).
@@ -195,14 +207,19 @@ function groupColor(members: DBodyRef[]): string {
 
 export function drawScene(ctx: CanvasRenderingContext2D, w: number, h: number, v: View, s: Scene) {
   const rc: RenderContext = { labels: s.labels !== false, ink: s.ink?.style ?? null, groupColors: joinColors(s.design), bends: new Map((s.bends ?? []).map((b) => [b.link, b])) };
-  drawPaper(ctx, w, h, v, s);
-  drawGrid(ctx, w, h, v, !!s.grid, s.scaleBar ?? 'right');
-  // the machine, its dimensions and labels: in the paper's style, if it has one
+  const bar = s.scaleBar ?? 'right';
   const paper = ctx;
-  const inked = s.ink ? inkedContext(ctx, s.ink) : ctx;
-  drawMachine(rc, inked, paper, w, h, v, s);
-  if (s.preview) drawPreview(inked, v, s.preview);
-  drawOverlays(rc, inked, w, h, v, s);
+  let inked = ctx;
+  drawTurned(ctx, w, h, v, (aw, ah, av, level) => {
+    drawPaper(ctx, aw, ah, av, s);
+    drawGrid(ctx, aw, ah, av, !!s.grid);
+    if (bar !== 'none') level(() => drawScaleBar(ctx, w, h, v, bar));
+    // the machine, its dimensions and labels: in the paper's style, if it has one
+    inked = s.ink ? inkedContext(ctx, s.ink) : ctx;
+    drawMachine(rc, inked, paper, aw, ah, av, s);
+    if (s.preview) drawPreview(inked, av, s.preview);
+    drawOverlays(rc, inked, aw, ah, av, s);
+  });
   if (s.cursorLabel) drawCursorLabel(inked, s.cursorLabel);
   s.overlay?.(paper, w, h, v);
 }

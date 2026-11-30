@@ -12,6 +12,7 @@ function policy(state: Partial<{ tool: ToolName; sim: boolean; replay: boolean; 
     replay: () => !!state.replay,
     pulling: () => !!state.pulling,
     placingCopy: () => !!state.copy,
+    pickingFollowed: () => false,
     editingBackground: () => !!state.bg,
     locate: {
       at: ([x]) => (x < 0 ? ({ kind: state.spring ? 'spring' : 'link', id: 1 } as Selection) : null),

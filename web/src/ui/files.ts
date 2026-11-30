@@ -23,6 +23,8 @@ export interface ProjectFile {
   view?: { ox: number; oy: number; scale: number };
   /** The background: a scene, or an image (as a data URL) and where it lies (ui/background.ts). */
   background?: unknown;
+  /** The body the view follows, when it follows one (app/Follower.ts). */
+  follow?: unknown;
   /** The graph panels: where each is and what it shows (panels/graphs/savedGraphs.ts). */
   graphs?: unknown;
   /** The inspectors pinned on the drawing: whose, and where (panels/inspector/savedPins.ts). */
