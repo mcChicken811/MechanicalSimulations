@@ -18,6 +18,7 @@ import { FolderRun, ZipRun } from '../../training/FileSource';
 import { type LiveEvent, ServerConnection, ServerRun } from '../../training/ServerSource';
 import type { EpisodeEntry, MetricRow, RunRecord, RunSource } from '../../training/RunSource';
 import { drawLearningCurve } from './LearningCurve';
+import { errorText } from '../../app/Deriver';
 import { unpackPackage } from '../../mechanics/run/package';
 import { checkEpisode } from '../../training/checkInBrowser';
 
@@ -140,22 +141,30 @@ export class TrainingPanel {
   }
 
   private onLive(e: LiveEvent) {
-    if (!this.run) return;
-    if (e.kind === 'metric') {
-      this.metrics.push(e.data as unknown as MetricRow);
-      cancelAnimationFrame(this.redraw);
-      this.redraw = requestAnimationFrame(() => {
-        const c = this.el.querySelector<HTMLCanvasElement>('#tp-curve');
-        if (c) drawLearningCurve(c, this.metrics);
-      });
-    } else if (e.kind === 'status' && typeof e.data.status === 'string' && e.data.status !== this.run.status) {
-      this.run.status = e.data.status;
-      this.reloadLive(); // the end of a run brings its last checkpoint and evaluation
-    } else if (e.kind === 'episode' || e.kind === 'checkpoint') {
+    if (this.run) this.live[e.kind]?.(e);
+  }
+
+  /** What each kind of live event does: a metric grows the curve; a new status, an episode or a checkpoint reads the run again (the end of a run brings its last checkpoint and evaluation); an error is told. */
+  private readonly live: Partial<Record<LiveEvent['kind'], (e: LiveEvent) => void>> = {
+    metric: (e) => this.addMetric(e.data as unknown as MetricRow),
+    status: (e) => {
+      if (typeof e.data.status !== 'string' || e.data.status === this.run!.status) return;
+      this.run!.status = e.data.status;
       this.reloadLive();
-    } else if (e.kind === 'error') {
-      this.app.messages.notify(`The training run stopped with an error: ${String(e.data.message)}`);
-    }
+    },
+    episode: () => this.reloadLive(),
+    checkpoint: () => this.reloadLive(),
+    error: (e) => this.app.messages.notify(`The training run stopped with an error: ${String(e.data.message)}`),
+  };
+
+  /** A metric added to the curve, redrawn at the next frame. */
+  private addMetric(m: MetricRow) {
+    this.metrics.push(m);
+    cancelAnimationFrame(this.redraw);
+    this.redraw = requestAnimationFrame(() => {
+      const c = this.el.querySelector<HTMLCanvasElement>('#tp-curve');
+      if (c) drawLearningCurve(c, this.metrics);
+    });
   }
 
   async openFolder() {
@@ -179,6 +188,17 @@ export class TrainingPanel {
       this.app.sfx('select');
     } catch (e) {
       this.app.messages.notify(`That is not a training run that can be opened: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  /** Stop, pause or resume the server's run; its new status shown, or what went wrong. */
+  private async control(what: 'stop' | 'pause' | 'resume') {
+    const src = this.source as ServerRun;
+    try {
+      this.run!.status = (await src.server.control(src.id, what)).status;
+      this.render();
+    } catch (e) {
+      this.app.messages.notify(`The server could not ${what} the run: ${errorText(e)}`);
     }
   }
 
@@ -248,18 +268,7 @@ export class TrainingPanel {
     drawLearningCurve(this.el.querySelector<HTMLCanvasElement>('#tp-curve')!, this.metrics);
     this.el.querySelector('#tp-close')!.addEventListener('click', () => this.close());
     this.el.querySelector('#tp-reload')!.addEventListener('click', () => void this.reload());
-    this.el.querySelectorAll<HTMLButtonElement>('[data-control]').forEach((b) =>
-      b.addEventListener('click', async () => {
-        const src = this.source as ServerRun;
-        try {
-          const s = await src.server.control(src.id, b.dataset.control as 'stop' | 'pause' | 'resume');
-          this.run!.status = s.status;
-          this.render();
-        } catch (e) {
-          this.app.messages.notify(`The server could not ${b.dataset.control} the run: ${e instanceof Error ? e.message : String(e)}`);
-        }
-      }),
-    );
+    this.el.querySelectorAll<HTMLButtonElement>('[data-control]').forEach((b) => b.addEventListener('click', () => void this.control(b.dataset.control as 'stop' | 'pause' | 'resume')));
     this.el.querySelectorAll<HTMLButtonElement>('[data-policy]').forEach((b) =>
       b.addEventListener('click', () => {
         this.close();

@@ -95,6 +95,20 @@ function graphCursor(g: GraphState, zone: 'plot' | 'y' | 'x' | null) {
   return zone === 'x' && !g.beam ? 'ew-resize' : 'cross';
 }
 
+/** The place along a bar (m from its end A, of `len`) under the mouse at x over its diagram; null if not over it. */
+export function placeAlong(lay: GraphLayout | null, x: number | null, len: number): number | null {
+  if (!lay || x === null || x < lay.L || x > lay.W - lay.R) return null;
+  return ((x - lay.L) / (lay.W - lay.L - lay.R)) * len;
+}
+
+/** Which part of a graph laid out as `l` a point is over: the value axis left of the plot, the time axis below it, or the plot. */
+export function zoneOf(l: GraphLayout, x: number, y: number): 'plot' | 'y' | 'x' | null {
+  const across = x >= l.L && x <= l.W - l.R;
+  const down = y >= l.T && y <= l.H - l.B;
+  if (down) return x < l.L ? 'y' : across ? 'plot' : null;
+  return y > l.H - l.B && across ? 'x' : null;
+}
+
 /** A quantity's latest value as the readout shows it. */
 const nowText = (x: { m: Measure; vals: number[] }) => (x.vals.length ? `${(x.m.fmt ?? fmt3)(x.vals[x.vals.length - 1])}${x.m.unit ? ` ${x.m.unit}` : ''}` : '');
 
@@ -351,10 +365,7 @@ export class GraphPanel {
   zone(x: number, y: number): 'plot' | 'y' | 'x' | null {
     const l = this.current?.layout;
     if (!l) return null;
-    const [across, down] = [x >= l.L && x <= l.W - l.R, y >= l.T && y <= l.H - l.B];
-    if (x < l.L && down) return 'y';
-    if (y > l.H - l.B && across) return 'x';
-    return across && down ? 'plot' : null;
+    return zoneOf(l, x, y);
   }
 
   /** Show the window ending at `end` (seconds), or follow the latest time if that reaches it. */
@@ -444,20 +455,21 @@ export class GraphPanel {
     const d = this.app.beamNow(bm.link);
     const l = this.app.design.links.find((x) => x.id === bm.link);
     const nowEl = this.el.querySelector('.g-now')!;
-    if (!d || !l) {
-      nowEl.textContent = '';
-      g.layout = null;
-      bm.hoverS = null;
-      this.canvas.getContext('2d')!.clearRect(0, 0, this.canvas.width, this.canvas.height);
-      return;
-    }
+    if (!d || !l) return this.clearBeam(g, bm);
     const vals = d[bm.q];
     for (const v of vals) if (Number.isFinite(v)) [bm.lo, bm.hi] = [Math.min(bm.lo, v), Math.max(bm.hi, v)];
     const pk = peak(vals);
     nowEl.textContent = `peak ${fmt3(pk.v)} ${g.m.unit}`;
     g.layout = this.app.plotter.drawBeam(this.canvas, d, vals, g.m.unit, g.view, bm, this.app.beamScale(), g.hoverX, [pointLabel(l.a), pointLabel(l.b)]);
-    const lay = g.layout;
-    bm.hoverS = lay && g.hoverX !== null && g.hoverX >= lay.L && g.hoverX <= lay.W - lay.R ? ((g.hoverX - lay.L) / (lay.W - lay.L - lay.R)) * d.L : null;
+    bm.hoverS = placeAlong(g.layout, g.hoverX, d.L);
+  }
+
+  /** A bar's diagram with nothing to show (the bar gone, or no forces worked out): cleared. */
+  private clearBeam(g: GraphState, bm: NonNullable<GraphState['beam']>) {
+    this.el.querySelector('.g-now')!.textContent = '';
+    g.layout = null;
+    bm.hoverS = null;
+    this.canvas.getContext('2d')!.clearRect(0, 0, this.canvas.width, this.canvas.height);
   }
 
   /**

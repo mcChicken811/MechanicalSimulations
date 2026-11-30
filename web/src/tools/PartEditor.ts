@@ -91,7 +91,14 @@ export class PartEditor {
     if (!p) return;
     p.x += dx;
     p.y += dy;
-    for (const g of this.app.doc.design.gears) if (g.center === id) for (const q of this.app.doc.design.points) if (q.gear === g.id) this.moveJoint(q.id, dx, dy, seen);
+    for (const q of this.pinnedAround(id)) this.moveJoint(q, dx, dy, seen);
+  }
+
+  /** The joints pinned on gears centred at joint `id`. */
+  private pinnedAround(id: number): number[] {
+    const d = this.app.doc.design;
+    const gears = new Set(d.gears.filter((g) => g.center === id).map((g) => g.id));
+    return d.points.filter((q) => q.gear !== undefined && gears.has(q.gear)).map((q) => q.id);
   }
 
   /** Delete a gear: its meshes go too, and the joints pinned on it become ordinary joints. */

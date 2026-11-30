@@ -483,15 +483,18 @@ export class Inspector {
       return;
     }
     const s = new StateAt(this.app.session.sim.sys, this.app.session.sim.q, this.app.session.sim.qd);
-    for (const m of this.measureView.measures) {
-      const el = this.app.inspectorEl.querySelector(`#${CSS.escape(`m-${m.key}`)}`);
-      const unitEl = el?.nextElementSibling;
-      if (!el || !unitEl) continue;
-      const v = m.value(s);
-      const { num, unit } = m.fmt ? { num: m.fmt(v), unit: m.unit } : engineering(v, m.unit);
-      if (el.textContent !== num) el.textContent = num;
-      if (unitEl.textContent !== unit) unitEl.textContent = unit;
-    }
+    for (const m of this.measureView.measures) this.showValue(m, s);
+  }
+
+  /** A quantity's value now in its row (its own format, else engineering units), written only if it changed. */
+  private showValue(m: Measure, s: StateAt) {
+    const el = this.app.inspectorEl.querySelector(`#${CSS.escape(`m-${m.key}`)}`);
+    const unitEl = el?.nextElementSibling;
+    if (!el || !unitEl) return;
+    const v = m.value(s);
+    const { num, unit } = m.fmt ? { num: m.fmt(v), unit: m.unit } : engineering(v, m.unit);
+    if (el.textContent !== num) el.textContent = num;
+    if (unitEl.textContent !== unit) unitEl.textContent = unit;
   }
 
   renderPanel() {

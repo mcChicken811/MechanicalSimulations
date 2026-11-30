@@ -34,6 +34,13 @@ export interface ScrubHooks {
   end?: (changed: boolean) => void;
 }
 
+/** The number box a press is on, if it can be dragged: enabled, with an id, a left press, not being typed in. */
+function scrubbable(e: PointerEvent): HTMLInputElement | null {
+  const el = e.target;
+  if (!(el instanceof HTMLInputElement) || el.type !== 'number' || el.disabled || !el.id) return null;
+  return document.activeElement === el || e.button !== 0 ? null : el; // typing in it: leave the text alone
+}
+
 /** The precision (decimal places) and change per pixel for the modifiers held. */
 function mode(e: { altKey: boolean; shiftKey: boolean }, integer: boolean): { digits: number; perPx: number } {
   if (integer) return { digits: 0, perPx: e.shiftKey ? 1 : e.altKey ? 0.01 : 0.1 };
@@ -67,9 +74,8 @@ export function enableScrubbing(root: HTMLElement, hooks: ScrubHooks = {}) {
   };
 
   root.addEventListener('pointerdown', (e) => {
-    const el = e.target as HTMLElement;
-    if (!(el instanceof HTMLInputElement) || el.type !== 'number' || el.disabled || !el.id) return;
-    if (document.activeElement === el || e.button !== 0) return; // typing in it: leave the text alone
+    const el = scrubbable(e);
+    if (!el) return;
     e.preventDefault(); // no focus, no spinner: decide on release whether it was a click
     const step = parseFloat(el.step);
     s = {

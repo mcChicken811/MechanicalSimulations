@@ -219,7 +219,7 @@ Sizes are lines of code.
 | `BeamAnalysis.ts` | 322 | Internal forces and deflection along a bar, bars drawn bent, the beam colouring and its controls |
 | `Viewport.ts` | 119 | The view's scale and origin, the window's size, fitting (or fitting what a mechanism can reach) and following |
 | `SelectionModel.ts` | 35 | The selected part, the hover, the parts chosen together, the clipboard |
-| `JointTrail.ts` | 66 | The selected joint's path while it runs |
+| `JointTrail.ts` | 73 | The selected joint's path while it runs |
 | `FrameLoop.ts` | 320 | The frame loop and the scene it draws |
 | `FrameClock.ts` | 95 | The time each frame stands for: whole refresh periods, locked to the clock |
 
@@ -236,16 +236,16 @@ Sizes are lines of code.
 | `DrawTool.ts` | 257 | Drawing bars, racks, springs, gears, wheels and propellers, snapping into mesh |
 | `JoinTool.ts` | 62 | Joining two bodies into one, or separating them |
 | `ConstrainTool.ts` | 207 | The Pin and Slider tools in steps, and Free joint |
-| `DimensionTool.ts` | 160 | Showing and dragging dimensions, and their decimals |
+| `DimensionTool.ts` | 168 | Showing and dragging dimensions, and their decimals |
 | `InitialStateTool.ts` | 338 | Setting the initial pose and rates through the equations of motion |
 | `PartTools.ts` | 152 | The one-click tools: delete, mass, motor, lever, PID, lock gear, free (a chip-driven motor takes no lever or controller) |
 | `RunTool.ts` | 124 | Pulling parts and choosing what to measure while it runs or is paused (a replay: measured, not pulled); a chip clicked is selected (its console and ROS graph) |
 | `DuplicatePlacement.ts` | 84 | A copy (duplicate or import) following the mouse until placed |
 | `PidControllers.ts` | 160 | Choosing a controller's sensor; the live text the inspector shows (the specs the simulator runs are `mechanics/run/controllerSpecs`) |
 | `ChipTool.ts` | 56 | Putting a chip on the body clicked (a bar, gear, wheel, propeller, motor housing) or on the ground |
-| `WireTool.ts` | 193 | Running wires from a chip to a motor, a PID controller or a part to sense; one driver per motor and per controller |
+| `WireTool.ts` | 201 | Running wires from a chip to a motor, a PID controller or a part to sense; one driver per motor and per controller |
 | `PartLocator.ts` | 312 | Where parts are now (and the pose chips are placed at), and hit testing, chips and wires included |
-| `PartEditor.ts` | 274 | Edits the tools share: joints, removing parts, rack meshes, joins, copy, paste, delete, masses |
+| `PartEditor.ts` | 281 | Edits the tools share: joints, removing parts, rack meshes, joins, copy, paste, delete, masses |
 | `Snapper.ts` | 60 | Grid mode (Alt / Option) and snapping |
 | `GroundEditor.ts` | 223 | The ground's waypoints and block, and the contact settings it gives the run |
 
@@ -253,14 +253,14 @@ Sizes are lines of code.
 
 | Module | Lines | Role |
 |---|---:|---|
-| `inspector/Inspector.ts` | 556 | Which section shows; a lever's, PID controller's and propeller's inspector; the measurements while it runs |
+| `inspector/Inspector.ts` | 559 | Which section shows; a lever's, PID controller's and propeller's inspector; the measurements while it runs |
 | `inspector/JointSection.ts`, `BarSection.ts`, `SpringSection.ts`, `GearSection.ts`, `GroundSection.ts`, `GroupSection.ts`, `ChipSection.ts`, `WireSection.ts` | 38–223 | A section of the inspector per kind of part (a chip's with its program: new, upload, download, files, parameters, its ROS graph while it runs, console; and its wires; a wire's with its name and length) |
 | `inspector/rosGraph.ts` | 173 | A chip's ROS graph as SVG, as `rqt_graph` draws one: nodes as ovals, topics as boxes, arrows publisher → topic → subscriber; in layers top to bottom (what comes in, each node below what it reads, the commands last; cycles allowed), each layer ordered to cross less and wrapped to the width; each wire's topic with what it comes from or goes to, a snapped one broken, an unused one faint |
 | `program/BlockEditorView.ts` | 76 | The block editor (Blockly, `zelos`): the toolbox, the chip's wires in its dropdowns, the page's colours, the failed block marked |
 | `program/ProgramWindows.ts`, `program/ProgramWindow.ts` | 145, 256 | The chips' program windows, one per chip, in the drawing: each window's corner a point of the world, placed every frame as the view moves (its size in pixels), with a pointer to its chip; dragged by its title bar, resized from its corner, collapsed to its program's name (then scaled with the zoom, its normal size under the mouse); edits committed (one undo step) on Ctrl/⌘+S, on leaving it and on closing; the line or block where the program stopped; following undo |
 | `program/ProgramEditor.ts`, `program/CodeEditorView.ts` | 25, 103 | `ProgramEditor`, what a program window holds (named so as not to clash with CodeMirror's `EditorView`); the Python editor (CodeMirror 6): highlighting, Tab taking a suggestion or indenting by four spaces, long lines scrolled sideways, suggestions at once and on the page (not cut off by the window), the chip's topics completed in strings (and its own completions of fields and methods until Jedi is ready), the error's line marked |
 | `program/pythonHelp.ts` | 198 | Jedi's help in the code editor, as VS Code gives it: completions with their docs beside the list; signature help on `(` and `,` (above the line, the parameter being typed in bold with its description, following the cursor through the call; Esc, leaving the call or the editor closes it; Ctrl/⌘+Shift+Space opens it); hover (300 ms) |
-| `graphs/GraphPanel.ts` | 484 | The graph panel: its state, lazy loading, mouse and placement |
+| `graphs/GraphPanel.ts` | 496 | The graph panel: its state, lazy loading, mouse and placement |
 | `graphs/Plotter.ts` | 477 | Drawing a time graph, a phase plot or a beam diagram on a canvas, each from steps (axes, the curve, the cursor and its tooltip; a phase plot's 2D axes or turnable box, its fading path) |
 | `graphs/plotting.ts` | 181 | What graphs are drawn from: a plot box and its scales, gridlines with labelled ticks, a range fitted to the data, a line through points with holes, the cursor and its tooltip |
 | `side/SideBar.ts` | 319 | The top block, tool buttons, foldable blocks, the equations panel's fold, sliding panels, the message bar's instruction; keeps the run strip current |
@@ -381,7 +381,7 @@ Sizes are lines of code.
 | `training/ServerSource.ts` | 133 | The training server the app was opened from (`ServerConnection`): runs listed, started, controlled, followed live over a WebSocket; `ServerRun`, a run's files fetched as a folder's are read |
 | `training/TrainingSpec.ts` | 123 | The training spec as the app writes it; parts by name, value shaping for rewards, a spec to start from for a chip, the checks made before sending |
 | `training/checkInBrowser.ts` | 56 | Check in browser: a checkpoint's policy run in the app from a recorded episode's start, and how far the two runs part |
-| `panels/training/TrainingPanel.ts` | 278 | The Training panel: the run in brief, its learning curve (growing live on the server), its episodes to replay or check, its checkpoints to load onto the chip; on the server, the runs list, starting a run, Stop, Pause and Resume; the Training block's buttons |
+| `panels/training/TrainingPanel.ts` | 287 | The Training panel: the run in brief, its learning curve (growing live on the server), its episodes to replay or check, its checkpoints to load onto the chip; on the server, the runs list, starting a run, Stop, Pause and Resume; the Training block's buttons |
 | `panels/training/SpecEditor.ts` | 295 | The spec editor: observations, commands, reward terms and endings (templates or expressions), episodes, variation, engine, algorithm and network, in forms; started on the server or saved |
 | `panels/training/specForm.ts` | 250 | The spec editor's form: reward terms and endings read from a spec's expressions (templates in order, else custom), each section's HTML (`SpecForm`), and a setter per plain control |
 | `panels/training/LearningCurve.ts` | 127 | The learning curve on a canvas: training returns by step, evaluations as dots |
@@ -492,7 +492,7 @@ Test helpers live in `web/src/testing/` (left out of coverage): `canvas.ts`, a c
 | `ui/measure.test.ts` | 53 | Engineering units: prefixes, rounding, fixed width |
 | `ui/hideTiming.test.ts` | 88 | The best delay for given away times; learning, bounds, memory, the cap |
 | `ui/eomLatex.test.ts` | 33 | Typesetting |
-| `e2e/smoke.spec.ts` | 1,009 | The built page in Chromium (above), with Pyodide served from `node_modules` in place of the CDN |
+| `e2e/smoke.spec.ts` | 1,021 | The built page in Chromium (above), with Pyodide served from `node_modules` in place of the CDN |
 | `mechanics/derive.examples.test.ts` | 78 | Every example derives: sizes, a symmetric mass matrix with no negative inertia, the drawing satisfying every constraint; progress reported in order; joints riding on gears and housings, groups without a bar |
 | `mechanics/initial.test.ts` | 73 | Setting the initial state: material points on joints, bars and gears; pulling a four-bar's crank with the loop kept closed; rates set by the mouse |
 | `mechanics/model.test.ts` | 46 | What a chip is wired to; what a sensor measures and its names; a waypoint's share of the ground's height |
@@ -508,10 +508,12 @@ Test helpers live in `web/src/testing/` (left out of coverage): `canvas.ts`, a c
 | `programs/worker/ChipWorkerCore.test.ts` | 65 | The network taken away from a scope and its prototypes and given back; loading, ticks and resets; failures answered |
 | `programs/language/AssistWorkerCore.test.ts` | 26 | Jedi started once, a program's packages fetched, requests answered or refused before it starts |
 | `training/TrainingSpec.test.ts` | 46 | Reward shapes, the default spec, the spec's problems in order, parts named as the trainer names them |
-| `e2e/leftovers.spec.ts` | 163 | What the other browser tests leave out: a chip's Python program uploaded with parameters, files attached and removed, downloaded, its wires renamed, a policy's files asked for; deflection settings, lightning with thunder, a waypoint added and edited; an initial state on a rail with stops, everything deleted, a bar pulled as it breaks; the right-click list by mouse |
+| `e2e/leftovers.spec.ts` | 246 | What the other browser tests leave out: a chip's Python program uploaded with parameters, files attached and removed, downloaded, its wires renamed, a policy's files asked for; deflection settings, lightning with thunder, a waypoint added and edited; an initial state on a rail with stops, everything deleted, a bar pulled as it breaks; the right-click list by mouse |
 | `e2e/files.spec.ts` | 172 | Files and the gallery in the browser: a project saved and loaded back, designs loaded, imported and refused, a package exported; the gallery's projects saved, opened (asked about unsaved changes), updated, renamed, imported and deleted; the background editor with images |
 | `e2e/panels.spec.ts` | 159 | Settings kept in the browser read back (good and odd ones); number boxes dragged; levers dragged and centred; a PID controller's sensor picked; deleting a gear with its lever and controller; the right-click list by keyboard and its sliders; the beam colouring; panning |
 | `e2e/graphs.spec.ts` | 92 | The graph's mouse in the browser: the wheel, drags and double clicks on each axis and the plot, enlarged, phase plots built, turned and taken apart, a bar's diagram, while running; every energy figure on the status bar |
+| `panels/graphs/GraphPanel.test.ts` | 15 | Which part of a graph a point is over; the place along a bar under the mouse |
+| `ui/palette.test.ts` | 51 | The right-click list's rows: hovered, clicked (not on their own control); a row's slider and number box moved, set with Enter, up and down from a slider, Esc |
 | `panels/side/ProjectFiles.test.ts` | 25 | A project's settings put back on the side panel as if by hand (events only for those that change; the wrong kind of value, settings kept elsewhere and controls elsewhere left alone); its beam colouring |
 | `panels/training/LearningCurve.test.ts` | 29 | A training run's curve: no metrics, the returns as a line and evaluations as dots (not a number: none), steps shortened, the legend; a flat curve |
 | `panels/side/validBackground.test.ts` | 118 | A background made safe: scenes, strength and animation checked, good layers kept and bad ones dropped, the drawing style by paper, the earlier single image |

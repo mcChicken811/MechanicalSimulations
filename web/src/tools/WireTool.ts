@@ -156,16 +156,24 @@ export class WireTool {
    * motor), null if it is not refused.
    */
   private refusal(end: DWireEnd, from: number, what: string): string | null {
+    return end.kind === 'sensor' ? this.sensedTwice(end, from, what) : this.driverRefusal(end);
+  }
+
+  /** A part the chip senses already: refused, saying so. */
+  private sensedTwice(end: Extract<DWireEnd, { kind: 'sensor' }>, from: number, what: string): string | null {
+    const same = (x: DWire) => x.chip === from && x.to.kind === 'sensor' && x.to.body.kind === end.body.kind && x.to.body.id === end.body.id;
+    return (this.app.doc.design.wires ?? []).some(same) ? `Chip ${chipLabel(from)} already senses ${what}.` : null;
+  }
+
+  /** A motor or controller: refused if there is no motor (no words), a motor with a controller (wired through it), or one another chip drives already. */
+  private driverRefusal(end: Exclude<DWireEnd, { kind: 'sensor' }>): string | null {
     const d = this.app.doc.design;
-    if (end.kind === 'sensor') {
-      const twice = (d.wires ?? []).some((x) => x.chip === from && x.to.kind === 'sensor' && x.to.body.kind === end.body.kind && x.to.body.id === end.body.id);
-      return twice ? `Chip ${chipLabel(from)} already senses ${what}.` : null;
-    }
     const g = d.gears.find((x) => x.id === end.gear);
     if (!g?.motor) return '';
-    if (end.kind === 'motor' && g.motor.pid) return `Motor M${gearLabel(g.id)} has a PID controller: wire the chip to the controller, to set its target.`;
-    const other = end.kind === 'motor' ? chipDriving(d, g.id) : chipSettingPid(d, g.id);
-    return other ? `Chip ${chipLabel(other.id)} already ${end.kind === 'motor' ? 'drives this motor' : "sets this controller's target"}.` : null;
+    const motor = end.kind === 'motor';
+    if (motor && g.motor.pid) return `Motor M${gearLabel(g.id)} has a PID controller: wire the chip to the controller, to set its target.`;
+    const other = motor ? chipDriving(d, g.id) : chipSettingPid(d, g.id);
+    return other ? `Chip ${chipLabel(other.id)} already ${motor ? 'drives this motor' : "sets this controller's target"}.` : null;
   }
 
   /** A chip's wire takes a lever's place: the motor's (driving it) or its controller's (setting its target); what it replaced. */

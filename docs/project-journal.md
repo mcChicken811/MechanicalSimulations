@@ -372,6 +372,12 @@ Each bug with its symptom, its cause and the fix.
 
 ### Saturday 29 November: chips and training
 
+**20:15 · Every function at a CRAP score of 10 or under** → [docs/crap-exceptions.md](crap-exceptions.md)
+- The last ones: a wire's refusal, a measure's row, a joint's trail, moving a joint with what is pinned round it, a dimension's place, a number box's press, a graph's zones and a bar's place under the mouse, and the Training panel's live events (a table of handlers) and run controls, each split; `GraphPanel.test.ts` and `palette.test.ts` added; the browser tests reach a PID controller's box with the Lever tool, a sensor on a gear, its live line, rain and snow in WebGL, the ground's sliders, an initial state chosen from its menu on a rail with stops, deleting springs with the rest, a training run paused and resumed (waiting up to 30 s for it to start under load) and an evaluation checked in the browser.
+- `npm run crap`: 0 of the app's 5,243 functions above 10, 94 % of statements run; the Python's none either. No exceptions were needed ([crap-exceptions.md](crap-exceptions.md)).
+- Seen once in a full parallel run and not again (the next full run, and each alone, passed): the ROS graph and replay tests timing out while the live training test trained alongside.
+- Tests: 468 unit, 102 in the browser, 123 Python.
+
 **19:55 · The live training test measured too; every inspector control on the part as it was; the stragglers tested**
 - The live training test (a run on the local Python server, followed live) now loads the coverage build when `npm run crap` measures: the page's own files are served from it by Playwright, the server's API left as it is. Chromium's local network checks then took the page for another site's and blocked the run's live WebSocket (the run started but never finished on the page), so those checks are off in the browser while coverage is measured (`playwright.config.ts`).
 - `e2e/inspector.spec.ts` opened each example once and worked every control in turn, so an early one (Free, the motor off, a rack) changed the part and later ones were never reached (a rail's angle, a lever's settings); while editing, the example is now opened again before each control.

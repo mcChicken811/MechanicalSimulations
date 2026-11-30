@@ -643,7 +643,19 @@ test('training on the local server, followed live, and its policy on the chip', 
     await chooser.setFiles(specPath);
     await page.locator('#se-start').click();
     await expect(page.locator('#training-panel')).toContainText('Training run Pendulum-to-swing-up', { timeout: 30_000 });
+    // paused and resumed while it trains (if it has not finished already)
+    const pause = page.locator('#training-panel [data-control="pause"]');
+    if (await pause.waitFor({ timeout: 30_000 }).then(() => true, () => false)) {
+      await pause.click().catch(() => undefined);
+      await page.locator('#training-panel [data-control="resume"]').click({ timeout: 5_000 }).catch(() => undefined);
+    }
     await expect(page.locator('#training-panel h4')).toContainText('(finished)', { timeout: 120_000 }); // followed live to its end
+    // an evaluation episode checked in the browser against its record
+    const check = page.locator('#training-panel [data-check]').first();
+    if (await check.count()) {
+      await check.click();
+      await expect(page.locator('#hint')).toContainText(/Checked|could not be checked/, { timeout: 60_000 });
+    }
     await expect(page.locator('[data-policy="best"]')).toBeVisible();
     // the side bar slid off the left edge while the run trained: the mouse at that edge brings it back
     await page.mouse.move(2, 120);

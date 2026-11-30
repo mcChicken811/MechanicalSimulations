@@ -117,23 +117,31 @@ export class DimensionTool {
 
   /** A dimension through w: a length's line offset from its part, a radius's angle and text distance, a position's label. */
   private moveTo(d: DDimension, w: Vec) {
-    const design = this.app.doc.design;
-    if (d.kind === 'link' || d.kind === 'spring') {
-      const seg = (d.kind === 'link' ? design.links : design.springs).find((x) => x.id === d.id);
-      if (!seg) return;
-      const [pa, pb] = [this.app.locate.pos(seg.a), this.app.locate.pos(seg.b)];
-      const n = dimNormal(pa, pb);
-      d.offset = +((w[0] - pa[0]) * n[0] + (w[1] - pa[1]) * n[1]).toFixed(5);
-    } else if (d.kind === 'gear') {
-      const g = design.gears.find((x) => x.id === d.id);
-      if (!g) return;
-      const c = this.app.locate.pos(g.center);
-      d.angle = +Math.atan2(w[1] - c[1], w[0] - c[0]).toFixed(5);
-      d.dist = +Math.hypot(w[0] - c[0], w[1] - c[1]).toFixed(5);
-    } else {
+    if (d.kind === 'link' || d.kind === 'spring') this.moveLength(d, w);
+    else if (d.kind === 'gear') this.moveRadius(d, w);
+    else {
       const p = this.app.locate.pos(d.id);
       [d.dx, d.dy] = [+(w[0] - p[0]).toFixed(5), +(w[1] - p[1]).toFixed(5)];
     }
+  }
+
+  /** A length's line through w: its offset from the bar or spring, square to it. */
+  private moveLength(d: DDimension, w: Vec) {
+    const design = this.app.doc.design;
+    const seg = (d.kind === 'link' ? design.links : design.springs).find((x) => x.id === d.id);
+    if (!seg) return;
+    const [pa, pb] = [this.app.locate.pos(seg.a), this.app.locate.pos(seg.b)];
+    const n = dimNormal(pa, pb);
+    d.offset = +((w[0] - pa[0]) * n[0] + (w[1] - pa[1]) * n[1]).toFixed(5);
+  }
+
+  /** A radius's text at w: its angle and distance from the gear's centre. */
+  private moveRadius(d: DDimension, w: Vec) {
+    const g = this.app.doc.design.gears.find((x) => x.id === d.id);
+    if (!g) return;
+    const c = this.app.locate.pos(g.center);
+    d.angle = +Math.atan2(w[1] - c[1], w[0] - c[0]).toFixed(5);
+    d.dist = +Math.hypot(w[0] - c[0], w[1] - c[1]).toFixed(5);
   }
 
   /** Let go: a click (no drag) shows or hides the pressed part's dimension. */

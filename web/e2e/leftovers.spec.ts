@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { Buffer } from 'node:buffer';
+import { pidGeometry } from '../src/render/parts/controls';
 import { barMid, expect, lab, open, test } from './lab';
 
 /** What the other tests leave out: a chip's program files and parameters, deflection settings, lightning, waypoints, initial states on rails with stops, deleting a selection, the right-click list's mouse, renaming wires. */
@@ -84,6 +85,7 @@ test('deflection settings, lightning with its thunder, a waypoint added by doubl
     return l.toScreen([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
   });
   await page.mouse.dblclick(...at);
+  for (const [sel, v] of [['#ground-e', '0.4'], ['#ground-mu', '0.7']] as const) await setField(page, sel, v); // the ground's restitution and friction
   for (const sel of ['#i-gx', '#i-gy']) if (await page.locator(sel).count()) await setField(page, sel, '0.5');
   if (await page.locator('#i-gx').count()) await setField(page, '#i-gx', 'x');
   expect(errors).toEqual([]);
@@ -96,12 +98,16 @@ test('the initial state set on a joint on a rail with stops; everything chosen a
     const p = (l.design.points as { id: number; x: number; y: number; slide?: unknown }[]).find((x) => x.slide)!;
     return l.toScreen([p.x, p.y]);
   });
-  await page.keyboard.press('i'); // the initial state tool
+  await press(page, '[data-tool="initial"]');
   await page.mouse.click(...bead);
+  // the menu of what to set there: a position
+  await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.sm-title')].find((t) => t.offsetParent)?.parentElement?.querySelector<HTMLElement>('[data-k][data-rate="0"]')?.click());
   await page.mouse.move(bead[0] + 30, bead[1] + 10, { steps: 3 });
   await page.mouse.click(bead[0] + 30, bead[1] + 10);
   await page.keyboard.press('Escape');
-  // everything chosen together and deleted
+  // everything chosen together and deleted (springs too)
+  await press(page, '[data-tool="select"]');
+  await example(page, 'Spring-loaded four-bar');
   await page.mouse.move(700, 450);
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.press('Delete');
@@ -118,11 +124,19 @@ test('the initial state set on a joint on a rail with stops; everything chosen a
       el.dispatchEvent(new Event('change', { bubbles: true }));
     }
   });
-  const mid = await barMid(page, 0);
-  await page.mouse.move(mid[0] + 60, mid[1]);
-  await page.mouse.down();
+  await page.mouse.move(700, 450);
   await page.keyboard.press('Space');
-  await page.mouse.move(mid[0] + 60, mid[1] + 80, { steps: 10 });
+  await page.waitForTimeout(60);
+  await page.keyboard.press('Space'); // paused: a press on the bar sets up a pull
+  const mid = await page.evaluate(() => {
+    const l = (window as unknown as { linkageLab: { drawn: Map<number, [number, number]>; toScreen: (v: [number, number]) => [number, number] } }).linkageLab;
+    const [p, q] = [l.drawn.get(0)!, l.drawn.get(1)!];
+    return l.toScreen([p[0] + (q[0] - p[0]) * 0.75, p[1] + (q[1] - p[1]) * 0.75]);
+  });
+  await page.mouse.move(...mid);
+  await page.mouse.down();
+  await page.keyboard.press('Space'); // let it act, held
+  await page.mouse.move(mid[0] + 20, mid[1] + 120, { steps: 10 });
   await page.waitForTimeout(800);
   await page.mouse.up();
   await page.keyboard.press('Space');
@@ -158,6 +172,75 @@ test('the right-click list by mouse: rows hovered and clicked, a number box work
     await num.fill('2');
     await num.press('Enter');
   }
+  await page.keyboard.press('Escape');
+  expect(errors).toEqual([]);
+});
+
+test('a PID controller: its sensor on a gear, a lever put on it with the Lever tool, its live line while it runs; rain and snow drawn in WebGL; the gallery’s name typed and the window resized', async ({ page }) => {
+  const errors = await open(page);
+  await page.evaluate(() => {
+    const l = (window as unknown as { linkageLab: { loadDesign: (d: unknown) => void } }).linkageLab;
+    l.loadDesign({
+      points: [{ id: 0, x: 0, y: 0, kind: 'fixed', mass: 0 }, { id: 1, x: 0.6, y: 0, kind: 'fixed', mass: 0 }, { id: 2, x: 0.2, y: 0, kind: 'free', mass: 0 }],
+      links: [{ id: 0, a: 0, b: 2, mass: 0.5 }], springs: [], meshes: [], rackMeshes: [],
+      gears: [
+        { id: 0, center: 0, radius: 0.15, teeth: 15, mass: 0.3, locked: false, motor: { torque: 1, noLoadRpm: 0, mass: 0.5, mounted: true, pid: { kp: 2, ki: 0, kd: 0.1, offset: 0, color: '#c33', sensor: null } } },
+        { id: 1, center: 1, radius: 0.15, teeth: 15, mass: 0.3, locked: false },
+      ],
+    });
+  });
+  await select(page, { kind: 'pid', id: 0 });
+  await press(page, '#i-psensor');
+  const rim = await lab(page, (l) => l.toScreen([0.6 + 0.1, 0.02]));
+  await page.mouse.click(...rim);
+  await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.sm-title')].find((t) => t.offsetParent)?.parentElement?.querySelector<HTMLElement>('[data-q]')?.click());
+  // its live line while it runs
+  await page.mouse.move(700, 450);
+  await page.keyboard.press('Space');
+  await select(page, { kind: 'pid', id: 0 });
+  await page.waitForTimeout(300);
+  await page.keyboard.press('Space');
+  await page.keyboard.press('r');
+  // the Lever tool on the controller's box: a lever setting its target, then taken off again
+  const box = await page.evaluate(() => {
+    const l = (window as unknown as { linkageLab: { toScreen: (v: [number, number]) => [number, number]; design: { gears: unknown[] } } }).linkageLab;
+    const [o, x] = [l.toScreen([0, 0]), l.toScreen([1, 0])];
+    return { view: { ox: o[0], oy: o[1], scale: x[0] - o[0] }, gear: l.design.gears[0] };
+  });
+  const P = pidGeometry(box.view, [0, 0], 0, box.gear as Parameters<typeof pidGeometry>[3]);
+  await press(page, '[data-tool="lever"]');
+  await page.mouse.click(P.c[0], P.c[1]);
+  await page.mouse.click(P.c[0], P.c[1]);
+  await press(page, '[data-tool="select"]');
+  // rain, then snow, in a scene drawn in WebGL
+  for (const w of ['rain', 'snow', 'hail']) {
+    await page.evaluate((weather) => {
+      const set = (id: string, v: string) => {
+        const el = document.getElementById(id) as HTMLSelectElement;
+        el.value = v;
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+      set('bg-kind', 'mountains');
+      const a = document.getElementById('bg-animate') as HTMLInputElement;
+      if (!a.checked) a.click();
+      set('bg-weather', weather);
+    }, w);
+    await page.waitForTimeout(400);
+  }
+  // the gallery: a project's name typed and finished with Enter; the window resized with it open
+  await press(page, '#gallery-btn');
+  const g = page.locator('#gallery');
+  await g.locator('.g-save').click();
+  await g.locator('.g-own-section .g-card:not(.g-save)').first().click();
+  const name = g.locator('.g-name-edit');
+  if (await name.isVisible()) {
+    await name.fill('Typed');
+    await name.press('Enter');
+    await g.locator('.g-desc-edit').fill('Notes');
+    await g.locator('.g-desc-edit').press('ControlOrMeta+Enter');
+  }
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await page.setViewportSize({ width: 1400, height: 900 });
   await page.keyboard.press('Escape');
   expect(errors).toEqual([]);
 });

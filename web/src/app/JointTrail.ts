@@ -46,19 +46,26 @@ export class JointTrail {
   /** Append the joint's current position, skipping moves smaller than about a pixel. */
   record(s: Simulator) {
     const p = s.jointPosition(this.path.id);
-    if (!p) return;
-    if (this.path.n) {
-      const k = (this.path.start + this.path.n - 1) % TRAIL_MAX;
-      if (Math.hypot(p[0] - this.path.xs[k], p[1] - this.path.ys[k]) < 1.5 / this.app.viewport.view.scale) return;
-    }
+    if (!p || this.nearLast(p)) return;
     const k = (this.path.start + this.path.n) % TRAIL_MAX;
     this.path.xs[k] = p[0];
     this.path.ys[k] = p[1];
     this.path.ts[k] = s.t;
     if (this.path.n < TRAIL_MAX) this.path.n++;
     else this.path.start = (this.path.start + 1) % TRAIL_MAX;
-    // the last TRAIL_SECONDS only
-    while (this.path.n > 1 && this.path.ts[this.path.start] < s.t - TRAIL_SECONDS) {
+    this.dropBefore(s.t - TRAIL_SECONDS); // the last TRAIL_SECONDS only
+  }
+
+  /** Whether p is within about a pixel of the trail's last point. */
+  private nearLast(p: [number, number]): boolean {
+    if (!this.path.n) return false;
+    const k = (this.path.start + this.path.n - 1) % TRAIL_MAX;
+    return Math.hypot(p[0] - this.path.xs[k], p[1] - this.path.ys[k]) < 1.5 / this.app.viewport.view.scale;
+  }
+
+  /** The trail's points before time t dropped (the last kept). */
+  private dropBefore(t: number) {
+    while (this.path.n > 1 && this.path.ts[this.path.start] < t) {
       this.path.start = (this.path.start + 1) % TRAIL_MAX;
       this.path.n--;
     }
