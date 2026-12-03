@@ -542,7 +542,7 @@ Sizes are lines of code.
 | `forces/Bodies.ts` | 112 | The rigid bodies for Newton–Euler: bars, gears (a propeller as its rotor), free motor housings; each bar's motion |
 | `forces/Knowns.ts` | 176 | The right-hand side: m a less the known loads (weight, drag, springs, motors, friction, point loads), listed |
 | `forces/Unknowns.ts` | 192 | The joint forces to find, column by column, and readers that turn the solution into force items |
-| `forces/leastSquares.ts` | 77 | A x = b by regularised least squares, with the residual and rank deficiency |
+| `forces/leastSquares.ts` | 95 | A x = b by regularised least squares, with the residual and rank deficiency |
 | `beam.ts` | 176 | Axial force, shear and bending moment along a bar; Euler–Bernoulli deflection |
 | `fracture.ts` | 323 | Where bars break, cutting them, carrying the motion across |
 | `initial.ts` | 396 | `PoseEditor`: the Initial state tool's pull, integrated |

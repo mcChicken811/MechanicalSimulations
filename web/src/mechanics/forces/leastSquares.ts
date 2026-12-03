@@ -16,26 +16,49 @@ export interface Solution {
   indeterminate: boolean;
 }
 
-/** AᵀA and Aᵀb of the sparse columns, densified. */
-function normalEquations(dense: Float64Array[], b: Float64Array): [Float64Array, Float64Array] {
-  const U = dense.length;
+/** The sparse columns by row: each row's entries as [column, value], a column's repeated rows summed. */
+function byRow(cols: Entries[], rows: number): Entries[] {
+  const out: Entries[] = Array.from({ length: rows }, () => []);
+  cols.forEach((c, i) => {
+    const sums = new Map<number, number>();
+    for (const [r, v] of c) sums.set(r, (sums.get(r) ?? 0) + v);
+    for (const [r, v] of sums) if (v !== 0) out[r].push([i, v]);
+  });
+  return out;
+}
+
+/**
+ * AᵀA and Aᵀb, row by row over each row's entries: a row with k entries adds k² products, where
+ * multiplying dense columns would take U² · rows (this runs every frame while a part is measured).
+ */
+function normalEquations(rowsOf: Entries[], b: Float64Array, U: number): [Float64Array, Float64Array] {
   const [AtA, Atb] = [new Float64Array(U * U), new Float64Array(U)];
-  for (let i = 0; i < U; i++) {
-    Atb[i] = dense[i].reduce((s, v, r) => s + v * b[r], 0);
-    for (let j = i; j < U; j++) AtA[i * U + j] = AtA[j * U + i] = dense[i].reduce((s, v, r) => s + v * dense[j][r], 0);
+  for (let r = 0; r < rowsOf.length; r++) {
+    const row = rowsOf[r];
+    for (let p = 0; p < row.length; p++) {
+      const [i, vi] = row[p];
+      Atb[i] += vi * b[r];
+      for (let q = 0; q < row.length; q++) AtA[i * U + row[q][0]] += vi * row[q][1];
+    }
   }
   return [AtA, Atb];
 }
 
+/** RMS of A x − b. */
+function rms(rowsOf: Entries[], x: Float64Array, b: Float64Array): number {
+  let res = 0;
+  for (let r = 0; r < rowsOf.length; r++) {
+    let s = -b[r];
+    for (const [i, v] of rowsOf[r]) s += v * x[i];
+    res += s * s;
+  }
+  return Math.sqrt(res / Math.max(rowsOf.length, 1));
+}
+
 export function leastSquares(cols: Entries[], b: Float64Array): Solution {
-  const rows = b.length;
   const U = cols.length;
-  const dense = cols.map((c) => {
-    const v = new Float64Array(rows);
-    for (const [r, val] of c) v[r] += val;
-    return v;
-  });
-  const [AtA, Atb] = normalEquations(dense, b);
+  const rowsOf = byRow(cols, b.length);
+  const [AtA, Atb] = normalEquations(rowsOf, b, U);
   let trace = 0;
   for (let i = 0; i < U; i++) trace += AtA[i * U + i];
   const mean = trace / Math.max(U, 1);
@@ -43,12 +66,7 @@ export function leastSquares(cols: Entries[], b: Float64Array): Solution {
   for (let i = 0; i < U; i++) K[i * U + i] += Math.max(1e-12 * mean, 1e-15);
   const x = Float64Array.from(Atb);
   if (U && !solveInPlace(K, x, U)) x.fill(NaN);
-  let res = 0;
-  for (let r = 0; r < rows; r++) {
-    const s = dense.reduce((acc, col, i) => acc + col[r] * x[i], -b[r]);
-    res += s * s;
-  }
-  return { x, residual: Math.sqrt(res / Math.max(rows, 1)), indeterminate: rankDeficient(AtA, U, 1e-9 * mean) };
+  return { x, residual: rms(rowsOf, x, b), indeterminate: rankDeficient(AtA, U, 1e-9 * mean) };
 }
 
 /** Whether a symmetric matrix has a pivot below tol (Gaussian elimination with partial pivoting). */

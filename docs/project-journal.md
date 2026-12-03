@@ -27,6 +27,10 @@ Contents: [At a glance](#at-a-glance) · [Key findings](#key-findings) · [Bugs 
 
 Research conclusions, measurements, and things learned about the physics or the platform that shaped the design.
 
+**3 Dec · `reduce` with a closure in an inner loop cost V8 several times over plain loops**
+- The joint forces' normal equations written with `Array.prototype.reduce` and a closure for each pair of columns ran 3 to 6.5 times slower than the same sums as plain `for` loops (the four-leg Strandbeest's solve: 56 ms against 18 ms). The same lesson as the garbage findings of 28 Nov: in code that runs every frame or every step, plain loops over typed arrays.
+- The force matrix is sparse (a few entries a column), so summing AᵀA row by row over each row's entries cuts the solve to 2.1 ms, with the very same sums in the same order: the results are identical to the last bit.
+
 **30 Nov · Fourier analysis of the record: resample, mind the frame rate, refine the peaks**
 - The record's frames are at whole integrator steps, 16 and 17 ms apart at 1 ms steps, so it is resampled onto even times first. With only a step of jitter, that and an FFT match Lomb-Scargle, which is meant for real gaps. Cubic Hermite with second-order slopes (three-point, for uneven spacing) is within 2·10⁻⁵ of a 1.3 Hz sine at 60 frames/s; linear interpolation would damp 15 Hz by 19 %.
 - One value per drawn frame means nothing above 30 Hz of simulated time at speed 1 (300 Hz at 0.1×): gear teeth and stiff contacts fold back as false low peaks. The panel says so rather than hide it.
@@ -199,6 +203,11 @@ Research conclusions, measurements, and things learned about the physics or the 
 ---
 
 ## Bugs resolved
+
+**3 Dec · The frame rate fell when a part was selected while it ran** (`mechanics/forces/leastSquares.ts`)
+- *Symptom:* selecting a part during a run slowed larger mechanisms badly: the four-leg Strandbeest from 19.7 to 3.5 fps, the 30-link chain from 17 to 9 (CPU throttled 4× in Chromium; nothing selected, unaffected).
+- *Cause:* a part being measured has its joint forces worked out for the newest frame, every frame (`Inspector.updateMeasures` → `ForceAnalysis.signature` → `jointForces`). The rewrite of `jointForces` into classes on 29 Nov (`cad6c66`, for CRAP) built its normal equations with `reduce` and a closure for each of the U² pairs of columns, and its residual likewise; the old code had plain loops. Each solve became 3 to 6.5 times slower: 56 ms instead of 18 ms on the Strandbeest. Found by measuring the main thread with and without a selection, bisecting the panel commits since (no change), then profiling: `jointForces`' least squares took about 80 % of each frame.
+- *Fix:* AᵀA, Aᵀb and the residual summed row by row over each row's few entries, in plain loops: 2.1 ms a solve (from 18 ms before the rewrite), the same values to the last bit for every example. The Strandbeest now runs at 18.9 fps with a bar selected, against 19.7 without.
 
 **29 Nov · Pinned inspectors deprecated when their project was opened again**
 - *Symptom:* a project saved and opened again (a design, or from the gallery too) left its pinned inspectors stamped "in another drawing"; after a reload they were gone.
@@ -418,6 +427,13 @@ Each bug with its symptom, its cause and the fix.
 ---
 
 ## Change log
+
+### Wednesday 3 December
+
+**16:43 · The frame rate kept up when a part is selected during a run** → [Bugs resolved](#bugs-resolved), [docs/code-style.md](code-style.md)
+- Asked why the frame rate drops a lot when a part is selected while it runs. Cause and fix under *Bugs resolved*: the joint forces' least squares, rewritten on 29 Nov with `reduce` and closures, became 3 to 6.5 times slower; now summed over the force matrix's sparse rows in plain loops, 8.5 times faster than before the rewrite, results identical.
+- New style rule 3: plain loops in code that runs every frame or every step.
+- Tests: 620 unit, unchanged.
 
 ### Sunday 30 November: panels, the view
 

@@ -34,3 +34,8 @@ A function's CRAP score, c² · (1 − cov)³ + c, weighs its cyclomatic complex
 - **Then test what is left:** complexity 5 needs 42 % of its statements run, 8 needs 69 %, 10 all of them. A browser test counts as much as a unit test.
 - **Exceptions** are listed, with the reason, in [crap-exceptions.md](crap-exceptions.md): only where splitting the function alone would hide a problem in the structure around it.
 
+## 3. Plain loops in hot paths
+
+*Added 3 December 2026.*
+
+In code that runs every frame or every simulation step (the simulator, the joint forces, drawing, the frame loop), write sums and searches as plain `for` loops over typed arrays: no `reduce`, `map` or `forEach` with a closure, no array destructuring in inner loops, no new arrays per iteration. V8 ran the joint forces' `reduce` version 3 to 6.5 times slower (see the journal's *Key findings*, 3 Dec). Elsewhere, write whatever reads best.
